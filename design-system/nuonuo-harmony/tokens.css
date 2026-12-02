@@ -1,0 +1,97 @@
+/* Nuonuo Harmony v2 Design Tokens — Crisp Porcelain White Daylight × Muse × Grok OLED + 6 Curated Accents */
+:root,
+[data-theme="light"] {
+  --surface-canvas: #F6F7FA;
+  --surface-canvas-glow: #FFFFFF;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #EFF1F5;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+
+  --border-hairline: #E7E9EF;
+  --border-strong: #D4D8E2;
+
+  --text-primary: #14151A;
+  --text-secondary: #555966;
+  --text-tertiary: #6A6F7D;
+
+  --accent-brand: #C83B4E;
+  --accent-on-brand: #FFFFFF;
+  --accent-brand-soft: #FCECEF;
+  --accent-dock-active: var(--accent-brand);
+  --accent-mochi-halo: #E8828E;
+
+  --semantic-success: #216A55;
+  --semantic-success-soft: #EAF5F1;
+  --semantic-warning: #A35208;
+  --semantic-warning-soft: #FDF3E7;
+  --semantic-danger: #C22A36;
+  --semantic-danger-soft: #FCECEE;
+
+  --font-sans: "HarmonyOS Sans SC", "HarmonyOS Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-serif: "Newsreader", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-base: 16px;
+  --space-lg: 20px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-bubble: 18px;
+  --radius-lg: 22px;
+  --radius-sheet: 28px;
+  --radius-pill: 999px;
+
+  --shadow-float: 0 10px 30px rgba(26, 25, 24, 0.08), 0 1px 2px rgba(26, 25, 24, 0.05);
+  --shadow-card: 0 1px 2px rgba(26, 25, 24, 0.04);
+}
+
+[data-theme="dark"] {
+  --surface-canvas: #000000;
+  --surface-canvas-glow: #050507;
+  --surface-card: #111214;
+  --surface-subtle: #1B1C20;
+  --surface-glass: rgba(18, 19, 22, 0.84);
+
+  --border-hairline: #27282D;
+  --border-strong: #3A3C44;
+
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-tertiary: #8A8B94;
+
+  --accent-brand: #E8757E;
+  --accent-on-brand: #141312;
+  --accent-brand-soft: #2A181B;
+  --accent-dock-active: #F4F4F5;
+  --accent-mochi-halo: #D97A73;
+
+  --semantic-success: #5AC18E;
+  --semantic-success-soft: #13261E;
+  --semantic-warning: #E8A642;
+  --semantic-warning-soft: #291E0F;
+  --semantic-danger: #F26D78;
+  --semantic-danger-soft: #2C1518;
+
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+/* 6 curated Porcelain-Daylight & Grok-OLED accent presets (synced with server client-prefs) */
+[data-theme="light"][data-accent="ink"]   { --accent-brand: #1C1E24; --accent-on-brand: #FFFFFF; --accent-brand-soft: #ECEEF2; --accent-mochi-halo: #8D92A0; }
+[data-theme="dark"][data-accent="ink"]    { --accent-brand: #E4E4E7; --accent-on-brand: #111214; --accent-brand-soft: #242529; --accent-mochi-halo: #A1A1AA; }
+
+[data-theme="light"][data-accent="mint"]  { --accent-brand: #216A55; --accent-on-brand: #FFFFFF; --accent-brand-soft: #EAF5F1; --accent-mochi-halo: #6BA892; }
+[data-theme="dark"][data-accent="mint"]   { --accent-brand: #5CC298; --accent-on-brand: #101614; --accent-brand-soft: #152620; --accent-mochi-halo: #4E9F7F; }
+
+[data-theme="light"][data-accent="sea"]   { --accent-brand: #265B85; --accent-on-brand: #FFFFFF; --accent-brand-soft: #ECF3F8; --accent-mochi-halo: #6C98BA; }
+[data-theme="dark"][data-accent="sea"]    { --accent-brand: #6EA8D6; --accent-on-brand: #101418; --accent-brand-soft: #16222C; --accent-mochi-halo: #5D92BC; }
+
+[data-theme="light"][data-accent="grape"] { --accent-brand: #6A498F; --accent-on-brand: #FFFFFF; --accent-brand-soft: #F3EFF8; --accent-mochi-halo: #A484BE; }
+[data-theme="dark"][data-accent="grape"]  { --accent-brand: #B392D4; --accent-on-brand: #151218; --accent-brand-soft: #231B2B; --accent-mochi-halo: #9A7CB8; }
+
+[data-theme="light"][data-accent="slate"] { --accent-brand: #475366; --accent-on-brand: #FFFFFF; --accent-brand-soft: #EEF1F5; --accent-mochi-halo: #8490A3; }
+[data-theme="dark"][data-accent="slate"]  { --accent-brand: #9AA5B8; --accent-on-brand: #111316; --accent-brand-soft: #1D2128; --accent-mochi-halo: #828DA0; }
