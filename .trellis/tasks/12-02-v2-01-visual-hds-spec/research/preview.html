@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-accent="berry">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nuonuo Harmony v2 — Final Preview (Dot × Muse × Grok × API 26 HDS)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./tokens.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: radial-gradient(circle at 18% 0%, var(--surface-canvas-glow), var(--surface-canvas) 62%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      transition: background 240ms ease, color 240ms ease;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .serif { font-family: var(--font-serif); }
+
+    .studio-bar {
+      position: sticky; top: 0; z-index: 50;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 12px 24px;
+      background: var(--surface-glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .studio-brand { display: flex; align-items: baseline; gap: 10px; }
+    .studio-brand h1 { font-family: var(--font-serif); font-size: 20px; font-weight: 500; }
+    .studio-brand span { font-size: 12px; color: var(--text-tertiary); }
+    .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill-btn {
+      height: 34px; padding: 0 13px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline); background: var(--surface-card);
+      color: var(--text-primary); font-size: 12.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+      transition: opacity 120ms ease, border-color 140ms ease, background 140ms ease;
+    }
+    .pill-btn:hover { border-color: var(--border-strong); }
+    .pill-btn.active { background: var(--accent-brand); color: var(--accent-on-brand); border-color: transparent; }
+
+    .accent-dots { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-card); border: 1px solid var(--border-hairline); }
+    .accent-dot {
+      width: 18px; height: 18px; border-radius: 999px; border: 2px solid transparent; cursor: pointer;
+      transition: transform 120ms ease;
+    }
+    .accent-dot.active { border-color: var(--text-primary); transform: scale(1.12); }
+
+    .layout {
+      max-width: 1320px; margin: 0 auto; padding: 26px 24px 64px;
+      display: grid; grid-template-columns: auto 1fr; gap: 36px; align-items: start;
+    }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; justify-items: center; } }
+
+    .device {
+      width: 390px; height: 830px; border-radius: 46px;
+      border: 8px solid var(--border-strong);
+      background: linear-gradient(165deg, var(--surface-canvas) 0%, var(--surface-canvas-glow) 100%);
+      box-shadow: var(--shadow-float);
+      position: relative; overflow: hidden; display: flex; flex-direction: column;
+      transition: width 260ms cubic-bezier(.22,1,.36,1), background 240ms ease;
+    }
+    .device.unfolded { width: 720px; height: 770px; border-radius: 34px; }
+    [data-theme="dark"] .device { background: #000000; border-color: #27282D; }
+
+    .status-bar {
+      height: 40px; padding: 12px 24px 0; display: flex; justify-content: space-between;
+      align-items: center; font-size: 12px; font-weight: 600; flex-shrink: 0; z-index: 20;
+    }
+    .hds-titlebar {
+      height: 52px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0; position: relative; z-index: 20;
+    }
+    .thread-chip {
+      height: 36px; padding: 0 12px; border-radius: var(--radius-pill);
+      background: var(--surface-glass); backdrop-filter: blur(18px);
+      border: 1px solid var(--border-hairline); color: var(--text-primary);
+      font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .icon-pill {
+      width: 38px; height: 38px; border-radius: var(--radius-pill);
+      background: var(--surface-glass); backdrop-filter: blur(18px);
+      border: 1px solid var(--border-hairline); color: var(--text-primary);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .dot-live { width: 6px; height: 6px; border-radius: 999px; background: var(--accent-brand); display: inline-block; }
+
+    .screen-body { flex: 1; display: flex; min-height: 0; position: relative; }
+    .hds-sidebar {
+      display: none; width: 244px; border-right: 1px solid var(--border-hairline);
+      padding: 12px 14px 86px; flex-direction: column; gap: 6px; background: var(--surface-canvas); flex-shrink: 0;
+    }
+    .device.unfolded .hds-sidebar { display: flex; }
+    .sidebar-row { padding: 10px 12px; border-radius: 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+    .sidebar-row.active { background: var(--surface-card); border: 1px solid var(--border-hairline); }
+    .sidebar-row .t { font-size: 13.5px; font-weight: 500; }
+    .sidebar-row .s { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .main-stage {
+      flex: 1; min-width: 0; overflow-y: auto; padding: 6px 18px 168px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .main-stage.compact-bottom { padding-bottom: 108px; }
+
+    /* Welcome Onboarding View (Standalone Dot minimal welcome) */
+    .welcome-stage {
+      flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+      padding: 36px 26px 34px; text-align: center; align-items: center;
+    }
+    .welcome-orb {
+      width: 96px; height: 96px; border-radius: 999px;
+      background: var(--surface-glass); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-float);
+      display: flex; align-items: center; justify-content: center;
+      margin-top: 24px;
+    }
+    .welcome-copy h2 { font-family: var(--font-serif); font-size: 28px; font-weight: 500; line-height: 1.35; margin: 22px 0 10px; }
+    .welcome-copy p { font-size: 14px; line-height: 1.65; color: var(--text-secondary); max-width: 290px; }
+    .welcome-actions { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+    .btn-primary {
+      width: 100%; height: 48px; border: none; border-radius: var(--radius-pill);
+      background: var(--accent-brand); color: var(--accent-on-brand);
+      font-size: 14.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn-secondary {
+      width: 100%; height: 48px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline); background: var(--surface-card);
+      color: var(--text-primary); font-size: 14.5px; font-weight: 500; cursor: pointer;
+    }
+    .btn-text-subtle { border: none; background: transparent; color: var(--text-tertiary); font-size: 12.5px; padding: 8px; cursor: pointer; }
+
+    /* Bidirectional light IM bubbles */
+    .day-divider { text-align: center; font-size: 11.5px; color: var(--text-tertiary); letter-spacing: 0.04em; margin: 2px 0; }
+    .msg-user {
+      align-self: flex-end; max-width: 82%;
+      background: var(--surface-subtle); color: var(--text-primary);
+      padding: 10px 14px; border-radius: 18px 18px 6px 18px;
+      font-size: 14.5px; line-height: 1.55;
+    }
+    .msg-ai-group { align-self: flex-start; max-width: 88%; display: flex; flex-direction: column; gap: 6px; }
+    .msg-ai-head { font-size: 11.5px; color: var(--text-tertiary); padding-left: 4px; display: flex; align-items: center; gap: 6px; }
+    .msg-ai-bubble {
+      background: var(--surface-card); color: var(--text-primary);
+      border: 1px solid var(--border-hairline); box-shadow: var(--shadow-card);
+      padding: 11px 14px; border-radius: 18px 18px 18px 6px;
+      font-size: 14.5px; line-height: 1.6;
+    }
+    .typing-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 9px 14px; border-radius: 18px 18px 18px 6px;
+      background: var(--surface-card); border: 1px solid var(--border-hairline);
+      width: fit-content;
+    }
+    .typing-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--text-tertiary); opacity: 0.45; animation: pulse 1.2s infinite; }
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+    /* Standalone cards (never nested inside chat bubble) */
+    .brief-hero {
+      padding: 14px 16px; border-radius: var(--radius-lg);
+      background: var(--surface-card); border: 1px solid var(--border-hairline); box-shadow: var(--shadow-card);
+    }
+    .brief-kicker { font-size: 11.5px; color: var(--accent-brand); font-weight: 500; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+    .brief-hero h2 { font-family: var(--font-serif); font-size: 19px; line-height: 1.4; font-weight: 500; margin-bottom: 5px; }
+    .brief-hero p { font-size: 13.5px; line-height: 1.6; color: var(--text-secondary); }
+
+    .ticket {
+      border-radius: var(--radius-lg); background: var(--surface-card);
+      border: 1px solid var(--border-hairline); overflow: hidden; box-shadow: var(--shadow-card);
+    }
+    .ticket-top { padding: 14px 16px 12px; }
+    .ticket-badge {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
+      color: var(--semantic-danger); background: var(--semantic-danger-soft);
+      padding: 3px 9px; border-radius: var(--radius-pill); margin-bottom: 8px;
+    }
+    .ticket-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+    .ticket-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+    .ticket-perf { border-top: 1px dashed var(--border-strong); margin: 0 12px; }
+    .ticket-actions { padding: 12px 16px 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .ticket-btn-main {
+      flex: 1; min-width: 110px; height: 42px; border: none; border-radius: var(--radius-pill);
+      background: var(--accent-brand); color: var(--accent-on-brand); font-size: 13.5px; font-weight: 600; cursor: pointer;
+    }
+    .ticket-btn-sub {
+      height: 42px; padding: 0 14px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline); background: var(--surface-subtle);
+      color: var(--text-primary); font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+    .ticket-btn-ghost {
+      height: 42px; padding: 0 14px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline); background: transparent;
+      color: var(--text-secondary); font-size: 13px; font-weight: 500; cursor: pointer;
+    }
+
+    /* Composer above HdsTabs floating dock */
+    .composer-wrap { position: absolute; left: 16px; right: 16px; bottom: 86px; z-index: 25; }
+    .device.unfolded .composer-wrap { left: 262px; bottom: 20px; }
+    .composer {
+      height: 48px; padding: 0 6px 0 12px; border-radius: var(--radius-pill);
+      background: var(--surface-glass); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .composer input { flex: 1; border: none; outline: none; background: transparent; color: var(--text-primary); font-size: 14px; font-family: inherit; }
+    .composer input::placeholder { color: var(--text-tertiary); }
+    .send-dot { width: 34px; height: 34px; border-radius: 999px; border: none; background: var(--accent-brand); color: var(--accent-on-brand); cursor: pointer; font-weight: 700; }
+
+    /* Native HdsTabs barFloatingStyle + dynamic COLLAPSE <-> EXPAND miniBar */
+    .hds-dock-row {
+      position: absolute; left: 16px; right: 16px; bottom: 18px; z-index: 30;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      pointer-events: none;
+    }
+    .hds-tabs-capsule {
+      pointer-events: auto; height: 56px; padding: 4px 6px; border-radius: var(--radius-pill);
+      background: var(--surface-glass); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border-hairline); box-shadow: var(--shadow-float);
+      display: grid; grid-template-columns: repeat(3, 1fr); align-items: center;
+      width: 264px; overflow: hidden;
+      transition: width 260ms cubic-bezier(.22,1,.36,1), padding 220ms ease;
+    }
+    .hds-dock-row.minibar-expanded .hds-tabs-capsule {
+      width: 56px; grid-template-columns: 1fr; padding: 4px;
+    }
+    .hds-dock-row.minibar-expanded .hds-tab:not(.active),
+    .hds-dock-row.minibar-expanded .hds-tab span { display: none; }
+
+    .hds-tab {
+      height: 48px; border: none; background: transparent; color: var(--text-tertiary);
+      border-radius: var(--radius-pill); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 500; cursor: pointer;
+    }
+    .hds-tab.active { color: var(--accent-dock-active); font-weight: 600; }
+
+    .mochi-minibar {
+      pointer-events: auto; height: 56px; width: 56px; padding: 0; border-radius: 999px;
+      border: 1px solid var(--border-hairline); background: var(--surface-glass);
+      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      box-shadow: var(--shadow-float);
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      cursor: pointer; flex-shrink: 0; user-select: none; overflow: hidden;
+      transition: width 260ms cubic-bezier(.22,1,.36,1), padding 220ms ease, border-color 180ms ease;
+    }
+    .hds-dock-row.minibar-expanded .mochi-minibar {
+      width: 268px; padding: 0 12px 0 10px; justify-content: space-between;
+      border-color: var(--accent-brand);
+    }
+    .mochi-core {
+      width: 38px; height: 38px; border-radius: 999px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .mochi-svg { width: 32px; height: 24px; overflow: visible; }
+    .mochi-body { fill: var(--accent-brand); transition: fill 180ms ease; }
+    .mochi-badge-online {
+      position: absolute; right: 2px; bottom: 5px; width: 8px; height: 8px;
+      border-radius: 999px; background: #10B981; border: 1.8px solid var(--surface-card);
+    }
+    .mochi-badge-wait {
+      position: absolute; right: 2px; top: 4px; width: 8px; height: 8px;
+      border-radius: 999px; background: #F59E0B; box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+      display: none;
+    }
+    .mochi-minibar.state-waiting .mochi-badge-online { display: none; }
+    .mochi-minibar.state-waiting .mochi-badge-wait { display: block; }
+    .mochi-minibar.state-working .mochi-eye-r-dot,
+    .mochi-minibar.state-recording .mochi-eye-r-dot { display: none; }
+    .mochi-eye-r-wink { display: none; }
+    .mochi-minibar.state-working .mochi-eye-r-wink,
+    .mochi-minibar.state-recording .mochi-eye-r-wink { display: block; }
+    .minibar-live-copy { display: none; flex: 1; min-width: 0; text-align: left; }
+    .hds-dock-row.minibar-expanded .minibar-live-copy { display: block; }
+    .minibar-live-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .minibar-live-sub { font-size: 11px; color: var(--text-tertiary); }
+    .minibar-live-btn {
+      display: none; height: 30px; padding: 0 10px; border-radius: 999px; border: none;
+      background: var(--accent-brand-soft); color: var(--accent-brand); font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .hds-dock-row.minibar-expanded .minibar-live-btn { display: inline-flex; align-items: center; }
+
+    .device.unfolded .hds-dock-row { width: calc(100% - 28px); left: 14px; right: 14px; justify-content: space-between; }
+    .device.unfolded .hds-tabs-capsule { width: 216px; }
+    .device.unfolded .mochi-minibar { width: 236px; padding: 0 12px 0 10px; justify-content: space-between; }
+    .device.unfolded .minibar-live-copy { display: block; }
+
+    /* Lists, segments, sheets */
+    .hero-serif-title { font-family: var(--font-serif); font-size: 26px; font-weight: 500; margin: 2px 0 4px; }
+    .hero-sub { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+    .hds-segment { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: var(--radius-pill); background: var(--surface-subtle); gap: 3px; }
+    .hds-segment button { height: 32px; border: none; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; }
+    .hds-segment button.active { background: var(--surface-card); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+
+    .hds-list-card { background: var(--surface-card); border: 1px solid var(--border-hairline); border-radius: var(--radius-lg); overflow: hidden; }
+    .hds-list-item {
+      min-height: 54px; padding: 12px 16px; display: flex; align-items: center;
+      justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-hairline); cursor: pointer;
+    }
+    .hds-list-item:last-child { border-bottom: none; }
+    .hds-list-item .title { font-size: 14.5px; font-weight: 500; }
+    .hds-list-item .sub { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; }
+    .hds-list-item .trail { font-size: 12.5px; color: var(--text-tertiary); flex-shrink: 0; }
+    .group-label { font-size: 12px; color: var(--text-tertiary); padding: 4px 6px 0; font-weight: 500; }
+
+    .sheet-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.38); z-index: 40; display: none; align-items: flex-end; }
+    .sheet-scrim.open { display: flex; }
+    .hds-sheet {
+      width: 100%; max-height: 78%; background: var(--surface-glass);
+      backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
+      border-top-left-radius: var(--radius-sheet); border-top-right-radius: var(--radius-sheet);
+      border-top: 1px solid var(--border-hairline); padding: 12px 18px 26px;
+      display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+    }
+    .sheet-grab { width: 36px; height: 4px; border-radius: 999px; background: var(--border-strong); margin: 0 auto 2px; }
+    .sheet-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface-subtle); padding: 3px; border-radius: var(--radius-pill); }
+    .sheet-tabs button { height: 32px; border: none; background: transparent; color: var(--text-secondary); font-size: 13px; border-radius: var(--radius-pill); cursor: pointer; }
+    .sheet-tabs button.active { background: var(--surface-card); color: var(--text-primary); font-weight: 600; }
+    .sheet-tabs button.dim { opacity: 0.45; }
+
+    .pending-mem {
+      padding: 12px 14px; border-radius: 16px; background: var(--surface-card);
+      border: 1px solid var(--border-hairline); display: flex; flex-direction: column; gap: 8px;
+    }
+    .pending-mem input {
+      width: 100%; border: 1px solid var(--border-hairline); background: var(--surface-canvas);
+      color: var(--text-primary); border-radius: 10px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+    }
+    .toast-pill {
+      position: absolute; top: 52px; right: 16px; z-index: 46;
+      padding: 8px 14px; border-radius: var(--radius-pill);
+      background: var(--surface-card); border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-float); font-size: 12.5px; color: var(--semantic-success); font-weight: 500; display: none;
+    }
+    .toast-pill.open { display: block; }
+
+    /* Right panel */
+    .spec-panel { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+    .spec-card { background: var(--surface-card); border: 1px solid var(--border-hairline); border-radius: var(--radius-lg); padding: 20px 22px; box-shadow: var(--shadow-card); }
+    .spec-card h2 { font-family: var(--font-serif); font-size: 20px; font-weight: 500; margin-bottom: 6px; }
+    .spec-card .lead { font-size: 13.5px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 14px; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); gap: 10px; }
+    .swatch { border: 1px solid var(--border-hairline); border-radius: 14px; overflow: hidden; background: var(--surface-canvas); }
+    .swatch-color { height: 44px; border-bottom: 1px solid var(--border-hairline); }
+    .swatch-meta { padding: 8px 10px; }
+    .swatch-name { font-size: 12px; font-weight: 600; }
+    .swatch-hex { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tag { font-size: 12px; padding: 5px 10px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-primary); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="studio-bar">
+    <div class="studio-brand">
+      <h1>Nuonuo Harmony v2</h1>
+      <span>清透瓷白 × Muse × Grok OLED · API 26 HDS-First 终版样张</span>
+    </div>
+    <div class="controls">
+      <button class="pill-btn active" id="btnLight" onclick="setTheme('light')">瓷白日光</button>
+      <button class="pill-btn" id="btnDark" onclick="setTheme('dark')">夜间 · Grok OLED</button>
+      <div class="accent-dots" title="6 组服务端 client-prefs 强调色">
+        <button class="accent-dot active" style="background:#C83B4E" onclick="setAccent('berry', this)" title="berry · 绯珊瑚"></button>
+        <button class="accent-dot" style="background:#1C1E24" onclick="setAccent('ink', this)" title="ink · 徽墨"></button>
+        <button class="accent-dot" style="background:#216A55" onclick="setAccent('mint', this)" title="mint · 鼠尾草"></button>
+        <button class="accent-dot" style="background:#265B85" onclick="setAccent('sea', this)" title="sea · 暮海蓝"></button>
+        <button class="accent-dot" style="background:#6A498F" onclick="setAccent('grape', this)" title="grape · 雾梅紫"></button>
+        <button class="accent-dot" style="background:#475366" onclick="setAccent('slate', this)" title="slate · 岩青灰"></button>
+      </div>
+      <button class="pill-btn" id="btnWelcome" onclick="toggleWelcome()">冷启动欢迎页</button>
+      <button class="pill-btn" id="btnFold" onclick="toggleFold()">折叠展开态</button>
+      <button class="pill-btn" onclick="cycleMiniBar()">模拟 miniBar 展开态</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="device" id="device">
+      <div class="status-bar tnum"><span>09:41</span><span>5G · 92%</span></div>
+      <div class="toast-pill" id="toast">已通过语音直发至主聊</div>
+
+      <!-- Standalone Dot Minimal Welcome Screen (Unpaired Cold Start) -->
+      <div class="welcome-stage hidden" id="view-welcome">
+        <div class="welcome-orb">
+          <svg width="56" height="42" viewBox="0 0 36 26" fill="none">
+            <path class="mochi-body" d="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z"/>
+            <circle cx="16.45" cy="12.71" r="1.45" fill="#FFFFFF"/>
+            <circle cx="22.65" cy="12.71" r="1.45" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <div class="welcome-copy">
+          <h2>你好，我是糯糯。</h2>
+          <p>连上你自托管的糯糯服务，就能随时聊天、按住光球语音速记，并第一时间点头确认重要动作。</p>
+        </div>
+        <div class="welcome-actions">
+          <button class="btn-primary" onclick="enterMain('已拉起 ScanKit 扫码配对')">扫码配对（推荐）</button>
+          <button class="btn-secondary" onclick="enterMain('进入手动地址 / 密码连接')">手动输入地址或密码</button>
+          <button class="btn-text-subtle" onclick="enterMain('已开启本地视觉预览模式')">先本地预览界面</button>
+        </div>
+      </div>
+
+      <!-- Main App Shell -->
+      <div id="main-shell" style="flex:1;display:flex;flex-direction:column;min-height:0;position:relative;">
+        <div class="hds-titlebar">
+          <button class="thread-chip" onclick="showToast('展开 ThreadQuickSheet：主聊 / 侧聊 / 外部渠道')">
+            <span class="dot-live"></span>
+            <span id="titleLeftLabel">糯糯 · 主聊</span>
+            <span style="opacity:.55">▾</span>
+          </button>
+          <button class="icon-pill" title="设置（顶栏统一入口）" onclick="toggleSettings()" aria-label="设置">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+
+        <div class="screen-body">
+          <aside class="hds-sidebar">
+            <div class="group-label">HdsSideBar · 会话</div>
+            <div class="sidebar-row active"><div class="t">糯糯 · 主聊</div><div class="s">刚才帮你把周报整理好了</div></div>
+            <div class="sidebar-row"><div class="t">Q4 架构复盘</div><div class="s">已沉淀 3 条项目记忆</div></div>
+            <div class="sidebar-row"><div class="t">周末出游准备</div><div class="s">还差确认住宿预算</div></div>
+          </aside>
+
+          <!-- TAB 0: 聊天（双向轻量气泡 + 零工具噪音 + 一键审批卡） -->
+          <div class="main-stage" id="view-chat">
+            <div class="day-divider tnum">今天 · 09:30</div>
+
+            <div class="msg-ai-group">
+              <div class="msg-ai-head"><span class="dot-live"></span><span>糯糯 · 09:30</span></div>
+              <div class="msg-ai-bubble">早安。昨晚跑完的周报归档已经放进「动态」里了，今天下午三点还有一场评审会，我会提前十分钟提醒你。</div>
+            </div>
+
+            <div class="msg-user">帮我把那份周报摘要发到产品研发群吧，另外顺手看看我待会出门需不需要带伞。</div>
+
+            <div class="msg-ai-group">
+              <div class="msg-ai-head"><span class="dot-live"></span><span>糯糯 · 09:36</span></div>
+              <div class="msg-ai-bubble">好，往外部群发消息发出去就撤不回了，点一下下面这张票我就发；天气我已经在后台帮你看了：</div>
+            </div>
+
+            <!-- Hardcoded Safety Approval Ticket (2/3 options per server semantics, single-tap) -->
+            <div class="ticket">
+              <div class="ticket-top">
+                <div class="ticket-badge">安全隔离 · 待你点头</div>
+                <div class="ticket-title">向飞书「产品研发群」发送周报摘要</div>
+                <div class="ticket-desc">群成员 18 人 · 外发动作不可撤回 · 已附 1 份 Markdown 摘要。</div>
+              </div>
+              <div class="ticket-perf"></div>
+              <div class="ticket-actions">
+                <button class="ticket-btn-main" onclick="showToast('已一键同意本次发送')">同意这一次</button>
+                <button class="ticket-btn-ghost" onclick="showToast('已拒绝本次外发')">不同意</button>
+              </div>
+            </div>
+
+            <!-- Pure clean typing state (ZERO technical tool logs in chat!) -->
+            <div class="typing-pill" title="工具与后台步骤全部收进右下角糯糯球「活动」面板">
+              <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+            </div>
+          </div>
+
+          <!-- TAB 1: 动态（已发生 + 成果归档） -->
+          <div class="main-stage compact-bottom hidden" id="view-feed">
+            <div class="hero-serif-title">动态与归档</div>
+            <div class="hero-sub">已发生的简报、通知与 ArkWeb 安全预览成果</div>
+            <div class="hds-segment">
+              <button class="active" id="feedSeg0" onclick="switchFeedSeg(0)">动态流</button>
+              <button id="feedSeg1" onclick="switchFeedSeg(1)">成果归档</button>
+            </div>
+            <div id="feed-stream" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="brief-hero">
+                <div class="brief-kicker">已完成 · 08:50</div>
+                <h2>《本周研发进度与风险汇总》已归档</h2>
+                <p>从 14 条提交与 3 份会议纪要提炼完成，点击通过 30s 临时票据安全预览。</p>
+              </div>
+              <div class="hds-list-card">
+                <div class="hds-list-item"><div><div class="title">例行巡检：主服务健康状态</div><div class="sub">内存占用平稳 · 2 小时前</div></div><span class="trail tnum">正常</span></div>
+                <div class="hds-list-item" onclick="openSheet(2)"><div><div class="title">2 条外部记忆待确认</div><div class="sub">来自邮件线索，点击去「它是谁」快审</div></div><span class="trail">快审 ›</span></div>
+              </div>
+            </div>
+            <div id="feed-artifacts" class="hidden" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div class="brief-hero"><div class="brief-kicker">HTML 交互页</div><h2 style="font-size:15px;">Q4 路线图看板</h2><p style="font-size:12px;">ArkWeb 沙箱预览</p></div>
+              <div class="brief-hero"><div class="brief-kicker">CSV 表格</div><h2 style="font-size:15px;">月度订阅账单</h2><p style="font-size:12px;">12 项可比对</p></div>
+            </div>
+          </div>
+
+          <!-- TAB 2: 计划（向未来：长期目标 + 点子） -->
+          <div class="main-stage compact-bottom hidden" id="view-plan">
+            <div class="hero-serif-title">计划</div>
+            <div class="hero-sub">长期目标与随时冒出的点子</div>
+            <div class="hds-segment">
+              <button class="active" id="planSeg0" onclick="switchPlanSeg(0)">长期目标</button>
+              <button id="planSeg1" onclick="switchPlanSeg(1)">点子</button>
+            </div>
+            <div id="plan-goals" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="brief-hero">
+                <div class="brief-kicker tnum">推进中 · 3 / 5 步</div>
+                <h2>完成 Nuonuo 鸿蒙 API 26 HDS 原生首版</h2>
+                <p>下一步：确认视觉样张并启动子任务 1 规范固化与 Figma 留档。</p>
+              </div>
+            </div>
+            <div id="plan-ideas" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="hds-list-card">
+                <div class="hds-list-item"><div><div class="title">接入 API 26 实况窗显示后台任务环</div><div class="sub">二期候选 · Live View Kit</div></div><span class="trail">讨论 ›</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TOP-BAR PUSH: 两层分级设置 -->
+          <div class="main-stage compact-bottom hidden" id="view-settings">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="hero-serif-title" style="margin:0;">设置</div>
+              <button class="pill-btn" style="height:32px;font-size:12px;" onclick="toggleSettings()">返回</button>
+            </div>
+            <div class="group-label">手机高频（HdsListItemCard 一级直达）</div>
+            <div class="hds-list-card">
+              <div class="hds-list-item"><div><div class="title">连接服务与多服切换</div><div class="sub">home.nuonuo.local · 在线</div></div><span class="trail">›</span></div>
+              <div class="hds-list-item"><div><div class="title">外观与交互</div><div class="sub">白天 Dot / 夜间 OLED · 6 组温润色同步</div></div><span class="trail">›</span></div>
+              <div class="hds-list-item"><div><div class="title">通知与静守</div><div class="sub">API 26 系统通知半模态 · 勿扰时段</div></div><span class="trail">›</span></div>
+              <div class="hds-list-item"><div><div class="title">权限与安全执行</div><div class="sub">高危审批边界 · 执行隔离</div></div><span class="trail">›</span></div>
+              <div class="hds-list-item"><div><div class="title">设备与会话管理</div><div class="sub">AssetStoreKit 硬件加密</div></div><span class="trail">›</span></div>
+            </div>
+            <div class="group-label">低频折叠（按需展开）</div>
+            <div class="hds-list-card">
+              <div class="hds-list-item" onclick="toggleAdvanced()">
+                <div><div class="title">服务端高级配置</div><div class="sub">12 层模型路由 · 供应商用量 · 渠道例行 · 技能插件 · 主动性</div></div>
+                <span class="trail" id="advArrow">展开 ▾</span>
+              </div>
+              <div id="advGroup" class="hidden">
+                <div class="hds-list-item"><div><div class="title">12 层模型路由</div></div><span class="trail">›</span></div>
+                <div class="hds-list-item"><div><div class="title">模型供应商与用量账本</div></div><span class="trail">›</span></div>
+                <div class="hds-list-item"><div><div class="title">渠道来源与例行任务</div></div><span class="trail">›</span></div>
+                <div class="hds-list-item"><div><div class="title">技能与插件</div></div><span class="trail">›</span></div>
+                <div class="hds-list-item"><div><div class="title">主动性与边界策略</div></div><span class="trail">›</span></div>
+              </div>
+            </div>
+            <div class="hds-list-card">
+              <div class="hds-list-item"><div><div class="title">本地视觉预览模式</div><div class="sub">默认关闭 · 脱离服务端调试时启用</div></div><span class="trail">关</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <div class="composer-wrap" id="composerWrap">
+          <div class="composer">
+            <button style="border:none;background:transparent;color:var(--text-secondary);font-size:18px;cursor:pointer;padding:0 4px;" aria-label="附件">+</button>
+            <input type="text" placeholder="发消息，或长按右下角光球极速直说…" />
+            <button class="send-dot" onclick="showToast('消息已幂等发送 (clientId)')" aria-label="发送">↑</button>
+          </div>
+        </div>
+
+        <!-- HdsTabs barFloatingStyle + native COLLAPSE <-> EXPAND miniBar -->
+        <div class="hds-dock-row" id="dockRow">
+          <nav class="hds-tabs-capsule" aria-label="主导航">
+            <button class="hds-tab active" id="tab-chat" onclick="switchTab('chat')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              <span>聊天</span>
+            </button>
+            <button class="hds-tab" id="tab-feed" onclick="switchTab('feed')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>动态</span>
+            </button>
+            <button class="hds-tab" id="tab-plan" onclick="switchTab('plan')">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
+              <span>计划</span>
+            </button>
+          </nav>
+
+          <div class="mochi-minibar" id="mochiOrb"
+               title="单击打开伴随面板 · 长按 0.35s 体验 miniBar 原生展开录音"
+               onpointerdown="orbDown()" onpointerup="orbUp()" onpointerleave="orbLeave()">
+            <div class="mochi-core">
+              <svg class="mochi-svg" viewBox="0 0 36 26" fill="none" aria-label="糯糯形象">
+                <path class="mochi-body" d="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z"/>
+                <circle cx="16.45" cy="12.71" r="1.42" fill="#FFFFFF"/>
+                <circle class="mochi-eye-r-dot" cx="22.65" cy="12.71" r="1.42" fill="#FFFFFF"/>
+                <path class="mochi-eye-r-wink" d="M21.41 12.71H24.51" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <span class="mochi-badge-online"></span>
+              <span class="mochi-badge-wait"></span>
+            </div>
+            <div class="minibar-live-copy">
+              <div class="minibar-live-title" id="miniTitle">糯糯 · 空闲</div>
+              <div class="minibar-live-sub" id="miniSub">长按语音直发 · 单击伴随</div>
+            </div>
+            <button class="minibar-live-btn" id="miniAction" onclick="event.stopPropagation(); miniActionClick()">取消</button>
+          </div>
+        </div>
+
+        <!-- Companion bindSheet -->
+        <div class="sheet-scrim" id="sheetScrim" onclick="closeSheet()">
+          <div class="hds-sheet" onclick="event.stopPropagation()">
+            <div class="sheet-grab"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:15px;">糯糯伴随面板</strong>
+              <button class="pill-btn" style="height:28px;font-size:12px;" onclick="closeSheet()">收起</button>
+            </div>
+            <div class="sheet-tabs">
+              <button class="active" id="sh0" onclick="switchSheet(0)">活动 · 2</button>
+              <button class="dim" id="sh1" onclick="switchSheet(1)">浏览器 (空闲)</button>
+              <button id="sh2" onclick="switchSheet(2)">它是谁</button>
+            </div>
+
+            <div id="sheetBody0">
+              <div class="hds-list-card">
+                <div class="hds-list-item"><div><div class="title">1 项高危外发待你点头</div><div class="sub">飞书 · 产品研发群（可撤销项则呈 3 档按钮）</div></div><span class="trail" style="color:var(--semantic-danger);">去处理 ›</span></div>
+                <div class="hds-list-item"><div><div class="title">Worker：查询本地实时天气</div><div class="sub">步骤 2/2 · 调用气象接口（聊天流零噪音）</div></div><span class="trail tnum">1.2s</span></div>
+              </div>
+            </div>
+
+            <div id="sheetBody1" class="hidden">
+              <div class="brief-hero"><div class="brief-kicker">浏览器实况</div><p>当前无活跃浏览器接管任务，平时自动弱化不打扰。</p></div>
+            </div>
+
+            <!-- 它是谁：轻览 + 就地快审外部待确认记忆 -->
+            <div id="sheetBody2" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="brief-hero" onclick="showToast('推栈进入全屏《个性与心境》细调页')" style="cursor:pointer;">
+                <div class="brief-kicker">个性与心境 · 点击推全屏细调 ›</div>
+                <h2 style="font-size:17px;">“直率克制，先说结论，记住你在意的小事。”</h2>
+                <p>当前心境：晴朗专注 · 边界已设 3 条</p>
+              </div>
+              <div class="group-label">外部待确认记忆（就地改字快审）</div>
+              <div class="pending-mem" id="pendingMemCard">
+                <div style="font-size:11.5px;color:var(--semantic-warning);font-weight:500;">来源：外部邮件 · 信任隔离待审</div>
+                <input type="text" value="下周三产品评审改到下午 16:00 进行" />
+                <div style="display:flex;gap:8px;">
+                  <button class="ticket-btn-main" style="height:34px;font-size:12.5px;" onclick="approveMem()">确认写入记忆</button>
+                  <button class="ticket-btn-ghost" style="height:34px;font-size:12.5px;" onclick="approveMem(true)">丢弃</button>
+                </div>
+              </div>
+              <div class="hds-list-card">
+                <div class="hds-list-item" onclick="showToast('推栈进入全屏《记忆编年史》4 分类管理')">
+                  <div><div class="title">关于你与全部记忆</div><div class="sub">42 条生效（关于你 · 项目 · 近期 · 经验）</div></div>
+                  <span class="trail">全部记忆 ›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="spec-panel">
+      <div class="spec-card">
+        <h2>终版确认的关键交互升级</h2>
+        <p class="lead">本样张已同步我们第二轮深度 <code>/grill-me</code> 敲定的全部 8 项细节：</p>
+        <div class="tag-list">
+          <span class="tag">HdsTabs.miniBar 录音/TTS/审批弹性展开</span>
+          <span class="tag">聊天流双向轻量气泡</span>
+          <span class="tag">对话流零工具日志噪音</span>
+          <span class="tag">撕票卡一键直点（对齐 2/3 档）</span>
+          <span class="tag">6 组 Dot 温润强调色（WCAG ≥ 4.5:1）</span>
+          <span class="tag">独立 Dot 极简冷启动欢迎页</span>
+          <span class="tag">「它是谁」轻览 + 就地快审待定记忆</span>
+          <span class="tag">仓库拍板 + 本地 Figma 留档</span>
+        </div>
+      </div>
+
+      <div class="spec-card">
+        <h2>当前生效色板（全部 58 组色对 ≥ 4.5:1）</h2>
+        <p class="lead">点击顶部 6 颗色点可即时切换服务端 <code>client-prefs</code> 对应的 Dot 温润强调色；切换到「夜间 · Grok OLED」后，底栏激活态自动回归纯净白 <code>#F4F4F5</code>。</p>
+        <div class="swatch-grid">
+          <div class="swatch"><div class="swatch-color" style="background:var(--surface-canvas)"></div><div class="swatch-meta"><div class="swatch-name">surface.canvas</div><div class="swatch-hex tnum">#F6F7FA / #000000</div></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:var(--surface-card)"></div><div class="swatch-meta"><div class="swatch-name">surface.card</div><div class="swatch-hex tnum">#FFFFFF / #111214</div></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:var(--surface-subtle)"></div><div class="swatch-meta"><div class="swatch-name">surface.subtle</div><div class="swatch-hex tnum">#EFF1F5 / #1B1C20</div></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:var(--accent-brand)"></div><div class="swatch-meta"><div class="swatch-name">accent.brand</div><div class="swatch-hex">当前选中主色</div></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:var(--text-primary)"></div><div class="swatch-meta"><div class="swatch-name">text.primary</div><div class="swatch-hex tnum">#14151A / #F4F4F5</div></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:var(--semantic-danger)"></div><div class="swatch-meta"><div class="swatch-name">semantic.danger</div><div class="swatch-hex tnum">#C22A36 / #F26D78</div></div></div>
+        </div>
+      </div>
+
+      <div class="spec-card">
+        <h2>试玩指引</h2>
+        <p class="lead" style="margin-bottom:0;">
+          • 点上方 <strong>「模拟 miniBar 展开态」</strong>，循环体验 <code>HdsTabsController.applyMiniBarStyle</code> 的 4 种态：折叠圆球 → 降噪录音条 → TTS 播控条 → 1 项待点头；<br/>
+          • 点 <strong>「冷启动欢迎页」</strong> 查看未配对首屏；<br/>
+          • 单击右下角珊瑚光球 → 切到 <strong>「它是谁」</strong> 体验外部待确认记忆就地改字快审；按住光球 0.35 秒体验极速语音直发。
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentTab = 'chat';
+    let inSettings = false;
+    let holdTimer = null;
+    let isRecording = false;
+    let toastTimer = null;
+    let miniMode = 0; // 0: collapsed, 1: recording, 2: tts, 3: approval
+
+    function setTheme(mode) {
+      document.documentElement.setAttribute('data-theme', mode);
+      document.getElementById('btnLight').classList.toggle('active', mode === 'light');
+      document.getElementById('btnDark').classList.toggle('active', mode === 'dark');
+    }
+    function setAccent(name, btn) {
+      document.documentElement.setAttribute('data-accent', name);
+      document.querySelectorAll('.accent-dot').forEach(el => el.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function toggleWelcome() {
+      const w = document.getElementById('view-welcome');
+      const m = document.getElementById('main-shell');
+      const show = w.classList.contains('hidden');
+      w.classList.toggle('hidden', !show);
+      m.classList.toggle('hidden', show);
+      document.getElementById('btnWelcome').classList.toggle('active', show);
+    }
+    function enterMain(msg) {
+      document.getElementById('view-welcome').classList.add('hidden');
+      document.getElementById('main-shell').classList.remove('hidden');
+      document.getElementById('btnWelcome').classList.remove('active');
+      showToast(msg);
+    }
+    function toggleFold() {
+      const dev = document.getElementById('device');
+      dev.classList.toggle('unfolded');
+      document.getElementById('btnFold').classList.toggle('active', dev.classList.contains('unfolded'));
+    }
+
+    function applyMiniMode(mode) {
+      miniMode = mode;
+      const row = document.getElementById('dockRow');
+      const orb = document.getElementById('mochiOrb');
+      const t = document.getElementById('miniTitle');
+      const s = document.getElementById('miniSub');
+      const b = document.getElementById('miniAction');
+      orb.classList.remove('state-recording', 'state-working', 'state-waiting');
+      if (mode === 0) {
+        row.classList.remove('minibar-expanded');
+        t.textContent = '糯糯 · 空闲'; s.textContent = '长按语音直发 · 单击伴随';
+      } else if (mode === 1) {
+        row.classList.add('minibar-expanded'); orb.classList.add('state-recording');
+        t.textContent = '正在降噪收音 00:04…'; s.textContent = '松手直发主聊 · 上滑取消'; b.textContent = '取消';
+      } else if (mode === 2) {
+        row.classList.add('minibar-expanded'); orb.classList.add('state-working');
+        t.textContent = '正在朗读晨间简报'; s.textContent = 'TTS 播报中 · 00:18 / 00:45'; b.textContent = '暂停';
+      } else {
+        row.classList.add('minibar-expanded'); orb.classList.add('state-waiting');
+        t.textContent = '1 项高危动作待点头'; s.textContent = '飞书外发周报 · 点此直达'; b.textContent = '处理';
+      }
+    }
+    function cycleMiniBar() { applyMiniMode((miniMode + 1) % 4); }
+    function miniActionClick() {
+      if (miniMode === 3) { applyMiniMode(0); switchTab('chat'); showToast('已定位至高危审批撕票卡'); }
+      else { applyMiniMode(0); showToast(miniMode === 1 ? '已取消语音' : '已停止朗读'); }
+    }
+
+    function switchTab(tab) {
+      inSettings = false; currentTab = tab;
+      ['chat', 'feed', 'plan', 'settings'].forEach(k => document.getElementById('view-' + k).classList.toggle('hidden', k !== tab));
+      ['chat', 'feed', 'plan'].forEach(k => document.getElementById('tab-' + k).classList.toggle('active', k === tab));
+      document.getElementById('composerWrap').classList.toggle('hidden', tab !== 'chat');
+      document.getElementById('dockRow').classList.remove('hidden');
+      const labels = { chat: '糯糯 · 主聊', feed: '动态 · 已发生', plan: '计划 · 向未来' };
+      document.getElementById('titleLeftLabel').textContent = labels[tab];
+    }
+    function toggleSettings() {
+      inSettings = !inSettings;
+      if (inSettings) {
+        ['chat', 'feed', 'plan'].forEach(k => document.getElementById('view-' + k).classList.add('hidden'));
+        document.getElementById('view-settings').classList.remove('hidden');
+        document.getElementById('composerWrap').classList.add('hidden');
+        document.getElementById('dockRow').classList.add('hidden');
+        document.getElementById('titleLeftLabel').textContent = '设置 · 二级推栈';
+      } else { switchTab(currentTab); }
+    }
+    function switchFeedSeg(i) {
+      document.getElementById('feedSeg0').classList.toggle('active', i === 0);
+      document.getElementById('feedSeg1').classList.toggle('active', i === 1);
+      document.getElementById('feed-stream').classList.toggle('hidden', i !== 0);
+      document.getElementById('feed-artifacts').classList.toggle('hidden', i !== 1);
+    }
+    function switchPlanSeg(i) {
+      document.getElementById('planSeg0').classList.toggle('active', i === 0);
+      document.getElementById('planSeg1').classList.toggle('active', i === 1);
+      document.getElementById('plan-goals').classList.toggle('hidden', i !== 0);
+      document.getElementById('plan-ideas').classList.toggle('hidden', i !== 1);
+    }
+    function toggleAdvanced() {
+      const g = document.getElementById('advGroup');
+      g.classList.toggle('hidden');
+      document.getElementById('advArrow').textContent = g.classList.contains('hidden') ? '展开 ▾' : '收起 ▴';
+    }
+    function openSheet(tabIdx) {
+      document.getElementById('sheetScrim').classList.add('open');
+      if (typeof tabIdx === 'number') switchSheet(tabIdx);
+    }
+    function closeSheet() { document.getElementById('sheetScrim').classList.remove('open'); }
+    function switchSheet(i) {
+      [0, 1, 2].forEach(k => {
+        document.getElementById('sh' + k).classList.toggle('active', k === i);
+        document.getElementById('sheetBody' + k).classList.toggle('hidden', k !== i);
+      });
+    }
+    function approveMem(drop) {
+      document.getElementById('pendingMemCard').classList.add('hidden');
+      showToast(drop ? '已丢弃该条外部记忆' : '已确认写入长期记忆');
+    }
+    function orbDown() {
+      isRecording = false;
+      holdTimer = setTimeout(() => { isRecording = true; applyMiniMode(1); }, 350);
+    }
+    function orbUp() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (isRecording) { isRecording = false; applyMiniMode(0); showToast('语音转写完成，已直发至「主聊」'); }
+      else if (miniMode === 0) { openSheet(); }
+      else { openSheet(0); }
+    }
+    function orbLeave() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.classList.add('open');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('open'), 2400);
+    }
+  </script>
+</body>
+</html>

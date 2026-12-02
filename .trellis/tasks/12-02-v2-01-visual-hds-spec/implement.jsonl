@@ -1,0 +1,3 @@
+{"file": ".trellis/tasks/12-02-v2-01-visual-hds-spec/research/ui-ux-design-system.md", "reason": "Verified Dot x Muse x Grok visual direction, WCAG AA contrast audit, and API 26 HDS references"}
+{"file": ".trellis/tasks/12-02-v2-01-visual-hds-spec/research/tokens.json", "reason": "W3C DTCG Light/Dark tokens for Nuonuo Harmony v2"}
+{"file": ".trellis/spec/arkui/index.md", "reason": "Existing ArkUI spec index to update with API 26 HDS-First guardrails"}
