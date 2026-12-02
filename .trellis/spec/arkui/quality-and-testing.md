@@ -1,30 +1,27 @@
-# `arkui/` 质量、构建与测试规范
+# `arkui/` 质量、构建与测试规范（API 26 HDS-First）
 
 ## 1. 构建与编译验证
 
-- 工程环境：`compatibleSdkVersion: "5.0.0(12)"`、`targetSdkVersion: "26.0.0"`、`runtimeOS: "HarmonyOS"`、`modelVersion: "6.0.0"`、Stage Model。
-- 提交前必须确认编译通过（在配置好 DevEco Studio / Command Line Tools 的环境下）：
+- 工程环境：`compatibleSdkVersion: "26.0.0"`、`targetSdkVersion: "26.0.0"`、`runtimeOS: "HarmonyOS"`、Stage Model、`strictMode.caseSensitiveCheck: true`。
+- 提交代码前必须确认编译通过：
   ```bash
   hvigorw assembleHap
   ```
-- 注意：`hvigor/hvigor-config.json5` 中 `execution.typeCheck` 为 `false`（仅针对 hvigor 脚本），ArkTS 代码类型检查由 `CompileArkTS` 阶段严格执行（配合 `build-profile.json5` 的 `strictMode.caseSensitiveCheck: true`）。
 
-## 2. 单元测试现状与扩展指南（`@ohos/hypium`）
+## 2. 单元测试规范（`@ohos/hypium`）
 
-- 根 `oh-package.json5` 引入 `@ohos/hypium: 1.0.19`（零运行时第三方依赖）。
-- 已有单测：`entry/src/ohosTest/ets/test/SurfaceEvaluator.test.ets`（覆盖 `SurfaceFixtures.ets` 的 `sum`/`count`/`currency`/`setSurfaceValue`、`formatSurfaceCardTitle`/`daysBetween`/`@{trip/start}` 以及 `@__proto__.polluted` / `@constructor.prototype` 原型污染拦截）。
-- **现状说明**：仓库目前尚未提交 `entry/src/ohosTest/module.json5` 与 `TestRunner` 骨架，且 `SseParser`、`PairUriParser`、`FormatUtil`、`NuonuoClient` 单飞刷新尚无单测覆盖；新增纯逻辑模块时，优先保持零 UI 依赖并在 `ohosTest/ets/test/` 补齐 Hypium 用例。
+- 根 `oh-package.json5` 引入 `@ohos/hypium`（零运行时第三方依赖）。
+- 纯逻辑层（`SurfaceEvaluator`、`SseParser`、`PairUriParser`、`FormatUtil`、`NuonuoClient` 单飞刷新状态机）必须保持零 UI 依赖，并在 `entry/src/ohosTest/ets/test/` 维护 Hypium 单元测试。
 
-## 3. 未认证展示数据（Showcase）边界说明
+## 3. 真数据与本地视觉预览模式边界
 
-- 当 `session.authenticated === false` 时，应用会展示交互式 Figma v25 演示数据（`SessionStore.showcaseMessagesFor`、`CompanionStore` 演示数据、`ItineraryTimelineCard`、`SubscriptionCleanupCard`），认证后聊天流切换为真实服务端数据。
-- **已知现状**：`ArtifactLibraryView.ets` 在默认 `'全部'` 筛选下仍会在顶部展示 `V25_SHOWCASE_ARTIFACTS`，改动产物库时注意区分未认证演示态与已认证真实态，避免将演示数据写入远端接口。
+- **主路径 100% 真实 `/v1/*` 协议数据**：未配对时进入独立清透瓷白欢迎页（`WelcomeView`），严禁在未认证默认路径或已认证界面中注入硬编码演示数据。
+- **可选「本地视觉预览模式」**：仅允许作为设置深处（及欢迎页底部隐蔽入口）显式开启的开关存在，默认 `false`；开启期间隔离所有远端写操作，绝不将本地预览数据写入真实服务端。
 
-## 4. 提交前检查清单（禁止事项）
+## 4. 提交前强制检查清单（结合 `trellis-check` + `ui-ux-pro-max/pro-rules.md`）
 
-- [ ] 确认未提交 `*.p12`、`*.cer`、`*.p7b`、`*.csr`、`*.jks`、`*.keystore`、`local.properties` 或包含明文签名口令的 `build-profile.json5`（`signingConfigs` 保持 `[]`）。
-- [ ] 确认代码中零 `any`/`unknown`、零 V1 装饰器（`@State`/`@Prop`/`@Link`/`AppStorage`）、零 Emoji 图标。
-- [ ] 确认 `hilog` 无任何 Token、密码、配对码或消息正文打印。
-- [ ] 确认无页面直接拼接 `/v1/*` URL、直接读取 `AssetVault`、或把长期 Token 拼进 URL Query。
-- [ ] 确认常规布局未使用 `display.isFoldable()` / `deviceInfo.deviceType`，且高危审批未走 `SurfaceCard`。
-- [ ] 确认所有 `ImmersiveMaterial` 悬浮条均包在 `HdsImmersiveStripScope` 内。
+- [ ] **安全与签名**：未提交 `*.p12`、`*.cer`、`*.p7b`、`*.csr`、`*.jks`、`*.keystore`、`local.properties`；`build-profile.json5` 中 `signingConfigs` 保持 `[]`；`hilog` 零 Token/密码/配对码/消息正文打印。
+- [ ] **API 26 + HDS-First**：无裸 `Tabs` 手搓底栏、无空 `Navigation` 材质套壳、无手写 `Row+Divider` 替代 `HdsListItem`/`HdsListItemCard`、无手搓 `SecondaryPageHeader`；所有新用 API 26 接口均核验过 `harmonyos` 官方文档。
+- [ ] **类型与图标**：零 `any`/`unknown`、零 V1 装饰器、零 `Canvas` 常规 UI 图标、零 Emoji 结构图标；全部 Lucide SVG 使用单文件 `ic_lucide_*.svg` + `supportSvg2(false)` + `.fillColor(token)`。
+- [ ] **协议与隔离**：无 UI 页面直接拼接 `/v1/*` 或读取 `AssetVault`；受保护资源/ArkWeb 全部走 30s `resource-ticket`；高危审批走物理隔离 `PaymentTicketCard` 而非 `SurfaceCard`。
+- [ ] **无障碍与多形态**：明暗模式独立满足 WCAG AA ≥ 4.5:1（夜间底栏激活纯白 `#F4F4F5`）、触控热区 ≥ 48vp、相邻间距 ≥ 8vp、长按语音取消优先上滑并配单点取消按钮、直板与展开态断点切换不断流。

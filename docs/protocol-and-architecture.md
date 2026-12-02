@@ -188,33 +188,48 @@ Accept: text/event-stream
 ```text
 entry/src/main/ets/
 ├── entryability/
-│   └── EntryAbility.ets          # 生命周期、深链 nuonuo://pair、前后台状态通知
+│   └── EntryAbility.ets          # 生命周期、深链 nuonuo://pair、窗口断点初始化、前后台状态通知
+├── pages/
+│   └── Index.ets                 # 唯一入口页，通过 WithEnv 注入主题并挂载 NuonuoShell
 ├── core/
 │   ├── auth/
 │   │   ├── AssetVault.ets        # @kit.AssetStoreKit 存取 refreshToken
 │   │   ├── PairUriParser.ets     # 解析 nuonuo://pair?server=...&code=...
 │   │   └── ServerRegistry.ets    # 多服务端配置持久化
 │   ├── api/
-│   │   ├── Models.ets            # Protocol 2.0 强类型模型（strict ArkTS）
-│   │   ├── SseParser.ets         # UTF-8 流式分帧 + 事件分发
-│   │   └── NuonuoClient.ets      # 单飞刷新 + REST + SSE 客户端
+│   │   ├── Models.ets            # Protocol 2.0 强类型模型（strict ArkTS，零演示模型）
+│   │   ├── SseParser.ets         # UTF-8 流式分帧 + 未知事件静默忽略
+│   │   └── NuonuoClient.ets      # 单飞刷新 + REST + SSE + /v1/transcribe + resource-ticket
+│   ├── audio/
+│   │   ├── VoiceRecorder.ets     # API 26 AudioCapturer 降噪录音（长按糯糯球直发）
+│   │   └── TtsPlayer.ets         # @kit.MediaKit TTS 语音播报（联动 miniBar 展开播控）
+│   ├── router/
+│   │   └── AppRouter.ets         # HdsNavigation 推栈路由管理
 │   └── store/
-│       ├── SessionStore.ets      # 当前连接、hello.features、在线状态
-│       ├── ChatStore.ets         # 会话列表、消息流、流式 delta、幂等发送队列
-│       └── ApprovalStore.ets     # 待审批队列与一键批复
+│       ├── SessionStore.ets      # 当前连接、hello.features、在线状态、夜间静守、localPreviewMode
+│       ├── ChatStore.ets         # 主聊/侧聊/外部渠道、流式 delta、幂等发送队列
+│       ├── ApprovalStore.ets     # 待审批队列、物理隔离撕票卡（2/3 档语义一键直点）
+│       ├── CompanionStore.ets    # 动态、成果归档、目标/点子、记忆信任隔离、个性心境
+│       └── StoreHub.ets          # 全局单一 Store 注册中心
 ├── features/
-│   ├── connect/                  # 服务器管理、扫码配对页、密码登录页
-│   ├── chat/                     # 主聊/侧聊页、多气泡列表、审批卡、输入栏
-│   ├── activity/                 # 后台任务进度与步骤检视、产物 ArkWeb 预览
-│   └── companion/                # 动态、每日点子、目标、心境与记忆（M2/M3）
+│   ├── welcome/                  # 未配对独立清透瓷白欢迎页（ScanKit 扫码 / 手动连接 / 本地预览入口）
+│   ├── shell/                    # HdsNavigation + 3 栏悬浮 HdsTabs(miniBar) + HdsSideBar(Embed) 根壳
+│   ├── chat/                     # 双向轻气泡主聊/侧聊（SelectionContainer、零工具噪音）、会话速切
+│   ├── companion/                # 固定 3 栏伴随半模态（活动 / 浏览器 / 它是谁 轻览+快审）+ 个性心境/记忆全屏页
+│   ├── feed/                     # 动态流 + LazyVWaterFlowLayout 成果归档 + ArkWeb 沙箱预览
+│   ├── progress/                 # 计划（长期目标 / 点子）
+│   └── settings/                 # 顶栏进入的两层分级设置（5 项手机高频 HdsListItemCard + 折叠服务端高级）
 └── shared/
-    ├── theme/                    # Spatial UI v15 浅/深色陶瓷色板（#E11D48）
-    └── components/               # 通用气泡、确认卡、毛玻璃胶囊组件
+    ├── theme/                    # 1:1 映射 design-system/nuonuo-harmony/tokens.json（清透瓷白 / Grok OLED + 6 色）
+    ├── layout/                   # WindowUtil 横纵断点 + API 26 ContainerReader 辅助工具
+    ├── surface/                  # Nuonuo Surface v1（A2UI v1.0）无 eval 求值器与 14 组件渲染器
+    ├── utils/                    # FormatUtil 时间/金额/文件大小格式化
+    └── components/               # LucideIcon、MochiMascot（官方四态大福 + hdsEffect）、PaymentTicketCard、MarkdownTextView
 ```
 
 ---
 
-## 7. 后续需要主仓配合增强的能力（可选）
+## 7. 后续需要主仓配合增强的能力（二期可选）
 
 当前 `v0.4.0` 服务端已经足以跑通完整的 **M1 + M2** 体验；后续如需体验更接近原生即时通讯，可在主仓库 `cyDione/nuonuo` 增量补充两项能力（通过 `hello.features` 向下兼容）：
 

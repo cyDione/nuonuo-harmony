@@ -1,56 +1,58 @@
 # Nuonuo Harmony（糯糯 · 原生鸿蒙客户端）
 
-原生 **HarmonyOS NEXT（ArkTS / ArkUI Stage Model）** 个人助理客户端，基于统一 `/v1/*` 协议 2.0 直连你自托管的 **[Nuonuo（糯糯）](https://github.com/cyDione/nuonuo)** 独立服务端（`v0.4.0+`）。
+原生 **HarmonyOS NEXT（API 26.0.0 / ArkTS / ArkUI V2 Stage Model）** 个人助理客户端，基于统一 `/v1/*` 协议 2.0 直连你自托管的 **[Nuonuo（糯糯）](https://github.com/cyDione/nuonuo)** 独立服务端（`v0.4.0+`）。
 
 > [!NOTE]
-> 当前仓库处于初始化阶段，已完成协议接入设计与工程护栏文档，等待在 **DevEco Studio** 中按本机 SDK 生成原生工程骨架后开始 MVP 开发。
+> 当前 `feat/v2-hds-redesign` 分支正在按 **HarmonyOS API 26 + HDS-First** 架构重塑（旧原型已完整归档于 `archive/v25-prototype`）。设计系统与 8 屏视觉规范已定稿落盘于 [`design-system/nuonuo-harmony/MASTER.md`](design-system/nuonuo-harmony/MASTER.md)。
 
 ---
 
 ## 定位与设计原则
 
-- **纯轻量原生端**：零内置服务端、零 Web 套壳，专注鸿蒙手机（及后续平板/折叠屏）日常随身交互。
-- **端服彻底解耦**：仅通过 [`/v1/*` Protocol 2.0](docs/protocol-and-architecture.md) 与自托管糯糯服务端通信，支持多服务器配置、扫码配对（`nuonuo://pair?...`）与 Owner 密码登录。
-- **能力协商而非版本硬编码**：通过 `GET /v1/hello` 返回的 `features` 动态适配服务端能力，手机端与服务端独立升级不互相阻塞。
-- **视觉延续 Spatial UI v15**：浆果绯红（`#E11D48`）主题点缀，天光雾白浅色 / 午夜黑曜深色自动跟随系统，保持干净多气泡对话与大白话审批确认体验。
+- **随身主端（高频极简 + 低频收纳）**：零内置服务端、零 Web 套壳；全端采用 **API 26 原生 `HdsNavigation` + 3 栏悬浮 `HdsTabs`（`聊天 · 动态 · 计划`）+ `miniBar` 官方糯糯球 + 顶栏两层分级设置** 架构。
+- **100% HDS-First（拒绝手搓样式）**：导航模糊（`HdsNavigation`）、悬浮底栏与弹性展开迷你条（`HdsTabs` + `applyMiniBarStyle`）、展开屏分栏（`HdsSideBar` Embed + `ContainerReader`）、设置列表（`HdsListItem` / `HdsListItemCard`）、划词复制（`SelectionContainer`）、降噪语音直发（`AudioCapturer.setNoiseReductionMode`）均强制使用原生 API 26 能力。
+- **端服彻底解耦 & 能力协商**：仅消费公开 `/v1/*` Protocol 2.0，通过 `GET /v1/hello` 的 `features` 动态适配服务端能力，支持多服切换、ScanKit 扫码配对（`nuonuo://pair?...`）与 Owner 密码登录；主路径 100% 真实数据驱动（仅保留默认关闭的可选「本地视觉预览模式」）。
+- **视觉语言（清透瓷白 × Muse × Grok OLED）**：
+  - 白天态：`#FFFFFF → #F6F7FA` 清透瓷白底面、`#FFFFFF` 纯白卡片与双向轻量气泡、`#C83B4E` 绯珊瑚（支持 6 组 WCAG AA ≥ 4.5:1 强调色与服务端同步）、HarmonyOS Sans 正文 + 关键标题轻衬线。
+  - 夜间静守：100% `#000000` Grok OLED 纯黑底面、底栏激活纯白 `#F4F4F5` 零彩噪。
+  - 图标与形象：全站功能图标 100% 统一 [Lucide](https://lucide.dev/) 单文件 SVG，品牌形象沿用官方糯糯大福四态矢量。
 
 ---
 
-## 开发路线（MVP → 完整陪伴）
+## 重塑路线（v2 · API 26 HDS-First）
 
-- [ ] **M0 · 工程初始化**：在 DevEco Studio 中创建 HarmonyOS NEXT（API 12+ Stage Model）工程并合入本仓库。
-- [ ] **M1 · 核心可用（自用首版）**
-  - Scan Kit 扫码配对（`nuonuo://pair?server=...&code=...`）与手动输入地址/配对码/密码登录
-  - 单飞（Single-Flight）Refresh Token 轮换 + `Asset Store Kit` 硬件级加密持久化
-  - 主聊 / 侧聊切换、实时 SSE 流式消息与切回前台增量补齐（`?after=`）
-  - 高危动作**大白话审批确认卡**（花钱 / 外发 / 删改一键批准或拒绝）
-- [ ] **M2 · 日常高频体验**
-  - 附件上传（相册 / 文件）与受保护产物预览（30s `resource-ticket` + ArkWeb）
-  - 语音输入听写（`/v1/transcribe`）与语音播报（`/v1/speech`）
-  - 右侧/底部抽屉查看后台任务进度与步骤详情、动态（Feed）、每日点子与长期目标
-- [ ] **M3 · 深度陪伴与系统集成**
-  - 二维语调盘、四维心境展示、`SOUL.md` / `MEMORY.md` 浏览与待确认记忆审核
-  - 离线推送通知（待服务端补充 `/v1/devices/:id/push`）、桌面卡片与快捷提问入口
+- [x] **阶段 1 · 视觉设计系统与 API 26 HDS 规范基线**
+  - 完成清透瓷白 × Grok OLED 设计系统（[`MASTER.md`](design-system/nuonuo-harmony/MASTER.md) / [`tokens.json`](design-system/nuonuo-harmony/tokens.json) / [`preview.html`](design-system/nuonuo-harmony/preview.html)）与 8 屏 Figma 高保真定稿
+  - 固化 [`AGENTS.md`](AGENTS.md) 与 `.trellis/spec/arkui/` 的 API 26 HDS-First 与 Lucide SVG 护栏
+- [ ] **阶段 2 · API 26 纯净工程底座与核心协议层**
+  - 建立 `compatibleSdkVersion = targetSdkVersion = 26.0.0` Stage Model 工程与零演示污染的 `core/` 底座（单飞刷新、`AssetStoreKit`、跨 chunk SSE、降噪 `VoiceRecorder` + `TtsPlayer`、`SurfaceEvaluator` 单测）
+- [ ] **阶段 3 · HDS 三栏外壳与聊天/糯糯球/语音直发闭环**
+  - 独立冷启动欢迎页、`HdsNavigation` + 3 栏 `HdsTabs(miniBar)` + `HdsSideBar` 展开态
+  - 双向轻气泡聊天流（零工具噪音 + `SelectionContainer`）、长按糯糯球降噪录音直发（`applyMiniBarStyle(EXPAND)`）、伴随 3 栏半模态（`活动 / 浏览器 / 它是谁` 轻览+外部记忆快审）、物理隔离撕票审批卡与 `Nuonuo Surface v1` 卡片
+- [ ] **阶段 4 · 动态归档 / 计划 / 两层分级设置与编译联调验收**
+  - `动态`（含 `LazyVWaterFlowLayout` 成果归档 + 30s `resource-ticket` + `ArkWeb` 预览）、`计划`（目标/点子）、顶栏两层分级设置（5 项手机高频 + 折叠服务端高级配置 + 可选本地视觉预览）
+  - 通过 `hvigorw assembleHap` 与真机端服联调闭环
+- [ ] **二期规划（P2）**
+  - 离线推送（Huawei Push Kit + 主仓 `/v1/devices/:id/push`）、FormKit 万能卡片、Live View Kit 实况窗、半折悬停态
 
 ---
 
-## 使用 DevEco Studio 接续建工程
+## 开发环境
 
-1. 安装 **DevEco Studio**（建议最新 HarmonyOS NEXT 稳定版，API 12+）。
-2. 在 DevEco Studio 中新建一个 **Empty Ability（Stage Model / ArkTS）** 工程，或将生成的工程目录内容（`AppScope/`、`entry/`、`build-profile.json5`、`hvigor/`、`oh-package.json5` 等）放入本仓库根目录。
-   - **重要**：不要将签名密钥密码写入已提交的 `build-profile.json5`；`.gitignore` 已屏蔽 `*.p12`、`*.cer`、`*.p7b`、`local.properties` 等敏感文件。
-3. 在本机或 VPS 启动糯糯服务端（`v0.4.0+`）并签发一次性配对二维码：
+1. 安装 **DevEco Studio**（支持 HarmonyOS NEXT **API 26.0.0**）。
+2. 在本机或 VPS 启动糯糯服务端（`v0.4.0+`）并签发一次性配对二维码：
    ```sh
    nuonuo start -d
    nuonuo pair --admin --qr
    ```
-4. 参考 [协议接入与架构设计](docs/protocol-and-architecture.md) 开始实现核心网络层与页面。
+3. 严禁将签名密钥或口令写入已提交的 `build-profile.json5`；`.gitignore` 已屏蔽 `*.p12`、`*.cer`、`*.p7b`、`local.properties` 等敏感资产。
 
 ---
 
 ## 相关文档
 
-- **[协议接入与架构设计](docs/protocol-and-architecture.md)**：`/v1/*` 认证、Token 轮换、SSE 流式消费、模块划分与鸿蒙系统能力映射
+- **[设计系统单一真相（MASTER.md）](design-system/nuonuo-harmony/MASTER.md)**：清透瓷白 / Grok OLED 色板、6 组强调色、官方糯糯形象、Lucide 图标与 HDS-First 组件映射
+- **[协议接入与架构设计](docs/protocol-and-architecture.md)**：`/v1/*` 认证、单飞轮换、SSE 流式消费与 Stage Model 模块划分
 - **[AGENTS.md](AGENTS.md)**：AI 编程助手与协作者开发护栏
 - **[Nuonuo 主仓库](https://github.com/cyDione/nuonuo)**：独立 Headless 服务端、WebUI、macOS 桌面端与 `/v1/*` 协议规范
 

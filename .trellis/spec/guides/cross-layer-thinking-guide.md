@@ -1,6 +1,6 @@
 # Nuonuo Harmony 跨层思维指南
 
-> 本仓库是 Nuonuo（糯糯）的原生鸿蒙客户端（HarmonyOS NEXT / API 12+ / `targetSdkVersion: 26.0.0` / ArkUI V2 Stage Model），只消费服务端公开 `/v1/*` Protocol 2.0，绝不假设服务端源码存在本地。
+> 本仓库是 Nuonuo（糯糯）的原生鸿蒙客户端（HarmonyOS NEXT **API 26.0.0** / `compatibleSdkVersion = targetSdkVersion = 26.0.0` / ArkUI V2 Stage Model），只消费服务端公开 `/v1/*` Protocol 2.0，绝不假设服务端源码存在本地。
 
 ---
 
@@ -52,8 +52,8 @@ GET /v1/events (NuonuoClient.requestInStream)
 
 ---
 
-## 4. 多形态断点与三层沉浸壳联动边界
+## 4. 多形态断点与原生 API 26 HDS 三层壳联动边界
 
 - `EntryAbility.onWindowStageCreate` 初始化全屏、`FOLLOW_DESKTOP` 方向与 `WindowUtil`。
-- `WindowUtil`（`@ObservedV2`）统一向 `NuonuoShell`、`ChatConversationView`、`SettingsHubView`、`HoverDeckView` 暴露横纵断点（`<440`、`440..599`、`>=600`、`>=800`）、键盘高度/动画曲线（API 20+ `keyboardWillShow`）以及悬停态折痕几何（`isHalfFoldedHover`）。
-- 悬浮底栏与 `56×56` Mochi 必须挂在 `HdsNavigation` 外层的 `Stack` 并包裹于 `HdsImmersiveStripScope`，防止 `NavBar` 裁剪阴影或触发 `Material inactive: out of scope`。
+- `WindowUtil`（`@ObservedV2`）与局部 **`ContainerReader`** 共同驱动直板（`<600vp`）与折叠屏展开态（`>=600vp`）一多适配（严禁使用 `display.isFoldable()` / `deviceInfo.deviceType` 做布局分支）。
+- 底部 3 栏悬浮页签与糯糯球强制使用原生 **`HdsTabs` + `.barFloatingStyle({ systemMaterialEffect, miniBar })`**，通过 `HdsTabsController.applyMiniBarStyle` 控制录音/TTS/待审批弹性展开，通过 `applyHideAnimation`/`applyShowAnimation` 控制软键盘与推栈隐显（彻底废除裸 `Tabs` 手搓与空 `Navigation` 套壳）。

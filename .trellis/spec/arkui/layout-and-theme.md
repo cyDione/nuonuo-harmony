@@ -1,45 +1,60 @@
-# `arkui/` 多形态断点、导航壳与沉浸材质规范
+# API 26 HDS-First 布局、导航壳与视觉主题规范
 
-> 本文档同时记录**不可突破的架构护栏**与**当前代码演进到 Figma v25/v26 的真实落地现状**。
+> 视觉 Token 与色彩数值以 [`design-system/nuonuo-harmony/MASTER.md`](../../../design-system/nuonuo-harmony/MASTER.md) 与 [`tokens.json`](../../../design-system/nuonuo-harmony/tokens.json) 为唯一真相（SSOT）；本文件定义 ArkUI V2 + HDS API 26 的强制实现规则。
 
-## 1. 窗口横纵断点驱动（`shared/layout/WindowUtil.ets`）
+---
 
-- 在 `EntryAbility.onWindowStageCreate` 初始化全屏（`setWindowLayoutFullScreen(true)`）与 `FOLLOW_DESKTOP` 方向，监听 `windowSizeChange`、`avoidAreaChange`、API 20+ `keyboardWillShow`/`keyboardWillHide`（提取原生 `WindowAnimationConfig` 实现输入栏 1:1 跟随软键盘动画）与 `display.on('foldStatusChange')`。
-- **断点语义**（优先调用 `uiContext.getWindowWidthBreakpoint()` / `getWindowHeightBreakpoint()`，vp 兜底）：
-  - 直板机：`widthVp < 440`
-  - 外屏阔竖屏（Pura X Max `459×672vp`）：`isOuterWide`（`440 <= widthVp < 600`）
-  - 紧凑半模态阈值：`isCompactSheet`（`< 600vp`）
-  - 展开分栏阈值：`isSplitLayout` / `isSplitChat`（`>= 600vp && !isHalfFoldedHover`）
-  - 宽幅双栏画布：`isWideEditorial`（`(WIDTH_LG || widthVp >= 800) && !isHalfFoldedHover`）
-- **折叠与设备 API 严控**：
-  - `display.isFoldable()`、`display.getFoldStatus()`、`display.getCurrentFoldCreaseRegion()` **仅允许**在 `WindowUtil.refreshFoldHoverState()` 中调用，用于检测横向折痕半折悬停态（`isHalfFoldedHover`、`creaseTopVp`、`creaseHeightVp`）。
-  - `deviceInfo.deviceType` **仅允许**在 `NuonuoClient.buildDevicePayload()` 上报设备类型元数据，**严禁用于 UI 布局分支**。
-  - 注：`GripPostureService.ets`（`@kit.MultimodalAwarenessKit` 握姿传感）已完整实现，但当前 `WindowUtil.onForeground()` 刻意关闭启动（默认 `DockHandMode.AUTO_CENTER` 居中对称）。
+## 1. 多形态断点与设备优先级
 
-## 2. 三层留白叙事外壳（`features/shell/NuonuoShell.ets` — 当前 v25/v26 实现）
+- **P0**：直板手机（`< 600vp`）+ 折叠屏展开态（`>= 600vp`），严格基于 `WindowUtil` 横纵窗口断点与 API 26 **`ContainerReader`** 容器级断点驱动。
+- **P1 自然兼容**：阔折叠外屏（`440–599vp`）按断点自然流式排布，不写死外屏硬编码特例。
+- **P2 延后**：半折悬停态本期不做重定制。
+- **严禁硬判设备**：`display.isFoldable()` 与 `deviceInfo.deviceType` 严禁用于任何 UI 布局分支（`deviceType` 仅允许在 `NuonuoClient` 上报设备元数据）。
 
-1. **第一层（根容器与悬浮底栏）**：
-   - 外层 `HdsNavigation(this.router.stack)`（`NavigationMode.Stack`）承载 4 页签 `Tabs`（`barHeight: 0`）。当前根页签名称为 **`聊天` · `动态` · `计划` · `设置`**（`DOCK_TAB_ENTRIES`）。
-   - 悬浮 4 栏液态玻璃胶囊（`FloatingTabBarLayer`，`56vp` 高、`r=28`，严禁内嵌实心套框）与 `56×56vp` 正圆 Mochi 球（`HdsMochiLightOrb`）挂载在 `HdsNavigation` **外部**的根 `Stack` 中，防止被 `NavBar` 裁剪阴影。
-   - **Mochi 球位置（v26 现状）**：
-     - 在主聊页（`聊天`）：`56×56vp` Mochi 球居中锚定于聊天顶栏（`ChatHeaderMochiLayer`，侧聊为顶栏旁 `32×32vp`），4 栏胶囊位于底部居中（窄屏）或对齐 `296vp` 左侧栏底部（展开态）。
-     - 在 `动态` / `计划` / `设置` 页签：`[4 栏胶囊] [10vp] [56×56 Mochi]` 居中并列悬浮于底部（`DockSideMochiLayer`）。
-     - 推栈子页（`stackDepth > 0`）、半折悬停、窄屏侧聊与软键盘弹起时自动隐藏底栏与 Mochi。
-   - **展开态分屏方式**：`NuonuoShell.AdaptiveChatLayout` 与 `SettingsHubView` 均采用 **`@kit.UIDesignKit` `HdsSideBar`（`sideBarContainerType: SideBarContainerType.Embed`, `sideBarWidth: 296`, `autoHide: false`）** 实现固定嵌入式双栏主从视图；**严禁使用抽屉滑出式 `SideBarContainer`、汉堡菜单 `≡` 或三分栏垂直图标轨**。窄屏 Tab 0 直接显示当前活跃对话流，左上角 `会话 · N` 唤起 `ThreadQuickSheet`。
-   - **半折悬停态（`HoverDeckView.ets`）**：`win.isHalfFoldedHover` 为真时替换根 `Tabs`，上屏为云电脑视口 + 手账预览，中间留出物理折痕避让区（`40vp`），下屏为左撕票审批卡 + 右快捷输入（注：`@kit.PenKit` 手写板暂未接入）。
-2. **第二层（二级推栈 `HdsNavDestination`）**：
-   - 全部 17 个二级页由 `NuonuoShell.RouteDestination` 渲染并使用 `SecondaryPageHeader`（圆形 `<` 返回键置于 `HdsImmersiveStripScope`）。
-3. **第三层（糯糯伴随面板 `CompanionSheetContent.ets`）**：
-   - 内部严格固定为 **`['活动', '浏览器', '它是谁']` 3 个页签**，**严禁把「权限」放入伴随面板**（权限入口归设置页 `PermissionsSafetyView` / `SourcesRoutinesView`）。
-   - `< 600vp` 使用原生 `.bindSheet(..., { preferType: SheetType.BOTTOM, radius: 28, systemMaterial: NuonuoImmersive.sheetMaterial(...) })`；`>= 600vp` 使用 `WideAnchoredCompanionOverlay`（最大 `404×540vp`）锚定于 Mochi 球旁。
+---
 
-## 3. 主题、OLED 纯黑静守与材质稀缺（`NuonuoTheme.ets`, `NuonuoImmersive.ets`）
+## 2. 三层 HDS-First 导航骨架（严禁手搓样式替代）
 
-- **当前 v25 视觉令牌**：
-  - **浅色 `Plane 0`**（`PlaneBackground.ets`）：对角渐变 `#F8F6F5 → #F5F7FA` + 径向遮罩 `22vp` 点阵（`AtmosphericDotGrid`, `maxAlpha: 0.035`）；白瓷卡 `#FFFFFF`，分割线 `#EEF0F5`，主墨色 `#14151B`，绯红强调 `#E11D48`（支持 `berry`/`ink`/`mint`/`sea`/`grape`/`slate` 6 色与服务端 `/v1/settings/client-prefs` 双向同步）。
-  - **OLED 夜间静守**：**100% 纯黑 `#000000` 底面与侧栏** + `#14161D` 炭黑卡片（注：`dark/element/color.json` 仍保留 `#141416`，运行时组件统一走 `NuonuoTheme` 的 `DARK_PALETTE`）+ `cardRimBorder` 顶边微高光描边。
-  - **等宽数字**：价格、时长、计数、模型用量与 ID 统一附加 `NuonuoTheme.TABULAR_NUMS`（`'"tnum" on'`）。
-- **材质稀缺与作用域护栏**：
-  - `@kit.ArkUI` `uiMaterial.ImmersiveMaterial`（`ULTRA_THIN`/`THIN`）仅限悬浮底栏/Mochi、顶栏胶囊/输入栏、半模态/弹出菜单 3 类悬浮层；**所有使用沉浸材质的悬浮条必须包在 `HdsImmersiveStripScope` 内**，否则会触发 `Material inactive: out of scope` 运行时告警。
-  - 滚动边界渐变模糊统一用 `NuonuoEdgeBlur`（`.linearGradientBlur`）；内容卡片保持纯实底白瓷/炭黑，列表项采用零套框内缩细分割线（`0.5–0.65vp`），严禁灰框套白框、严禁彩虹糖果色图标底块、严禁 Emoji 图标。
-  - `@kit.UIDesignKit` `hdsEffect` 空间点光源仅在 `WORKING`/`THINKING`/`ALERT`/回复突发态挂载，**`IDLE` 态 0 节点挂载**（`bloom: 0`）。
+### 第一层：根壳 `HdsNavigation` + 3 栏 `HdsTabs` + `miniBar` 糯糯球
+
+- **未配对冷启动**：独立清透瓷白欢迎页（呼吸糯糯大福 + 衬线欢迎语 + 「扫码配对」主按钮 + 「手动输入地址或密码」+ 底部隐蔽入口「先本地预览界面」）。
+- **已配对主壳**：
+  - 外层 `HdsNavigation(this.router.stack)`（`NavigationMode.Stack`），使用原生 `titleBar`（`ScrollEffectType.GRADIENT_BLUR` + `systemMaterialEffect: { materialType: ADAPTIVE, materialLevel: ADAPTIVE }` + `bindToScrollable`），右侧承载统一「设置」入口（Lucide `settings`）。
+  - 底部导航强制采用原生 **`HdsTabs`**（`barPosition(BarPosition.End)`、`vertical(false)`、`barOverlap(true)`）配合 **`.barFloatingStyle({ barBottomMargin, gradientMask, systemMaterialEffect, miniBar })`**：
+    - 页签固定 3 栏：**`聊天` · `动态` · `计划`**（图标采用 Lucide `message-circle` / `book-open` / `circle-check`）。
+    - 右侧 **`miniBar`** 承载官方糯糯形象：
+      - **平时折叠圆球（`HdsBarStyle.COLLAPSE`）**：单击唤起伴随半模态；长按触发降噪语音直发（上滑取消 + 单点取消按钮防与系统边缘返回手势冲突）。
+      - **实时弹性展开（`HdsTabsController.applyMiniBarStyle(HdsBarStyle.EXPAND)`）**：在「长按降噪录音 / TTS 朗读播控 / 高危审批待点头」时原生展开为迷你实时条；`>= 600vp` 展开屏按 HDS 原生策略与 3 栏页签并排双展开。
+    - 软键盘弹起、推栈二级页时通过原生 **`HdsTabsController.applyHideAnimation` / `applyShowAnimation`** 平滑隐显。
+  - **严禁**：裸 `Tabs(barHeight: 0)` 手搓悬浮底栏、或用空 `Navigation` 套壳骗取沉浸材质作用域。
+- **展开态分屏（`>= 600vp`）**：
+  - `聊天` 与 `设置` 主从页强制使用 **`HdsSideBar`**（`sideBarContainerType: SideBarContainerType.Embed`, `autoHide: false`）+ 右侧 **`ContainerReader`** 控制舒适阅读行宽与生成式卡片自适应列数。严禁滑出抽屉或汉堡菜单 `≡`。
+
+### 第二层：二级推栈 `HdsNavDestination`
+
+- 全部二级页面（侧聊、两层分级设置及其子页、个性与心境细调、记忆编年史全屏管理、成果 `ArkWeb` 沙箱预览）均使用原生 `HdsNavDestination` 与原生 `titleBar` 返回键，推栈期间底栏自动隐藏。
+
+### 第三层：伴随半模态（`bindSheet` + 原生 `.systemMaterial(...)`）
+
+- 严格固定 3 栏（`TabSegmentButtonV2`）：**`活动` / `浏览器` / `它是谁`**；无活跃浏览器接管任务时弱化或折叠「浏览器」提示，**严禁将「权限」放入伴随面板**。
+- **`活动`**：运行中后台 Worker 与工具调用步骤详情（聊天流本身保持零工具噪音）、待批高危队列。
+- **`它是谁`（轻览 + 快审）**：顶部人设/心境衬线摘要卡（点开推全屏细调，彻底迁离原 `progress`）、中间置顶「外部待确认记忆」支持就地改字确认/丢弃、底部 `HdsListItemCard` 入口推全屏 4 分类编年史页。
+
+---
+
+## 3. 聊天流、列表与 API 26 原生组件契约
+
+- **聊天消息语法**：双向轻量气泡（用户消息右对齐 `#EFF1F5`/`#1B1C20`、糯糯回复左对齐 `#FFFFFF`/`#111214` 细描边微气泡，连续回复自动合并头标）；独立审批撕票卡与 `SurfaceCard` 直接平铺不套气泡；过程态仅展示极简打字脉冲与糯糯球呼吸，严禁向聊天流倾倒工具日志。
+- **文本划词与长列表**：消息正文必须包裹在 API 26 **`SelectionContainer`** 内支持跨节点自由划词复制；聊天流使用 **`LazyColumnLayout`** + `@ReusableV2` 复用池，动态成果库使用 **`LazyVWaterFlowLayout`**。
+- **列表与设置项**：全部列表与设置条目强制使用 **`HdsListItem`**（含 API 26 `HdsListItemStateStylesOptions` 多态样式）与 **`HdsListItemCard`**，严禁手写 `Row + Divider` 伪造列表。
+- **弹窗、标签与反馈**：优先原生 **`HdsSnackBar`**、**`PopupV2`**、**`ChipV2` / `ChipGroupV2`**、**`SwipeRefresherV2`** 及 API 26 通用 `.systemMaterial(...)`；通知设置直调 API 26 `notificationManager.openNotificationSettingsWithResult()`。
+- **主题下发与生命周期**：使用 API 26 **`WithEnv` / `@CustomEnv`** 下发 `NuonuoTheme` 令牌；使用 **`@ComponentActive` / `@ComponentInactive`** 在切换 Tab 或后台时精准暂停/恢复光效与轮询。
+
+---
+
+## 4. 清透瓷白 × Grok OLED 视觉与图标铁律
+
+- **白天（清透瓷白）**：`#FFFFFF → #F6F7FA` 渐透瓷白底面、`#FFFFFF` 纯白浮卡、`#EFF1F5` 次表面、`#E7E9EF` 细线、`#14151A` 墨黑主字、`#C83B4E` 默认绯珊瑚（支持 6 组 WCAG AA ≥ 4.5:1 强调色与 `/v1/settings/client-prefs` 双向同步）。
+- **夜间静守（Grok OLED）**：100% 纯黑 `#000000` 底面、`#111214` 炭黑卡片、`#27282D` 细线、`#F4F4F5` 纯白主字与**纯白底栏激活态**（绝不用红光污染底栏）；`hdsEffect` 点光源发光强度减半，`IDLE` 态 0 节点挂载（emitter 仅传 `pointLight({ options })`，严禁传 `sourceType`；receiver 仅传 `illuminatedType: BORDER_CONTENT`）。
+- **Lucide 图标与 API 26 SVG 着色**：全站功能图标 100% 使用 [Lucide](https://lucide.dev/) 单文件 SVG（`resources/base/media/ic_lucide_<name>.svg`，`stroke="#000000"`、`stroke-width="1.75"`），ArkUI 统一通过 `.supportSvg2(false).fillColor(token)` 动态着色；严禁 `Canvas` 手绘常规 UI 图标或 Emoji 替代图标。
+- **等宽数字**：价格、时长、计数、用量统一启用 `fontFeatureSettings: '"tnum" on'`。
