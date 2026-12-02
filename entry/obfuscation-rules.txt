@@ -1,0 +1,5 @@
+# Keep default obfuscation rules minimal for Nuonuo Harmony entry HAP
+-enable-property-obfuscation
+-enable-toplevel-obfuscation
+-enable-filename-obfuscation
+-enable-export-obfuscation

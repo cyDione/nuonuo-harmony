@@ -1,0 +1,8 @@
+{
+  "modelVersion": "6.0.0",
+  "description": "Nuonuo native HarmonyOS NEXT client (Protocol 2.0 / API 26 HDS-First).",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

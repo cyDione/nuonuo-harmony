@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "0.4.0",
+  "description": "Nuonuo HarmonyOS NEXT entry HAP module.",
+  "main": "",
+  "author": "",
+  "license": "MIT",
+  "dependencies": {}
+}
