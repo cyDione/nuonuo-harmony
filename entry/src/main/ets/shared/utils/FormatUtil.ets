@@ -1,0 +1,180 @@
+export class FormatUtil {
+  public static relativeTime(ts: number): string {
+    if (!ts || ts <= 0) {
+      return '';
+    }
+    const now: number = Date.now();
+    const diffSec: number = Math.floor((now - ts) / 1000);
+    if (diffSec < 45) {
+      return '刚刚';
+    }
+    if (diffSec < 3600) {
+      return `${Math.floor(diffSec / 60)} 分钟前`;
+    }
+    const d: Date = new Date(ts);
+    const today: Date = new Date(now);
+    const hh: string = String(d.getHours()).padStart(2, '0');
+    const mm: string = String(d.getMinutes()).padStart(2, '0');
+    if (d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() &&
+      d.getDate() === today.getDate()) {
+      return `${hh}:${mm}`;
+    }
+    const yesterday: Date = new Date(now - 86400000);
+    if (d.getFullYear() === yesterday.getFullYear() &&
+      d.getMonth() === yesterday.getMonth() &&
+      d.getDate() === yesterday.getDate()) {
+      return `昨天 ${hh}:${mm}`;
+    }
+    const mo: string = String(d.getMonth() + 1).padStart(2, '0');
+    const dy: string = String(d.getDate()).padStart(2, '0');
+    return `${mo}-${dy} ${hh}:${mm}`;
+  }
+
+  public static fileSize(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  public static fileExtension(name: string): string {
+    const idx: number = name.lastIndexOf('.');
+    if (idx < 0 || idx >= name.length - 1) {
+      return 'FILE';
+    }
+    return name.substring(idx + 1).toUpperCase().slice(0, 5);
+  }
+
+  public static artifactCategory(name: string, isText: boolean): string {
+    const lower: string = name.toLowerCase();
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+      return '网页';
+    }
+    if (lower.endsWith('.csv') || lower.endsWith('.xlsx') || lower.endsWith('.tsv')) {
+      return '表格';
+    }
+    if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp') || lower.endsWith('.gif') || lower.endsWith('.svg')) {
+      return '图片';
+    }
+    if (isText || lower.endsWith('.md') || lower.endsWith('.txt') || lower.endsWith('.pdf')) {
+      return '文档';
+    }
+    return '其他';
+  }
+
+  public static guessMime(fileName: string): string {
+    const lower: string = fileName.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.md')) return 'text/markdown';
+    if (lower.endsWith('.txt')) return 'text/plain';
+    if (lower.endsWith('.json')) return 'application/json';
+    if (lower.endsWith('.csv')) return 'text/csv';
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+    return 'application/octet-stream';
+  }
+
+  public static usdLabel(costUsd: number | null): string {
+    if (costUsd === null || costUsd === undefined) {
+      return '--';
+    }
+    if (costUsd < 0.01) {
+      return `$${costUsd.toFixed(4)}`;
+    }
+    return `$${costUsd.toFixed(2)}`;
+  }
+
+  public static formatThousands(value: number): string {
+    if (!Number.isFinite(value)) {
+      return '0';
+    }
+    const isNeg: boolean = value < 0;
+    const absVal: number = Math.abs(value);
+    const parts: Array<string> = String(Math.round(absVal * 100) / 100).split('.');
+    const intFormatted: string = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    const joined: string = parts.length > 1 ? `${intFormatted}.${parts[1]}` : intFormatted;
+    return isNeg ? `-${joined}` : joined;
+  }
+
+  public static formatTokens(tokens: number): string {
+    if (tokens >= 1000000) {
+      return `${(tokens / 1000000).toFixed(2)}M`;
+    }
+    if (tokens >= 1000) {
+      return `${(tokens / 1000).toFixed(1)}K`;
+    }
+    return `${tokens}`;
+  }
+
+  public static formatElapsedMmSs(startAtMs: number, nowMs: number = Date.now()): string {
+    const diffSec: number = Math.max(0, Math.floor((nowMs - startAtMs) / 1000));
+    const mins: number = Math.floor(diffSec / 60);
+    const secs: number = diffSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  public static humanizeSchedule(rawSchedule: string, nextRunAt?: number | null): string {
+    if (nextRunAt && nextRunAt > 0) {
+      const target: Date = new Date(nextRunAt);
+      const now: Date = new Date();
+      const hh: string = String(target.getHours()).padStart(2, '0');
+      const mm: string = String(target.getMinutes()).padStart(2, '0');
+      const startToday: number = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const startTarget: number = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+      const dayDiff: number = Math.round((startTarget - startToday) / 86400000);
+      if (dayDiff === 0) {
+        return `今天 ${hh}:${mm}`;
+      }
+      if (dayDiff === 1) {
+        return `明早 ${hh}:${mm}`;
+      }
+      if (dayDiff >= 2 && dayDiff <= 6) {
+        const weekNames: Array<string> = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+        return `${weekNames[target.getDay()]} ${hh}:${mm}`;
+      }
+    }
+    const trimmed: string = (rawSchedule ?? '').trim();
+    if (trimmed.length === 0) {
+      return '按计划执行';
+    }
+    const parts: Array<string> = trimmed.split(/\s+/);
+    if (parts.length === 5) {
+      const minField: string = parts[0];
+      const hourField: string = parts[1];
+      const domField: string = parts[2];
+      const monField: string = parts[3];
+      const dowField: string = parts[4];
+      if (minField.startsWith('*/') && hourField === '*') {
+        return `每 ${minField.substring(2)} 分钟`;
+      }
+      if (hourField.startsWith('*/')) {
+        return `每 ${hourField.substring(2)} 小时`;
+      }
+      const hNum: number = Number(hourField);
+      const mNum: number = Number(minField);
+      if (Number.isFinite(hNum) && Number.isFinite(mNum) && hNum >= 0 && hNum <= 23 && mNum >= 0 && mNum <= 59) {
+        const hhmm: string = `${String(hNum).padStart(2, '0')}:${String(mNum).padStart(2, '0')}`;
+        if (domField === '*' && monField === '*') {
+          if (dowField === '*') {
+            return `每天 ${hhmm}`;
+          }
+          if (dowField === '1-5') {
+            return `工作日 ${hhmm}`;
+          }
+          if (dowField === '0,6' || dowField === '6,0') {
+            return `周末 ${hhmm}`;
+          }
+        }
+      }
+    }
+    return trimmed;
+  }
+}

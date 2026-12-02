@@ -1,0 +1,1828 @@
+import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AssetVault, VaultReadOutcome } from '../auth/AssetVault';
+import { PairUriParser } from '../auth/PairUriParser';
+import {
+  AccessEnvelope,
+  AccessSettings,
+  ActivityEnvelope,
+  ApiErrorEnvelope,
+  ApprovalDecisionRequest,
+  ApprovalItem,
+  ApprovalsEnvelope,
+  ArtifactItem,
+  ArtifactsEnvelope,
+  AttachmentItem,
+  AuditEntry,
+  AuditEnvelope,
+  AuthMethodsResponse,
+  AuthStatusSummary,
+  AuthTokenBundle,
+  BrowserHandoffResult,
+  BrowserInputAction,
+  BrowserInputResult,
+  BrowserOpenResult,
+  BrowsersOverview,
+  CatalogResponse,
+  ChatMessage,
+  ClientPrefsEnvelope,
+  ClientPrefsInfo,
+  ClientPrefsPatchPayload,
+  ComputerView,
+  ComputersEnvelope,
+  ConversationEnvelope,
+  ConversationItem,
+  ConversationsEnvelope,
+  CreateConversationRequest,
+  CreateGoalStepRequest,
+  DeviceRegistrationPayload,
+  DeviceSummary,
+  DevicesEnvelope,
+  ExecutionEnvelope,
+  ExecutionSettings,
+  FeedEnvelope,
+  FeedItem,
+  FeedItemEnvelope,
+  GoalEnvelope,
+  GoalItem,
+  GoalSuggestEnvelope,
+  GoalSuggestedStep,
+  GoalsEnvelope,
+  GrantItem,
+  GrantsEnvelope,
+  HealthResponse,
+  HelloResponse,
+  IdeaBatch,
+  IdeaGoResponse,
+  IdeaSettings,
+  IdeaSettingsEnvelope,
+  IdeasEnvelope,
+  InstructionsState,
+  InstructionsVersion,
+  MemoriesEnvelope,
+  MemoryItem,
+  MemoryMarkdownEnvelope,
+  MessageEnvelope,
+  MessagesEnvelope,
+  ModelOptionsResponse,
+  MoodEnvelope,
+  MoodView,
+  NotifyEnvelope,
+  NotifyQuiet,
+  NotifySettings,
+  PairExchangeRequest,
+  PasswordLoginRequest,
+  PatchConversationRequest,
+  PatchGoalRequest,
+  PersonaEnvelope,
+  PersonaInfo,
+  ProactiveEnvelope,
+  ProactiveSettings,
+  ProviderItem,
+  ProvidersEnvelope,
+  RefreshTokenRequest,
+  ResourceTicketRequest,
+  ResourceTicketResponse,
+  ReviewEnvelope,
+  ReviewSettings,
+  RoleConfig,
+  RolesResponse,
+  RoutineItem,
+  RoutinesEnvelope,
+  SendMessageRequest,
+  SessionSummary,
+  SessionsEnvelope,
+  SkillEnvelope,
+  SkillItem,
+  SkillsEnvelope,
+  SourceInfo,
+  SourcesEnvelope,
+  SpeechRequest,
+  SseFrame,
+  SurfaceActionRequest,
+  SurfaceActionResponse,
+  SurfaceCatalogResponse,
+  TicketDetail,
+  TicketItem,
+  TicketsEnvelope,
+  TranscribeResponse,
+  UploadEnvelope,
+  UsageEnvelope,
+  UsageRow
+} from './Models';
+import { SseParser } from './SseParser';
+
+const DOMAIN: number = 0x0000;
+const TAG: string = 'NuonuoClient';
+
+export class NuonuoApiError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.name = 'NuonuoApiError';
+  }
+}
+
+function buildJsonHeaders(token: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  };
+  if (token.length > 0) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+function buildSseHeaders(token: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Accept': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Authorization': `Bearer ${token}`
+  };
+  return headers;
+}
+
+function formatNetworkError(be: BusinessError): string {
+  const code: number = be.code ?? 0;
+  if (code === 2300007) {
+    return `无法连接到服务端 (${code})，请确认服务已启动并监听局域网端口`;
+  }
+  if (code === 2300028) {
+    return `连接服务端超时 (${code})，请确认手机与服务端在同一局域网且防火墙未拦截`;
+  }
+  if (code === 2300006) {
+    return `无法解析服务端地址 (${code})，请检查 IP 或域名`;
+  }
+  if (code === 2300060 || code === 2300051) {
+    return `HTTPS 证书校验失败 (${code})，局域网直连请使用 http://`;
+  }
+  if (be.message && be.message.length > 0) {
+    return `网络错误 (${code})：${be.message}`;
+  }
+  return `无法连接服务端 (${code})`;
+}
+
+function extractApiError(statusCode: number, bodyText: string): NuonuoApiError {
+  try {
+    if (bodyText.trim().length > 0) {
+      const parsed: ApiErrorEnvelope = JSON.parse(bodyText) as ApiErrorEnvelope;
+      if (parsed.error && parsed.error.message) {
+        return new NuonuoApiError(statusCode, parsed.error.code ?? 'http', parsed.error.message);
+      }
+    }
+  } catch (error) {
+    // non-json error response
+  }
+  return new NuonuoApiError(statusCode, 'http', `请求失败 (HTTP ${statusCode})`);
+}
+
+interface HttpResultEnvelope {
+  statusCode: number;
+  bodyText: string;
+}
+
+interface BinaryResultEnvelope {
+  statusCode: number;
+  data: ArrayBuffer;
+  errorText: string;
+}
+
+export interface SseEventCallbacks {
+  onReady: () => void;
+  onFrame: (frame: SseFrame) => void;
+  onDisconnected: (fatalAuth: boolean) => void;
+}
+
+export interface CreateSkillPayload {
+  name: string;
+  when: string;
+  steps: string;
+  enabled?: boolean;
+}
+
+export interface PatchSkillPayload {
+  name?: string;
+  when?: string;
+  steps?: string;
+  enabled?: boolean;
+}
+
+export interface MoodValuesPatch {
+  mood?: number;
+  energy?: number;
+  patience?: number;
+  trust?: number;
+}
+
+export interface MoodTonePatch {
+  x: number;
+  y: number;
+}
+
+export interface MoodConfigPatch {
+  up?: number;
+  down?: number;
+  diary?: boolean;
+}
+
+export interface MoodUpdatePayload {
+  enabled?: boolean;
+  values?: MoodValuesPatch;
+  tone?: MoodTonePatch;
+  config?: MoodConfigPatch;
+}
+
+export interface IdeaCadencePayload {
+  cadence: string;
+}
+
+export interface TriggerFeedbackPayload {
+  useful: boolean;
+}
+
+export interface MoodDiaryPinPayload {
+  pinned: boolean;
+}
+
+export interface MemoryPatchPayload {
+  action: string; // 'confirm' | 'reject' | 'edit'
+  text?: string;
+}
+
+export interface AddMemoryPayload {
+  kind: string;
+  text: string;
+}
+
+export interface BrowserKeyPayload {
+  key: string;
+  note?: string;
+}
+
+export interface BrowserOpenPayload {
+  url?: string;
+}
+
+export interface BrowserInputPayload {
+  key: string;
+  action: BrowserInputAction;
+}
+
+export interface InstructionsUpdatePayload {
+  body: string;
+}
+
+export interface FeedReactPayload {
+  reaction: string | null;
+}
+
+export interface FeedSavePayload {
+  saved: boolean;
+}
+
+export interface NotifyPatchPayload {
+  quiet?: NotifyQuiet;
+  message?: boolean;
+  price?: boolean;
+  feed?: boolean;
+  ideas?: boolean;
+}
+
+export interface SourceUpdatePayload {
+  enabled: boolean;
+  config: Record<string, Object>;
+}
+
+export interface RoutineTogglePayload {
+  enabled: boolean;
+}
+
+export class NuonuoClient {
+  private baseUrl: string = '';
+  private serverId: string = '';
+  // Security redline: accessToken stays strictly in memory, never written to disk or hilog.
+  private accessToken: string = '';
+  private accessExpiresAt: number = 0;
+  private proactiveRefreshTimer: number = -1;
+  private refreshInFlight: Promise<string> | null = null;
+  private sseRequest: http.HttpRequest | null = null;
+  private sseRunning: boolean = false;
+  private sseBackoffMs: number = 1000;
+  private sseTimerId: number = -1;
+  private onAuthLostCb: (() => void) | null = null;
+
+  public configure(serverId: string, rawBaseUrl: string): void {
+    this.serverId = serverId;
+    this.baseUrl = PairUriParser.normalizeBaseUrl(rawBaseUrl);
+  }
+
+  public getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  public setOnAuthLost(cb: () => void): void {
+    this.onAuthLostCb = cb;
+  }
+
+  public hasSessionToken(): boolean {
+    return this.accessToken.length > 0 && (this.accessExpiresAt <= 0 || Date.now() + 60000 < this.accessExpiresAt);
+  }
+
+  public clearInMemoryToken(): void {
+    this.clearProactiveRefresh();
+    this.accessToken = '';
+    this.accessExpiresAt = 0;
+  }
+
+  private clearProactiveRefresh(): void {
+    if (this.proactiveRefreshTimer >= 0) {
+      clearTimeout(this.proactiveRefreshTimer);
+      this.proactiveRefreshTimer = -1;
+    }
+  }
+
+  private recordTokenBundle(bundle: AuthTokenBundle): void {
+    this.accessToken = bundle.accessToken;
+    if (bundle.expiresAt && bundle.expiresAt > Date.now()) {
+      this.accessExpiresAt = bundle.expiresAt;
+    } else {
+      const ttlSec: number = bundle.expiresIn && bundle.expiresIn > 0 ? bundle.expiresIn : 900;
+      this.accessExpiresAt = Date.now() + ttlSec * 1000;
+    }
+    if (this.sseRunning) {
+      this.scheduleProactiveRefresh();
+    }
+  }
+
+  private scheduleProactiveRefresh(): void {
+    this.clearProactiveRefresh();
+    if (this.accessToken.length === 0 || !this.sseRunning) {
+      return;
+    }
+    const remainingMs: number = this.accessExpiresAt > 0
+      ? (this.accessExpiresAt - Date.now() - 180000)
+      : 720000;
+    const waitMs: number = Math.max(30000, remainingMs);
+    this.proactiveRefreshTimer = setTimeout(() => {
+      this.proactiveRefreshTimer = -1;
+      if (!this.sseRunning) {
+        return;
+      }
+      this.refreshSingleFlight()
+        .then(() => {
+          this.scheduleProactiveRefresh();
+        })
+        .catch(() => {
+          // Next API call or SSE reconnect will handle retry/error
+        });
+    }, waitMs);
+  }
+
+  public static createClientId(): string {
+    try {
+      return util.generateRandomUUID(true);
+    } catch (error) {
+      return `nn_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
+    }
+  }
+
+  private buildDevicePayload(customName?: string): DeviceRegistrationPayload {
+    const trimmedCustom: string = customName ? customName.trim() : '';
+    const rawMarket: string = deviceInfo.marketName ?? '';
+    const fallbackName: string = rawMarket.length > 0 ? rawMarket : 'HarmonyOS Device';
+    const finalName: string = trimmedCustom.length > 0 ? trimmedCustom.slice(0, 60) : fallbackName.slice(0, 60);
+    const devType: string = deviceInfo.deviceType ?? '';
+    const kindStr: string = devType === '2in1'
+      ? 'desktop'
+      : (devType === 'tablet' ? 'tablet' : 'phone');
+    const payload: DeviceRegistrationPayload = {
+      name: finalName,
+      kind: kindStr,
+      platform: 'harmonyos',
+      display: 'full'
+    };
+    return payload;
+  }
+
+  // ── Public Auth ────────────────────────────────────────────────────────────
+
+  public async fetchAuthMethods(rawBaseUrl: string): Promise<AuthMethodsResponse> {
+    const cleanBase: string = PairUriParser.normalizeBaseUrl(rawBaseUrl);
+    const res: HttpResultEnvelope = await this.rawRequest(
+      `${cleanBase}/v1/auth/methods`,
+      http.RequestMethod.GET,
+      '',
+      ''
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    return JSON.parse(res.bodyText) as AuthMethodsResponse;
+  }
+
+  public async exchangePairingCode(
+    serverId: string,
+    rawBaseUrl: string,
+    code: string,
+    deviceName?: string
+  ): Promise<AuthTokenBundle> {
+    this.configure(serverId, rawBaseUrl);
+    const body: PairExchangeRequest = {
+      code: code.trim(),
+      device: this.buildDevicePayload(deviceName)
+    };
+    const res: HttpResultEnvelope = await this.rawRequest(
+      `${this.baseUrl}/v1/auth/pair/exchange`,
+      http.RequestMethod.POST,
+      JSON.stringify(body),
+      ''
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    const bundle: AuthTokenBundle = JSON.parse(res.bodyText) as AuthTokenBundle;
+    if (!bundle || !bundle.accessToken || !bundle.refreshToken) {
+      throw new NuonuoApiError(502, 'invalid_auth_bundle', '服务端返回的认证凭证格式不完整');
+    }
+    // Security redline: persist refreshToken atomically into AssetStore BEFORE activating accessToken.
+    await AssetVault.saveRefreshToken(serverId, bundle.refreshToken);
+    this.recordTokenBundle(bundle);
+    return bundle;
+  }
+
+  public async loginWithPassword(
+    serverId: string,
+    rawBaseUrl: string,
+    password: string,
+    deviceName?: string
+  ): Promise<AuthTokenBundle> {
+    this.configure(serverId, rawBaseUrl);
+    const body: PasswordLoginRequest = {
+      password: password,
+      device: this.buildDevicePayload(deviceName)
+    };
+    const res: HttpResultEnvelope = await this.rawRequest(
+      `${this.baseUrl}/v1/auth/password/login`,
+      http.RequestMethod.POST,
+      JSON.stringify(body),
+      ''
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    const bundle: AuthTokenBundle = JSON.parse(res.bodyText) as AuthTokenBundle;
+    if (!bundle || !bundle.accessToken || !bundle.refreshToken) {
+      throw new NuonuoApiError(502, 'invalid_auth_bundle', '服务端返回的登录凭证格式不完整');
+    }
+    await AssetVault.saveRefreshToken(serverId, bundle.refreshToken);
+    this.recordTokenBundle(bundle);
+    return bundle;
+  }
+
+  public async logout(): Promise<void> {
+    try {
+      if (this.accessToken.length > 0 && this.baseUrl.length > 0) {
+        await this.authorizedJson('/v1/auth/logout', http.RequestMethod.POST, '{}');
+      }
+    } catch (error) {
+      // always clear local credentials even if server unreachable
+    } finally {
+      this.stopEventsStream();
+      this.clearInMemoryToken();
+      if (this.serverId.length > 0) {
+        await AssetVault.deleteRefreshToken(this.serverId);
+      }
+    }
+  }
+
+  /**
+   * Strict Single-Flight Refresh Token Rotation.
+   * Reuses a single in-flight Promise across concurrent 401 responses to prevent replay revocation.
+   */
+  public async refreshSingleFlight(): Promise<string> {
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    this.refreshInFlight = this.executeRefreshInternal();
+    try {
+      const nextToken: string = await this.refreshInFlight;
+      return nextToken;
+    } finally {
+      this.refreshInFlight = null;
+    }
+  }
+
+  private async executeRefreshInternal(): Promise<string> {
+    if (this.serverId.length === 0 || this.baseUrl.length === 0) {
+      throw new NuonuoApiError(401, 'unconfigured', '尚未配置服务端地址');
+    }
+    const vaultOutcome: VaultReadOutcome = await AssetVault.readRefreshTokenOutcome(this.serverId);
+    if (vaultOutcome.status === 'transient_error') {
+      throw new NuonuoApiError(0, 'vault_busy', `安全凭据服务暂忙 (${vaultOutcome.code})，正在自动重试`);
+    }
+    if (vaultOutcome.status !== 'ok' || vaultOutcome.token.length === 0) {
+      this.clearInMemoryToken();
+      if (this.onAuthLostCb !== null) {
+        this.onAuthLostCb();
+      }
+      throw new NuonuoApiError(401, 'missing_refresh', '缺少刷新凭证，请重新扫码或登录');
+    }
+    const currentRefresh: string = vaultOutcome.token;
+
+    const reqBody: RefreshTokenRequest = { refreshToken: currentRefresh };
+    const res: HttpResultEnvelope = await this.rawRequest(
+      `${this.baseUrl}/v1/auth/refresh`,
+      http.RequestMethod.POST,
+      JSON.stringify(reqBody),
+      ''
+    );
+
+    if (res.statusCode === 401 || res.statusCode === 403) {
+      this.clearInMemoryToken();
+      await AssetVault.deleteRefreshToken(this.serverId);
+      if (this.onAuthLostCb !== null) {
+        this.onAuthLostCb();
+      }
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+
+    const bundle: AuthTokenBundle = JSON.parse(res.bodyText) as AuthTokenBundle;
+    // Persist new single-use refreshToken BEFORE releasing queued callers.
+    await AssetVault.saveRefreshToken(this.serverId, bundle.refreshToken);
+    this.recordTokenBundle(bundle);
+    return this.accessToken;
+  }
+
+  // ── Handshake & Resource Tickets ───────────────────────────────────────────
+
+  public async fetchHello(): Promise<HelloResponse> {
+    const text: string = await this.authorizedJson('/v1/hello', http.RequestMethod.GET, '');
+    return JSON.parse(text) as HelloResponse;
+  }
+
+  public async fetchHealth(): Promise<HealthResponse> {
+    const text: string = await this.authorizedJson('/v1/health', http.RequestMethod.GET, '');
+    return JSON.parse(text) as HealthResponse;
+  }
+
+  /**
+   * Request a 30-second single-path temporary ticket for ArkWeb / protected images / downloads.
+   * Never exposes accessToken or refreshToken in URL queries.
+   */
+  public async createResourceTicket(resourcePath: string, maxUses: number = 4): Promise<string> {
+    const pathnameOnly: string = resourcePath.split('?')[0];
+    const payload: ResourceTicketRequest = {
+      path: pathnameOnly,
+      maxUses: maxUses
+    };
+    const text: string = await this.authorizedJson(
+      '/v1/auth/resource-ticket',
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const res: ResourceTicketResponse = JSON.parse(text) as ResourceTicketResponse;
+    const sep: string = resourcePath.indexOf('?') >= 0 ? '&' : '?';
+    return `${this.baseUrl}${resourcePath}${sep}ticket=${encodeURIComponent(res.ticket)}`;
+  }
+
+  // ── Conversations, Messages, Uploads, TTS ──────────────────────────────────
+
+  public async fetchConversations(archived: boolean = false): Promise<Array<ConversationItem>> {
+    const qs: string = archived ? '?archived=1' : '';
+    const text: string = await this.authorizedJson(`/v1/conversations${qs}`, http.RequestMethod.GET, '');
+    const env: ConversationsEnvelope = JSON.parse(text) as ConversationsEnvelope;
+    return env.conversations ?? [];
+  }
+
+  public async createConversation(title?: string): Promise<ConversationItem> {
+    const payload: CreateConversationRequest = title && title.trim().length > 0 ? { title: title.trim() } : {};
+    const text: string = await this.authorizedJson(
+      '/v1/conversations',
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const env: ConversationEnvelope = JSON.parse(text) as ConversationEnvelope;
+    return env.conversation;
+  }
+
+  public async patchConversation(conversationId: string, patch: PatchConversationRequest): Promise<ConversationItem> {
+    const text: string = await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(patch),
+      'PATCH'
+    );
+    const env: ConversationEnvelope = JSON.parse(text) as ConversationEnvelope;
+    return env.conversation;
+  }
+
+  public async deleteConversation(conversationId: string): Promise<void> {
+    await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}`,
+      http.RequestMethod.DELETE,
+      ''
+    );
+  }
+
+  public async markConversationRead(conversationId: string): Promise<void> {
+    await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/read`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+  }
+
+  public async compactConversation(conversationId: string): Promise<void> {
+    await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/compact`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+  }
+
+  public async fetchMessages(conversationId: string, afterId: string = '', limit: number = 80): Promise<Array<ChatMessage>> {
+    const suffix: string = afterId.length > 0
+      ? `?after=${encodeURIComponent(afterId)}&limit=${limit}`
+      : `?limit=${limit}`;
+    const text: string = await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
+      http.RequestMethod.GET,
+      ''
+    );
+    const env: MessagesEnvelope = JSON.parse(text) as MessagesEnvelope;
+    return env.messages ?? [];
+  }
+
+  public async sendMessage(
+    conversationId: string,
+    textBody: string,
+    clientId: string,
+    attachmentIds?: Array<string>,
+    replyToTicketId?: string
+  ): Promise<ChatMessage> {
+    const payload: SendMessageRequest = {
+      text: textBody,
+      content: textBody,
+      clientId: clientId,
+      attachments: attachmentIds && attachmentIds.length > 0 ? attachmentIds : undefined,
+      replyTo: replyToTicketId && replyToTicketId.length > 0 ? replyToTicketId : undefined
+    };
+    const text: string = await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/messages`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const env: MessageEnvelope = JSON.parse(text) as MessageEnvelope;
+    return env.message;
+  }
+
+  public async recallMessage(messageId: string): Promise<void> {
+    await this.authorizedJson(
+      `/v1/messages/${encodeURIComponent(messageId)}/recall`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+  }
+
+  public async regenerateMessage(messageId: string): Promise<void> {
+    await this.authorizedJson(
+      `/v1/messages/${encodeURIComponent(messageId)}/regenerate`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+  }
+
+  public async uploadFile(
+    fileName: string,
+    mimeType: string,
+    fileBytes: Uint8Array,
+    conversationId?: string
+  ): Promise<AttachmentItem> {
+    if (this.baseUrl.length === 0) {
+      throw new NuonuoApiError(0, 'unconfigured', '尚未连接服务端');
+    }
+    if (this.accessToken.length === 0) {
+      await this.refreshSingleFlight();
+    }
+    const boundary: string = `----NuonuoHarmonyBoundary${Date.now()}`;
+    const bodyBuffer: ArrayBuffer = this.buildMultipartBody(boundary, fileName, mimeType, fileBytes, conversationId);
+    let res: HttpResultEnvelope = await this.rawMultipartUpload('/v1/uploads', boundary, bodyBuffer, this.accessToken);
+    if (res.statusCode === 401) {
+      const freshToken: string = await this.refreshSingleFlight();
+      res = await this.rawMultipartUpload('/v1/uploads', boundary, bodyBuffer, freshToken);
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    const env: UploadEnvelope = JSON.parse(res.bodyText) as UploadEnvelope;
+    return env.upload;
+  }
+
+  public async transcribeAudio(wavBytes: Uint8Array, fileName: string = 'voice.wav'): Promise<TranscribeResponse> {
+    if (this.baseUrl.length === 0) {
+      throw new NuonuoApiError(0, 'unconfigured', '尚未连接服务端');
+    }
+    const maxBytes: number = 25 * 1024 * 1024;
+    if (wavBytes.byteLength === 0) {
+      throw new NuonuoApiError(400, 'invalid', '录音内容为空');
+    }
+    if (wavBytes.byteLength > maxBytes) {
+      throw new NuonuoApiError(400, 'too_large', '录音超过 25MB 上限');
+    }
+    if (this.accessToken.length === 0) {
+      await this.refreshSingleFlight();
+    }
+    const boundary: string = `----NuonuoHarmonyVoice${Date.now()}`;
+    const bodyBuffer: ArrayBuffer = this.buildMultipartBody(boundary, fileName, 'audio/wav', wavBytes);
+    let res: HttpResultEnvelope = await this.rawMultipartUpload('/v1/transcribe', boundary, bodyBuffer, this.accessToken);
+    if (res.statusCode === 401) {
+      const freshToken: string = await this.refreshSingleFlight();
+      res = await this.rawMultipartUpload('/v1/transcribe', boundary, bodyBuffer, freshToken);
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    const parsed: TranscribeResponse = JSON.parse(res.bodyText) as TranscribeResponse;
+    return parsed;
+  }
+
+  public async discardUpload(uploadId: string): Promise<void> {
+    await this.authorizedJson(`/v1/uploads/${encodeURIComponent(uploadId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async fetchSpeechAudio(textBody: string): Promise<ArrayBuffer> {
+    const payload: SpeechRequest = {
+      text: textBody.slice(0, 3800),
+      format: 'mp3'
+    };
+    return await this.authorizedBinary('/v1/speech', http.RequestMethod.POST, JSON.stringify(payload));
+  }
+
+  // ── Nuonuo Surface v1 (A2UI v1.0 Wire-Compatible Generative Cards) ─────────
+
+  public async fetchSurfaceCatalog(): Promise<SurfaceCatalogResponse> {
+    const text: string = await this.authorizedJson('/v1/surfaces/catalog', http.RequestMethod.GET, '');
+    return JSON.parse(text) as SurfaceCatalogResponse;
+  }
+
+  public async submitSurfaceAction(
+    surfaceId: string,
+    actionId: string,
+    values: Record<string, Object | null>
+  ): Promise<SurfaceActionResponse> {
+    const payload: SurfaceActionRequest = {
+      actionId: actionId,
+      values: values
+    };
+    const text: string = await this.authorizedJson(
+      `/v1/surfaces/${encodeURIComponent(surfaceId)}/action`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    return JSON.parse(text) as SurfaceActionResponse;
+  }
+
+  // ── Approvals, Grants & Audit ──────────────────────────────────────────────
+
+  public async fetchApprovals(): Promise<Array<ApprovalItem>> {
+    const text: string = await this.authorizedJson('/v1/approvals', http.RequestMethod.GET, '');
+    const env: ApprovalsEnvelope = JSON.parse(text) as ApprovalsEnvelope;
+    return env.approvals ?? [];
+  }
+
+  public async submitApproval(approvalId: string, approve: boolean, scope?: string, note?: string): Promise<void> {
+    const payload: ApprovalDecisionRequest = {
+      approve: approve,
+      scope: scope,
+      note: note
+    };
+    await this.authorizedJson(
+      `/v1/approvals/${encodeURIComponent(approvalId)}`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+  }
+
+  public async fetchGrants(): Promise<Array<GrantItem>> {
+    const text: string = await this.authorizedJson('/v1/grants', http.RequestMethod.GET, '');
+    const env: GrantsEnvelope = JSON.parse(text) as GrantsEnvelope;
+    return env.grants ?? [];
+  }
+
+  public async revokeGrant(grantId: string): Promise<void> {
+    await this.authorizedJson(`/v1/grants/${encodeURIComponent(grantId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async fetchAudit(limit: number = 100): Promise<Array<AuditEntry>> {
+    const text: string = await this.authorizedJson(`/v1/audit?limit=${limit}`, http.RequestMethod.GET, '');
+    const env: AuditEnvelope = JSON.parse(text) as AuditEnvelope;
+    return env.entries ?? [];
+  }
+
+  // ── Tickets (活动) ──────────────────────────────────────────────────────────
+
+  public async fetchTickets(): Promise<Array<TicketItem>> {
+    const text: string = await this.authorizedJson('/v1/tickets', http.RequestMethod.GET, '');
+    const env: TicketsEnvelope = JSON.parse(text) as TicketsEnvelope;
+    return env.tickets ?? [];
+  }
+
+  public async fetchTicketDetail(ticketId: string): Promise<TicketDetail> {
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}`,
+      http.RequestMethod.GET,
+      ''
+    );
+    return JSON.parse(text) as TicketDetail;
+  }
+
+  public async stopTicket(ticketId: string): Promise<void> {
+    await this.authorizedJson(`/v1/tickets/${encodeURIComponent(ticketId)}/stop`, http.RequestMethod.POST, '{}');
+  }
+
+  public async retryTicket(ticketId: string): Promise<void> {
+    await this.authorizedJson(`/v1/tickets/${encodeURIComponent(ticketId)}/retry`, http.RequestMethod.POST, '{}');
+  }
+
+  // ── Artifacts (成果归档库) ──────────────────────────────────────────────────
+
+  public async fetchArtifacts(): Promise<Array<ArtifactItem>> {
+    const text: string = await this.authorizedJson('/v1/artifacts', http.RequestMethod.GET, '');
+    const env: ArtifactsEnvelope = JSON.parse(text) as ArtifactsEnvelope;
+    return env.artifacts ?? [];
+  }
+
+  public async fetchArtifactText(artifactId: string): Promise<string> {
+    return await this.authorizedJson(`/v1/artifacts/${encodeURIComponent(artifactId)}`, http.RequestMethod.GET, '');
+  }
+
+  // ── Feed (动态) ─────────────────────────────────────────────────────────────
+
+  public async fetchFeed(): Promise<FeedEnvelope> {
+    const text: string = await this.authorizedJson('/v1/feed', http.RequestMethod.GET, '');
+    return JSON.parse(text) as FeedEnvelope;
+  }
+
+  public async markFeedSeen(): Promise<void> {
+    await this.authorizedJson('/v1/feed/seen', http.RequestMethod.POST, '{}');
+  }
+
+  public async reactFeed(feedId: string, reaction: string | null): Promise<FeedItem> {
+    const payload: FeedReactPayload = { reaction: reaction };
+    const text: string = await this.authorizedJson(
+      `/v1/feed/${encodeURIComponent(feedId)}/react`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const env: FeedItemEnvelope = JSON.parse(text) as FeedItemEnvelope;
+    return env.item;
+  }
+
+  public async saveFeed(feedId: string, saved: boolean): Promise<FeedItem> {
+    const payload: FeedSavePayload = { saved: saved };
+    const text: string = await this.authorizedJson(
+      `/v1/feed/${encodeURIComponent(feedId)}/save`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const env: FeedItemEnvelope = JSON.parse(text) as FeedItemEnvelope;
+    return env.item;
+  }
+
+  public async dismissFeed(feedId: string): Promise<void> {
+    await this.authorizedJson(`/v1/feed/${encodeURIComponent(feedId)}/dismiss`, http.RequestMethod.POST, '{}');
+  }
+
+  // ── Ideas & Goals (推进) ────────────────────────────────────────────────────
+
+  public async fetchIdeas(): Promise<IdeasEnvelope> {
+    const text: string = await this.authorizedJson('/v1/ideas', http.RequestMethod.GET, '');
+    return JSON.parse(text) as IdeasEnvelope;
+  }
+
+  public async refreshIdeas(): Promise<IdeaBatch | null> {
+    const text: string = await this.authorizedJson('/v1/ideas/refresh', http.RequestMethod.POST, '{}');
+    const env: IdeasEnvelope = JSON.parse(text) as IdeasEnvelope;
+    return env.batch;
+  }
+
+  public async dismissIdea(ideaId: string): Promise<void> {
+    await this.authorizedJson(`/v1/ideas/${encodeURIComponent(ideaId)}/dismiss`, http.RequestMethod.POST, '{}');
+  }
+
+  public async goIdea(ideaId: string): Promise<string> {
+    const text: string = await this.authorizedJson(
+      `/v1/ideas/${encodeURIComponent(ideaId)}/go`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+    const res: IdeaGoResponse = JSON.parse(text) as IdeaGoResponse;
+    return res.conversationId;
+  }
+
+  public async fetchGoals(): Promise<GoalsEnvelope> {
+    const text: string = await this.authorizedJson('/v1/goals', http.RequestMethod.GET, '');
+    return JSON.parse(text) as GoalsEnvelope;
+  }
+
+  public async createGoalStep(payload: CreateGoalStepRequest): Promise<GoalItem> {
+    const text: string = await this.authorizedJson('/v1/goals', http.RequestMethod.POST, JSON.stringify(payload));
+    const env: GoalEnvelope = JSON.parse(text) as GoalEnvelope;
+    return env.goal;
+  }
+
+  public async patchGoal(goalId: string, patch: PatchGoalRequest): Promise<GoalItem> {
+    const text: string = await this.authorizedJson(
+      `/v1/goals/${encodeURIComponent(goalId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(patch),
+      'PATCH'
+    );
+    const env: GoalEnvelope = JSON.parse(text) as GoalEnvelope;
+    return env.goal;
+  }
+
+  public async deleteGoal(goalId: string): Promise<void> {
+    await this.authorizedJson(`/v1/goals/${encodeURIComponent(goalId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async suggestGoalSteps(goalId: string): Promise<Array<GoalSuggestedStep>> {
+    const text: string = await this.authorizedJson(
+      `/v1/goals/${encodeURIComponent(goalId)}/suggest`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+    const env: GoalSuggestEnvelope = JSON.parse(text) as GoalSuggestEnvelope;
+    return env.steps ?? [];
+  }
+
+  // ── Browsers & Computers (浏览器 / Instabox) ────────────────────────────────
+
+  public async fetchBrowsers(): Promise<BrowsersOverview> {
+    const text: string = await this.authorizedJson('/v1/browsers', http.RequestMethod.GET, '');
+    return JSON.parse(text) as BrowsersOverview;
+  }
+
+  public async openBrowserPage(url?: string): Promise<BrowserOpenResult> {
+    const payload: BrowserOpenPayload = url && url.trim().length > 0 ? { url: url.trim() } : {};
+    const text: string = await this.authorizedJson('/v1/browsers/open', http.RequestMethod.POST, JSON.stringify(payload));
+    return JSON.parse(text) as BrowserOpenResult;
+  }
+
+  public async closeBrowserPage(key: string): Promise<void> {
+    const payload: BrowserKeyPayload = { key: key };
+    await this.authorizedJson('/v1/browsers/close', http.RequestMethod.POST, JSON.stringify(payload));
+  }
+
+  public async handoffBrowserPage(key: string): Promise<BrowserHandoffResult> {
+    const payload: BrowserKeyPayload = { key: key };
+    const text: string = await this.authorizedJson('/v1/browsers/handoff', http.RequestMethod.POST, JSON.stringify(payload));
+    return JSON.parse(text) as BrowserHandoffResult;
+  }
+
+  public async returnBrowserPage(key: string, note?: string): Promise<void> {
+    const payload: BrowserKeyPayload = { key: key, note: note };
+    await this.authorizedJson('/v1/browsers/return', http.RequestMethod.POST, JSON.stringify(payload));
+  }
+
+  public async sendBrowserInput(key: string, action: BrowserInputAction): Promise<BrowserInputResult> {
+    const payload: BrowserInputPayload = { key: key, action: action };
+    const text: string = await this.authorizedJson('/v1/browsers/input', http.RequestMethod.POST, JSON.stringify(payload));
+    return JSON.parse(text) as BrowserInputResult;
+  }
+
+  public async fetchBrowserScreenshot(key: string): Promise<ArrayBuffer> {
+    return await this.authorizedBinary(
+      `/v1/browsers/screenshot?key=${encodeURIComponent(key)}`,
+      http.RequestMethod.GET,
+      ''
+    );
+  }
+
+  public async fetchComputers(): Promise<Array<ComputerView>> {
+    const text: string = await this.authorizedJson('/v1/computers', http.RequestMethod.GET, '');
+    const env: ComputersEnvelope = JSON.parse(text) as ComputersEnvelope;
+    return env.computers ?? [];
+  }
+
+  public async wakeComputer(computerId: string): Promise<Array<ComputerView>> {
+    const text: string = await this.authorizedJson(
+      `/v1/computers/${encodeURIComponent(computerId)}/wake`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+    const env: ComputersEnvelope = JSON.parse(text) as ComputersEnvelope;
+    return env.computers ?? [];
+  }
+
+  // ── Identity: Persona, SOUL.md, Memories, Skills, Mood (它是谁) ─────────────
+
+  public async fetchPersona(): Promise<PersonaInfo> {
+    const text: string = await this.authorizedJson('/v1/persona', http.RequestMethod.GET, '');
+    const env: PersonaEnvelope = JSON.parse(text) as PersonaEnvelope;
+    return env.persona;
+  }
+
+  public async updatePersona(patch: Partial<PersonaInfo>): Promise<PersonaInfo> {
+    const text: string = await this.authorizedJson('/v1/persona', http.RequestMethod.PUT, JSON.stringify(patch));
+    const env: PersonaEnvelope = JSON.parse(text) as PersonaEnvelope;
+    return env.persona;
+  }
+
+  public async fetchClientPrefs(): Promise<ClientPrefsInfo> {
+    const text: string = await this.authorizedJson('/v1/settings/client-prefs', http.RequestMethod.GET, '');
+    const env: ClientPrefsEnvelope = JSON.parse(text) as ClientPrefsEnvelope;
+    return env.prefs ?? {};
+  }
+
+  public async updateClientPrefs(patch: ClientPrefsPatchPayload): Promise<ClientPrefsInfo> {
+    const text: string = await this.authorizedJson('/v1/settings/client-prefs', http.RequestMethod.PUT, JSON.stringify(patch));
+    const env: ClientPrefsEnvelope = JSON.parse(text) as ClientPrefsEnvelope;
+    return env.prefs ?? {};
+  }
+
+  public async fetchInstructions(): Promise<InstructionsState> {
+    const text: string = await this.authorizedJson('/v1/instructions', http.RequestMethod.GET, '');
+    return JSON.parse(text) as InstructionsState;
+  }
+
+  public async updateInstructions(bodyText: string): Promise<InstructionsVersion> {
+    const payload: InstructionsUpdatePayload = { body: bodyText };
+    const text: string = await this.authorizedJson('/v1/instructions', http.RequestMethod.PUT, JSON.stringify(payload));
+    const parsed: Record<string, Object> = JSON.parse(text) as Record<string, Object>;
+    return parsed['current'] as InstructionsVersion;
+  }
+
+  public async fetchMemories(): Promise<Array<MemoryItem>> {
+    const text: string = await this.authorizedJson('/v1/memories?status=active,pending', http.RequestMethod.GET, '');
+    const env: MemoriesEnvelope = JSON.parse(text) as MemoriesEnvelope;
+    return env.memories ?? [];
+  }
+
+  public async addMemory(kind: string, textBody: string): Promise<void> {
+    const payload: AddMemoryPayload = { kind: kind, text: textBody };
+    await this.authorizedJson('/v1/memories', http.RequestMethod.POST, JSON.stringify(payload));
+  }
+
+  public async patchMemory(memoryId: string, action: string, textBody?: string): Promise<void> {
+    const payload: MemoryPatchPayload = { action: action, text: textBody };
+    await this.authorizedJson(
+      `/v1/memories/${encodeURIComponent(memoryId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(payload),
+      'PATCH'
+    );
+  }
+
+  public async deleteMemory(memoryId: string): Promise<void> {
+    await this.authorizedJson(`/v1/memories/${encodeURIComponent(memoryId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async fetchMemoryMarkdown(): Promise<string> {
+    const text: string = await this.authorizedJson('/v1/memories/markdown', http.RequestMethod.GET, '');
+    const env: MemoryMarkdownEnvelope = JSON.parse(text) as MemoryMarkdownEnvelope;
+    return env.markdown ?? '';
+  }
+
+  public async fetchSkills(): Promise<Array<SkillItem>> {
+    const text: string = await this.authorizedJson('/v1/skills', http.RequestMethod.GET, '');
+    const env: SkillsEnvelope = JSON.parse(text) as SkillsEnvelope;
+    return env.skills ?? [];
+  }
+
+  public async createSkill(payload: CreateSkillPayload): Promise<SkillItem> {
+    const text: string = await this.authorizedJson('/v1/skills', http.RequestMethod.POST, JSON.stringify(payload));
+    const env: SkillEnvelope = JSON.parse(text) as SkillEnvelope;
+    return env.skill;
+  }
+
+  public async patchSkill(skillId: string, patch: PatchSkillPayload): Promise<SkillItem> {
+    const text: string = await this.authorizedJson(
+      `/v1/skills/${encodeURIComponent(skillId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(patch),
+      'PATCH'
+    );
+    const env: SkillEnvelope = JSON.parse(text) as SkillEnvelope;
+    return env.skill;
+  }
+
+  public async deleteSkill(skillId: string): Promise<void> {
+    await this.authorizedJson(`/v1/skills/${encodeURIComponent(skillId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async fetchMood(): Promise<MoodView> {
+    const text: string = await this.authorizedJson('/v1/mood', http.RequestMethod.GET, '');
+    const env: MoodEnvelope = JSON.parse(text) as MoodEnvelope;
+    return env.mood;
+  }
+
+  public async updateMood(payload: MoodUpdatePayload): Promise<MoodView> {
+    const text: string = await this.authorizedJson('/v1/mood', http.RequestMethod.PUT, JSON.stringify(payload));
+    const env: MoodEnvelope = JSON.parse(text) as MoodEnvelope;
+    return env.mood;
+  }
+
+  public async resetMood(): Promise<MoodView> {
+    const text: string = await this.authorizedJson('/v1/mood/reset', http.RequestMethod.POST, '{}');
+    const env: MoodEnvelope = JSON.parse(text) as MoodEnvelope;
+    return env.mood;
+  }
+
+  public async pinMoodDiary(entryId: string, pinned: boolean): Promise<void> {
+    const payload: MoodDiaryPinPayload = { pinned: pinned };
+    await this.authorizedJson(
+      `/v1/mood/diary/${encodeURIComponent(entryId)}`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+  }
+
+  public async deleteMoodDiary(entryId: string): Promise<void> {
+    await this.authorizedJson(`/v1/mood/diary/${encodeURIComponent(entryId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async updateIdeaSettings(cadence: string): Promise<IdeaSettings> {
+    const payload: IdeaCadencePayload = { cadence: cadence };
+    const text: string = await this.authorizedJson('/v1/settings/ideas', http.RequestMethod.PUT, JSON.stringify(payload));
+    const parsed: IdeaSettingsEnvelope = JSON.parse(text) as IdeaSettingsEnvelope;
+    if (parsed.settings !== undefined && parsed.settings !== null) {
+      return parsed.settings;
+    }
+    return {
+      cadence: parsed.cadence ?? cadence,
+      hour: parsed.hour ?? 8
+    };
+  }
+
+  public async fetchActivityEvents(): Promise<ActivityEnvelope> {
+    const text: string = await this.authorizedJson('/v1/activity', http.RequestMethod.GET, '');
+    return JSON.parse(text) as ActivityEnvelope;
+  }
+
+  public async actTrigger(triggerId: string): Promise<void> {
+    await this.authorizedJson(`/v1/triggers/${encodeURIComponent(triggerId)}/act`, http.RequestMethod.POST, '{}');
+  }
+
+  public async feedbackTrigger(triggerId: string, useful: boolean): Promise<void> {
+    const payload: TriggerFeedbackPayload = { useful: useful };
+    await this.authorizedJson(
+      `/v1/triggers/${encodeURIComponent(triggerId)}/feedback`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+  }
+
+  public async fetchProactiveSettings(): Promise<ProactiveEnvelope> {
+    const text: string = await this.authorizedJson('/v1/settings/proactive', http.RequestMethod.GET, '');
+    return JSON.parse(text) as ProactiveEnvelope;
+  }
+
+  public async saveProactiveSettings(settings: ProactiveSettings): Promise<ProactiveSettings> {
+    const text: string = await this.authorizedJson('/v1/settings/proactive', http.RequestMethod.PUT, JSON.stringify(settings));
+    const parsed: ProactiveEnvelope = JSON.parse(text) as ProactiveEnvelope;
+    if (parsed.settings !== undefined && parsed.settings !== null) {
+      return parsed.settings;
+    }
+    return JSON.parse(text) as ProactiveSettings;
+  }
+
+  public async testNotification(): Promise<void> {
+    await this.authorizedJson('/v1/notifications/test', http.RequestMethod.POST, '{}');
+  }
+
+  // ── Settings: Permissions, Models, Notify, Sources, Routines, Devices ──────
+
+  public async fetchReviewSettings(): Promise<ReviewSettings> {
+    const text: string = await this.authorizedJson('/v1/settings/review', http.RequestMethod.GET, '');
+    const env: ReviewEnvelope = JSON.parse(text) as ReviewEnvelope;
+    return env.settings;
+  }
+
+  public async saveReviewSettings(settings: ReviewSettings): Promise<ReviewSettings> {
+    const clean: ReviewSettings = {
+      external: settings.external,
+      destructive: settings.destructive,
+      mode: settings.mode,
+      rules: settings.rules ?? [],
+      allow: settings.allow ?? [],
+      deny: settings.deny ?? []
+    };
+    const text: string = await this.authorizedJson('/v1/settings/review', http.RequestMethod.PUT, JSON.stringify(clean));
+    const env: ReviewEnvelope = JSON.parse(text) as ReviewEnvelope;
+    return env.settings;
+  }
+
+  public async fetchExecutionSettings(): Promise<ExecutionSettings> {
+    const text: string = await this.authorizedJson('/v1/settings/execution', http.RequestMethod.GET, '');
+    const env: ExecutionEnvelope = JSON.parse(text) as ExecutionEnvelope;
+    return env.settings;
+  }
+
+  public async saveExecutionSettings(settings: ExecutionSettings): Promise<ExecutionSettings> {
+    const clean: ExecutionSettings = {
+      maxWorkers: settings.maxWorkers,
+      foregroundSeconds: settings.foregroundSeconds,
+      timeoutMinutes: settings.timeoutMinutes,
+      blockedCommands: settings.blockedCommands ?? [],
+      workspaceRoots: settings.workspaceRoots ?? [],
+      sandbox: {
+        mode: settings.sandbox.mode,
+        image: settings.sandbox.image,
+        network: settings.sandbox.network
+      },
+      environment: settings.environment
+    };
+    const text: string = await this.authorizedJson('/v1/settings/execution', http.RequestMethod.PUT, JSON.stringify(clean));
+    const env: ExecutionEnvelope = JSON.parse(text) as ExecutionEnvelope;
+    return env.settings;
+  }
+
+  public async fetchAccessSettings(): Promise<AccessSettings> {
+    const text: string = await this.authorizedJson('/v1/settings/access', http.RequestMethod.GET, '');
+    const env: AccessEnvelope = JSON.parse(text) as AccessEnvelope;
+    return env.settings;
+  }
+
+  public async fetchCatalog(): Promise<CatalogResponse> {
+    const text: string = await this.authorizedJson('/v1/catalog', http.RequestMethod.GET, '');
+    const parsed: CatalogResponse = JSON.parse(text) as CatalogResponse;
+    return {
+      roles: Array.isArray(parsed.roles) ? parsed.roles : [],
+      reasoningLevels: Array.isArray(parsed.reasoningLevels) ? parsed.reasoningLevels : []
+    };
+  }
+
+  public async fetchProviders(): Promise<Array<ProviderItem>> {
+    const text: string = await this.authorizedJson('/v1/providers', http.RequestMethod.GET, '');
+    const env: ProvidersEnvelope = JSON.parse(text) as ProvidersEnvelope;
+    return env.providers ?? [];
+  }
+
+  public async fetchProviderModels(providerId: string, roleId?: string): Promise<Array<string>> {
+    const qs: string = roleId ? `?role=${encodeURIComponent(roleId)}` : '';
+    const text: string = await this.authorizedJson(
+      `/v1/providers/${encodeURIComponent(providerId)}/models${qs}`,
+      http.RequestMethod.GET,
+      ''
+    );
+    const res: ModelOptionsResponse = JSON.parse(text) as ModelOptionsResponse;
+    return res.models ?? [];
+  }
+
+  public async fetchRoles(): Promise<RolesResponse> {
+    const text: string = await this.authorizedJson('/v1/roles', http.RequestMethod.GET, '');
+    const parsed: RolesResponse = JSON.parse(text) as RolesResponse;
+    return {
+      configs: parsed.configs ?? {},
+      defaults: parsed.defaults ?? {},
+      resolved: parsed.resolved ?? {}
+    };
+  }
+
+  public async saveRole(roleId: string, config: RoleConfig): Promise<void> {
+    await this.authorizedJson(`/v1/roles/${encodeURIComponent(roleId)}`, http.RequestMethod.PUT, JSON.stringify(config));
+  }
+
+  public async fetchUsage(days: number = 30): Promise<Array<UsageRow>> {
+    const text: string = await this.authorizedJson(`/v1/usage?days=${days}`, http.RequestMethod.GET, '');
+    const env: UsageEnvelope = JSON.parse(text) as UsageEnvelope;
+    return env.rows ?? [];
+  }
+
+  public async fetchNotifySettings(): Promise<NotifySettings> {
+    const text: string = await this.authorizedJson('/v1/settings/notifications', http.RequestMethod.GET, '');
+    const env: NotifyEnvelope = JSON.parse(text) as NotifyEnvelope;
+    return env.settings;
+  }
+
+  public async saveNotifySettings(patch: NotifyPatchPayload): Promise<NotifySettings> {
+    const text: string = await this.authorizedJson('/v1/settings/notifications', http.RequestMethod.PUT, JSON.stringify(patch));
+    const env: NotifyEnvelope = JSON.parse(text) as NotifyEnvelope;
+    return env.settings;
+  }
+
+  public async fetchSources(): Promise<Array<SourceInfo>> {
+    const text: string = await this.authorizedJson('/v1/sources', http.RequestMethod.GET, '');
+    const env: SourcesEnvelope = JSON.parse(text) as SourcesEnvelope;
+    return env.sources ?? [];
+  }
+
+  public async saveSource(sourceId: string, enabled: boolean, config: Record<string, Object>): Promise<Array<SourceInfo>> {
+    const payload: SourceUpdatePayload = { enabled: enabled, config: config };
+    const text: string = await this.authorizedJson(
+      `/v1/sources/${encodeURIComponent(sourceId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(payload)
+    );
+    const env: SourcesEnvelope = JSON.parse(text) as SourcesEnvelope;
+    return env.sources ?? [];
+  }
+
+  public async pollSourceNow(sourceId: string): Promise<Array<SourceInfo>> {
+    const text: string = await this.authorizedJson(
+      `/v1/sources/${encodeURIComponent(sourceId)}/poll`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+    const env: SourcesEnvelope = JSON.parse(text) as SourcesEnvelope;
+    return env.sources ?? [];
+  }
+
+  public async fetchRoutines(): Promise<Array<RoutineItem>> {
+    const text: string = await this.authorizedJson('/v1/routines', http.RequestMethod.GET, '');
+    const env: RoutinesEnvelope = JSON.parse(text) as RoutinesEnvelope;
+    return env.routines ?? [];
+  }
+
+  public async toggleRoutine(routineId: string, enabled: boolean): Promise<void> {
+    const payload: RoutineTogglePayload = { enabled: enabled };
+    await this.authorizedJson(
+      `/v1/routines/${encodeURIComponent(routineId)}`,
+      http.RequestMethod.PUT,
+      JSON.stringify(payload),
+      'PATCH'
+    );
+  }
+
+  public async runRoutineNow(routineId: string): Promise<void> {
+    await this.authorizedJson(`/v1/routines/${encodeURIComponent(routineId)}/run`, http.RequestMethod.POST, '{}');
+  }
+
+  public async fetchAuthStatus(): Promise<AuthStatusSummary> {
+    const text: string = await this.authorizedJson('/v1/auth/status', http.RequestMethod.GET, '');
+    return JSON.parse(text) as AuthStatusSummary;
+  }
+
+  public async fetchDevices(): Promise<Array<DeviceSummary>> {
+    const text: string = await this.authorizedJson('/v1/devices', http.RequestMethod.GET, '');
+    const env: DevicesEnvelope = JSON.parse(text) as DevicesEnvelope;
+    return env.devices ?? [];
+  }
+
+  public async revokeDevice(deviceId: string): Promise<void> {
+    await this.authorizedJson(`/v1/devices/${encodeURIComponent(deviceId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  public async fetchSessions(): Promise<Array<SessionSummary>> {
+    const text: string = await this.authorizedJson('/v1/sessions', http.RequestMethod.GET, '');
+    const env: SessionsEnvelope = JSON.parse(text) as SessionsEnvelope;
+    return env.sessions ?? [];
+  }
+
+  public async revokeSession(sessionId: string): Promise<void> {
+    await this.authorizedJson(`/v1/sessions/${encodeURIComponent(sessionId)}`, http.RequestMethod.DELETE, '');
+  }
+
+  // ── SSE Realtime Stream ────────────────────────────────────────────────────
+
+  private sseGen: number = 0;
+
+  public startEventsStream(callbacks: SseEventCallbacks): void {
+    if (this.baseUrl.length === 0 || this.accessToken.length === 0) {
+      return;
+    }
+    this.stopEventsStream();
+    this.sseRunning = true;
+    this.sseBackoffMs = 1000;
+    this.scheduleProactiveRefresh();
+    this.openSseConnection(callbacks);
+  }
+
+  public stopEventsStream(): void {
+    this.sseRunning = false;
+    this.sseGen += 1;
+    this.clearProactiveRefresh();
+    if (this.sseTimerId >= 0) {
+      clearTimeout(this.sseTimerId);
+      this.sseTimerId = -1;
+    }
+    if (this.sseRequest !== null) {
+      try {
+        this.sseRequest.destroy();
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'SSE destroy warning');
+      }
+      this.sseRequest = null;
+    }
+  }
+
+  private openSseConnection(callbacks: SseEventCallbacks): void {
+    if (!this.sseRunning || this.baseUrl.length === 0) {
+      return;
+    }
+    const myGen: number = ++this.sseGen;
+    let closedOnce: boolean = false;
+    const req: http.HttpRequest = http.createHttp();
+    this.sseRequest = req;
+    const parser: SseParser = new SseParser();
+
+    const handleTerminalClose = (statusCode: number): void => {
+      if (closedOnce || myGen !== this.sseGen) {
+        return;
+      }
+      closedOnce = true;
+      this.cleanupSseRequest(req);
+      if (!this.sseRunning) {
+        return;
+      }
+      if (statusCode === 401) {
+        this.refreshSingleFlight()
+          .then(() => {
+            if (this.sseRunning && myGen === this.sseGen) {
+              this.scheduleProactiveRefresh();
+              this.openSseConnection(callbacks);
+            }
+          })
+          .catch(() => {
+            this.sseRunning = false;
+            callbacks.onDisconnected(true);
+          });
+        return;
+      }
+      if (statusCode === 403) {
+        this.sseRunning = false;
+        callbacks.onDisconnected(true);
+        return;
+      }
+      this.scheduleSseReconnect(callbacks, myGen);
+    };
+
+    req.on('dataReceive', (chunk: ArrayBuffer) => {
+      if (myGen !== this.sseGen) {
+        return;
+      }
+      parser.feed(chunk, (frame: SseFrame) => {
+        if (frame.eventType === 'ready') {
+          this.sseBackoffMs = 1000;
+          callbacks.onReady();
+        }
+        callbacks.onFrame(frame);
+      });
+    });
+
+    req.on('dataEnd', () => {
+      if (myGen !== this.sseGen) {
+        return;
+      }
+      parser.flush((frame: SseFrame) => {
+        callbacks.onFrame(frame);
+      });
+      // Do NOT call handleTerminalClose(0) here: requestInStream's Promise always resolves with the real HTTP statusCode
+      // (including 401 on expired access tokens), avoiding the 20ms timer race that previously swallowed 401 refreshes.
+    });
+
+    const launchStream = (token: string): void => {
+      if (!this.sseRunning || myGen !== this.sseGen) {
+        this.cleanupSseRequest(req);
+        return;
+      }
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET,
+        header: buildSseHeaders(token),
+        readTimeout: 0,
+        connectTimeout: 15000,
+        usingCache: false
+      };
+
+      req.requestInStream(`${this.baseUrl}/v1/events`, options)
+        .then((code: number) => {
+          if (code >= 200 && code < 300) {
+            this.sseBackoffMs = 1000;
+          }
+          handleTerminalClose(code);
+        })
+        .catch((err: BusinessError) => {
+          hilog.warn(DOMAIN, TAG, 'SSE stream error code=%{public}d', err.code);
+          handleTerminalClose(0);
+        });
+    };
+
+    if (!this.hasSessionToken()) {
+      this.refreshSingleFlight()
+        .then((fresh: string) => {
+          this.scheduleProactiveRefresh();
+          launchStream(fresh);
+        })
+        .catch((err: Object) => {
+          const fatal: boolean = err instanceof NuonuoApiError && (err.status === 401 || err.status === 403);
+          this.cleanupSseRequest(req);
+          if (fatal) {
+            this.sseRunning = false;
+            callbacks.onDisconnected(true);
+          } else {
+            this.scheduleSseReconnect(callbacks, myGen);
+          }
+        });
+    } else {
+      launchStream(this.accessToken);
+    }
+  }
+
+  private cleanupSseRequest(req: http.HttpRequest): void {
+    try {
+      req.destroy();
+    } catch (error) {
+      // ignore
+    }
+    if (this.sseRequest === req) {
+      this.sseRequest = null;
+    }
+  }
+
+  private scheduleSseReconnect(callbacks: SseEventCallbacks, expectedGen: number): void {
+    if (!this.sseRunning || expectedGen !== this.sseGen) {
+      return;
+    }
+    callbacks.onDisconnected(false);
+    if (this.sseTimerId >= 0) {
+      clearTimeout(this.sseTimerId);
+    }
+    const delay: number = this.sseBackoffMs;
+    this.sseBackoffMs = Math.min(20000, Math.round(this.sseBackoffMs * 1.8));
+    this.sseTimerId = setTimeout(() => {
+      this.sseTimerId = -1;
+      if (this.sseRunning && expectedGen === this.sseGen) {
+        this.openSseConnection(callbacks);
+      }
+    }, delay);
+  }
+
+  // ── Internal HTTP Transport ────────────────────────────────────────────────
+
+  private async authorizedJson(
+    path: string,
+    method: http.RequestMethod,
+    body: string,
+    methodOverride?: string
+  ): Promise<string> {
+    if (this.baseUrl.length === 0) {
+      throw new NuonuoApiError(0, 'unconfigured', '尚未连接服务端');
+    }
+    if (!this.hasSessionToken()) {
+      await this.refreshSingleFlight();
+    }
+    let res: HttpResultEnvelope = await this.rawRequest(
+      `${this.baseUrl}${path}`,
+      method,
+      body,
+      this.accessToken,
+      methodOverride
+    );
+    if (res.statusCode === 401) {
+      const freshToken: string = await this.refreshSingleFlight();
+      res = await this.rawRequest(
+        `${this.baseUrl}${path}`,
+        method,
+        body,
+        freshToken,
+        methodOverride
+      );
+    }
+    if (res.statusCode === 204) {
+      return '';
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.bodyText);
+    }
+    return res.bodyText;
+  }
+
+  private async authorizedBinary(
+    path: string,
+    method: http.RequestMethod,
+    body: string
+  ): Promise<ArrayBuffer> {
+    if (this.baseUrl.length === 0) {
+      throw new NuonuoApiError(0, 'unconfigured', '尚未连接服务端');
+    }
+    if (!this.hasSessionToken()) {
+      await this.refreshSingleFlight();
+    }
+    let res: BinaryResultEnvelope = await this.rawBinaryRequest(`${this.baseUrl}${path}`, method, body, this.accessToken);
+    if (res.statusCode === 401) {
+      const freshToken: string = await this.refreshSingleFlight();
+      res = await this.rawBinaryRequest(`${this.baseUrl}${path}`, method, body, freshToken);
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw extractApiError(res.statusCode, res.errorText);
+    }
+    return res.data;
+  }
+
+  private async rawRequest(
+    url: string,
+    method: http.RequestMethod,
+    body: string,
+    token: string,
+    methodOverride?: string
+  ): Promise<HttpResultEnvelope> {
+    const req: http.HttpRequest = http.createHttp();
+    const isPatch: boolean = methodOverride === 'PATCH';
+    const headers: Record<string, string> = buildJsonHeaders(token);
+    const options: http.HttpRequestOptions = {
+      method: isPatch ? http.RequestMethod.PUT : method,
+      customMethod: isPatch ? 'PATCH' : undefined,
+      header: headers,
+      extraData: body.length > 0 ? body : undefined,
+      expectDataType: http.HttpDataType.STRING,
+      connectTimeout: 12000,
+      readTimeout: 30000,
+      usingCache: false
+    };
+    try {
+      const resp: http.HttpResponse = await req.request(url, options);
+      if (isPatch && (resp.responseCode === 404 || resp.responseCode === 405)) {
+        // Fallback for HarmonyOS API 12-22 where customMethod is ignored and PUT was sent instead of PATCH
+        return await this.rawPatchViaPostOverride(url, body, token);
+      }
+      const bodyStr: string = typeof resp.result === 'string'
+        ? resp.result
+        : (resp.result !== undefined && resp.result !== null ? JSON.stringify(resp.result) : '');
+      const envelope: HttpResultEnvelope = {
+        statusCode: resp.responseCode,
+        bodyText: bodyStr
+      };
+      return envelope;
+    } catch (err) {
+      const be: BusinessError = err as BusinessError;
+      if (isPatch && be.code === 401) {
+        return await this.rawPatchViaPostOverride(url, body, token);
+      }
+      const msg: string = formatNetworkError(be);
+      throw new NuonuoApiError(0, 'network', msg);
+    } finally {
+      req.destroy();
+    }
+  }
+
+  private async rawPatchViaPostOverride(
+    url: string,
+    body: string,
+    token: string
+  ): Promise<HttpResultEnvelope> {
+    const req: http.HttpRequest = http.createHttp();
+    const headers: Record<string, string> = buildJsonHeaders(token);
+    headers['X-HTTP-Method-Override'] = 'PATCH';
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.POST,
+      header: headers,
+      extraData: body.length > 0 ? body : undefined,
+      expectDataType: http.HttpDataType.STRING,
+      connectTimeout: 12000,
+      readTimeout: 30000,
+      usingCache: false
+    };
+    try {
+      const resp: http.HttpResponse = await req.request(url, options);
+      const bodyStr: string = typeof resp.result === 'string'
+        ? resp.result
+        : (resp.result !== undefined && resp.result !== null ? JSON.stringify(resp.result) : '');
+      const envelope: HttpResultEnvelope = {
+        statusCode: resp.responseCode,
+        bodyText: bodyStr
+      };
+      return envelope;
+    } catch (err) {
+      const be: BusinessError = err as BusinessError;
+      const msg: string = formatNetworkError(be);
+      throw new NuonuoApiError(0, 'network', msg);
+    } finally {
+      req.destroy();
+    }
+  }
+
+  private async rawBinaryRequest(
+    url: string,
+    method: http.RequestMethod,
+    body: string,
+    token: string
+  ): Promise<BinaryResultEnvelope> {
+    const req: http.HttpRequest = http.createHttp();
+    const headers: Record<string, string> = {
+      'Accept': '*/*',
+      'Authorization': `Bearer ${token}`
+    };
+    if (body.length > 0) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const options: http.HttpRequestOptions = {
+      method: method,
+      header: headers,
+      extraData: body.length > 0 ? body : undefined,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER,
+      connectTimeout: 12000,
+      readTimeout: 30000,
+      usingCache: false
+    };
+    try {
+      const resp: http.HttpResponse = await req.request(url, options);
+      const buf: ArrayBuffer = resp.result instanceof ArrayBuffer ? resp.result : new ArrayBuffer(0);
+      let errText: string = '';
+      if (resp.responseCode < 200 || resp.responseCode >= 300) {
+        try {
+          const dec: util.TextDecoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
+          errText = dec.decodeToString(new Uint8Array(buf), { stream: false });
+        } catch (e) {
+          errText = '';
+        }
+      }
+      const env: BinaryResultEnvelope = {
+        statusCode: resp.responseCode,
+        data: buf,
+        errorText: errText
+      };
+      return env;
+    } catch (err) {
+      const be: BusinessError = err as BusinessError;
+      throw new NuonuoApiError(0, 'network', be.message ? `网络错误：${be.message}` : '无法拉取二进制数据');
+    } finally {
+      req.destroy();
+    }
+  }
+
+  private buildMultipartBody(
+    boundary: string,
+    fileName: string,
+    mimeType: string,
+    fileBytes: Uint8Array,
+    conversationId?: string
+  ): ArrayBuffer {
+    const encoder: util.TextEncoder = new util.TextEncoder();
+    const parts: Array<Uint8Array> = [];
+
+    if (conversationId && conversationId.length > 0) {
+      const convPart: string =
+        `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="conversation"\r\n\r\n` +
+        `${conversationId}\r\n`;
+      parts.push(encoder.encodeInto(convPart));
+    }
+
+    const safeName: string = fileName.replace(/"/g, '_');
+    const safeMime: string = mimeType.length > 0 ? mimeType : 'application/octet-stream';
+    const fileHeader: string =
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
+      `Content-Type: ${safeMime}\r\n\r\n`;
+    parts.push(encoder.encodeInto(fileHeader));
+    parts.push(fileBytes);
+    parts.push(encoder.encodeInto(`\r\n--${boundary}--\r\n`));
+
+    let totalLen: number = 0;
+    for (let i: number = 0; i < parts.length; i++) {
+      totalLen += parts[i].byteLength;
+    }
+    const merged: Uint8Array = new Uint8Array(totalLen);
+    let offset: number = 0;
+    for (let i: number = 0; i < parts.length; i++) {
+      merged.set(parts[i], offset);
+      offset += parts[i].byteLength;
+    }
+    return merged.buffer;
+  }
+
+  private async rawMultipartUpload(
+    path: string,
+    boundary: string,
+    bodyBuffer: ArrayBuffer,
+    token: string
+  ): Promise<HttpResultEnvelope> {
+    const req: http.HttpRequest = http.createHttp();
+    const headers: Record<string, string> = {
+      'Content-Type': `multipart/form-data; boundary=${boundary}`,
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${token}`
+    };
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.POST,
+      header: headers,
+      extraData: bodyBuffer,
+      expectDataType: http.HttpDataType.STRING,
+      connectTimeout: 20000,
+      readTimeout: 60000,
+      usingCache: false
+    };
+    try {
+      const resp: http.HttpResponse = await req.request(`${this.baseUrl}${path}`, options);
+      const bodyStr: string = typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result);
+      return { statusCode: resp.responseCode, bodyText: bodyStr };
+    } catch (err) {
+      const be: BusinessError = err as BusinessError;
+      throw new NuonuoApiError(0, 'network', be.message ? `上传失败：${be.message}` : '上传网络错误');
+    } finally {
+      req.destroy();
+    }
+  }
+}

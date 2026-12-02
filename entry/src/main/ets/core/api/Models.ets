@@ -1,0 +1,1299 @@
+// Nuonuo Protocol 2.0 (v1) Strict ArkTS Data Models
+// Strictly consumes public /v1/* HTTP & SSE protocol (x-nuonuo-protocol: 2.0).
+
+export enum RootTab {
+  CHAT = 0,
+  FEED = 1,
+  PROGRESS = 2
+}
+
+export enum CompanionSheetTab {
+  ACTIVITY = 0,
+  BROWSER = 1,
+  IDENTITY = 2
+}
+
+export class MochiStatus {
+  public static readonly IDLE: string = 'idle';
+  public static readonly WORKING: string = 'working';
+  public static readonly THINKING: string = 'thinking';
+  public static readonly ALERT: string = 'alert';
+  public static readonly SLEEP: string = 'sleep';
+  public static readonly LISTENING: string = 'listening';
+  public static readonly RECORDING: string = 'recording';
+  public static readonly HAPPY: string = 'happy';
+  public static readonly SPEAKING: string = 'speaking';
+}
+
+export class SecondaryRoutes {
+  public static readonly SETTINGS: string = 'settings_hub';
+  public static readonly MAIN_CHAT: string = 'main_chat';
+  public static readonly SIDE_CHAT: string = 'side_chat';
+  public static readonly CONNECT: string = 'connect_server';
+  public static readonly LIBRARY: string = 'artifact_library';
+  public static readonly ARTIFACT_PREVIEW: string = 'artifact_preview';
+  public static readonly PERMISSIONS: string = 'permissions_safety';
+  public static readonly MODEL_ROUTING: string = 'model_routing';
+  public static readonly MOOD_DETAIL: string = 'mood_detail';
+  public static readonly MEMORIES: string = 'settings_memories';
+  public static readonly SOURCES_ROUTINES: string = 'sources_routines';
+  public static readonly DEVICES_SESSIONS: string = 'devices_sessions';
+  public static readonly APPEARANCE: string = 'appearance_interaction';
+  public static readonly PROACTIVE: string = 'settings_proactive';
+  public static readonly SKILLS: string = 'settings_skills';
+  public static readonly PROVIDERS: string = 'settings_providers';
+  public static readonly USAGE: string = 'settings_usage';
+  public static readonly NOTIFICATIONS: string = 'settings_notifications';
+  public static readonly ROUTINES: string = 'settings_routines';
+}
+
+export interface TranscribeResponse {
+  text: string;
+  language?: string;
+}
+
+export interface LocalUiPrefs {
+  themeModeOverride: string; // 'auto' | 'light' | 'dark'
+  quietGuardEnabled: boolean;
+  quietGuardFrom: string;
+  quietGuardTo: string;
+  handMode: string;
+  userSplitWidthVp: number;
+  fontScaleStep: number; // 0 = 紧凑, 1 = 标准, 2 = 适中, 3 = 偏大, 4 = 特大
+  fontScaleV2?: boolean;
+  clientAccent?: string; // 'berry' | 'ink' | 'mint' | 'sea' | 'grape' | 'slate'
+  reduceMotion?: boolean;
+  briefEnabled?: boolean;
+  briefWeekdaysOnly?: boolean;
+  localPreviewMode?: boolean;
+  dirtyClientPrefs?: Array<string>;
+}
+
+export interface NavRouteParam {
+  conversationId: string;
+  title: string;
+  artifactId?: string;
+}
+
+// ── Auth & Server Registry ───────────────────────────────────────────────────
+
+export interface ApiErrorBody {
+  code?: string;
+  message?: string;
+}
+
+export interface ApiErrorEnvelope {
+  error?: ApiErrorBody;
+}
+
+export interface DeviceRegistrationPayload {
+  name: string;
+  kind: string;
+  platform: string;
+  display: string;
+}
+
+export interface AuthMethodsCapabilities {
+  pairing: boolean;
+  password: boolean;
+  passkey: boolean;
+  passkeyConfigured?: boolean;
+}
+
+export interface ServerBrief {
+  name: string;
+  version: string;
+  webUi?: boolean;
+}
+
+export interface AuthMethodsResponse {
+  protocol: string;
+  server: ServerBrief;
+  webUi: boolean;
+  methods: AuthMethodsCapabilities;
+}
+
+export interface DeviceSummary {
+  id: string;
+  name: string;
+  kind: string;
+  platform?: string;
+  display?: string;
+  scopes: Array<string>;
+  createdAt?: number;
+  lastSeenAt?: number | null;
+  revokedAt?: number | null;
+}
+
+export interface SessionSummary {
+  id: string;
+  familyId?: string;
+  deviceId: string;
+  createdAt?: number;
+  rotatedAt?: number | null;
+  expiresAt?: number;
+  revokedAt?: number | null;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export interface AuthTokenBundle {
+  protocol: string;
+  accessToken: string;
+  expiresIn: number;
+  expiresAt: number;
+  refreshToken: string;
+  refreshExpiresAt: number;
+  device: DeviceSummary;
+  session: SessionSummary;
+}
+
+export interface PairExchangeRequest {
+  code: string;
+  device: DeviceRegistrationPayload;
+}
+
+export interface PasswordLoginRequest {
+  password: string;
+  device: DeviceRegistrationPayload;
+}
+
+export interface RefreshTokenRequest {
+  refreshToken: string;
+}
+
+export interface AssistantIdentity {
+  name: string;
+  avatar: string;
+  color: string;
+  language: string;
+}
+
+export interface ServerLimits {
+  maxUpload: number;
+  maxText: number;
+}
+
+export interface HelloResponse {
+  protocol: string;
+  server: ServerBrief;
+  assistant: AssistantIdentity;
+  device: DeviceSummary;
+  sessionId: string;
+  mainConversationId: string;
+  features: Array<string>;
+  limits: ServerLimits;
+}
+
+export interface ServerProfile {
+  id: string;
+  name: string;
+  hostLabel: string;
+  baseUrl: string;
+  version: string;
+  assistantName: string;
+  assistantColor: string;
+}
+
+export interface ResourceTicketRequest {
+  path: string;
+  maxUses: number;
+}
+
+export interface ResourceTicketResponse {
+  ticket: string;
+  expiresAt: number;
+}
+
+export interface AuthStatusSummary {
+  hasPassword: boolean;
+  passkeyCount: number;
+  activeDevices: number;
+  activeSessions: number;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  version: string;
+  protocol?: string;
+  webUi?: boolean;
+  uptimeMs?: number;
+}
+
+// ── SSE ──────────────────────────────────────────────────────────────────────
+
+export interface SseFrame {
+  eventType: string;
+  data: string;
+}
+
+// ── Conversations & Messages ─────────────────────────────────────────────────
+
+export interface ConversationMeta {
+  url?: string;
+}
+
+export interface ConversationItem {
+  id: string;
+  title: string;
+  main?: boolean;
+  pinned: boolean;
+  archived: boolean;
+  createdAt: number;
+  updatedAt: number;
+  lastMessage?: string | null;
+  source?: string;
+  origin?: string;
+  threadId?: string | null;
+  meta?: ConversationMeta;
+  unread?: number;
+  lastReadAt?: number;
+}
+
+export interface AttachmentItem {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface MessageTaskRef {
+  id: string;
+  title: string;
+  state: string;
+}
+
+export interface MessageLegacyCardMeta {
+  type?: string;
+}
+
+export interface MessageMeta {
+  bubbles?: Array<string>;
+  kind?: string;
+  count?: number;
+  summary?: string;
+  recalled?: boolean;
+  card?: MessageLegacyCardMeta;
+}
+
+export interface SurfaceTimelineItem {
+  time: string;
+  end?: string;
+  title: string;
+  subtitle?: string;
+  highlight?: boolean;
+}
+
+export interface SurfaceChoiceOption {
+  value: string;
+  label: string;
+  description?: string;
+  meta?: string;
+  price?: number;
+}
+
+export interface SurfaceActionItem {
+  id: string;
+  label: string;
+  style?: string; // 'primary' | 'secondary' | 'ghost'
+}
+
+export interface SurfaceComponentNode {
+  id: string;
+  component: string;
+  title?: string;
+  subtitle?: string;
+  badge?: string;
+  tone?: string;
+  children?: Array<string>;
+  gap?: string;
+  align?: string;
+  wrap?: boolean;
+  text?: string;
+  variant?: string;
+  label?: string;
+  value?: string;
+  sublabel?: string;
+  mono?: boolean;
+  emptyText?: string;
+  items?: Array<SurfaceTimelineItem>;
+  name?: string;
+  address?: string;
+  note?: string;
+  url?: string;
+  bind?: string;
+  multiple?: boolean;
+  options?: Array<SurfaceChoiceOption>;
+  description?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  prefix?: string;
+  mode?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  actions?: Array<SurfaceActionItem>;
+}
+
+export interface SurfaceResolution {
+  actionId: string;
+  label: string;
+  values: Record<string, Object | null>;
+  summary: string;
+  at: number;
+}
+
+export interface NuonuoSurface {
+  version: string;
+  surfaceId: string;
+  catalogId: string;
+  root: string;
+  components: Array<SurfaceComponentNode>;
+  dataModel: Record<string, Object | null>;
+  interactive: boolean;
+  status?: string; // 'pending' | 'submitted'
+  resolution?: SurfaceResolution;
+}
+
+export interface SurfaceCatalogLimits {
+  maxComponents: number;
+  maxDepth: number;
+}
+
+export interface SurfaceCatalogResponse {
+  catalogId: string;
+  protocolVersion?: string;
+  version?: string;
+  limits: SurfaceCatalogLimits;
+  components: Array<string>;
+  functions: Array<string>;
+}
+
+export interface SurfaceActionRequest {
+  actionId: string;
+  values: Record<string, Object | null>;
+}
+
+export interface SurfaceActionResponse {
+  ok?: boolean;
+  surface: NuonuoSurface;
+  resolution?: SurfaceResolution;
+  deliveredTo?: Array<string>;
+  messageIds?: Array<string>;
+  ticketId?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  role: string; // 'user' | 'assistant' | 'system' | 'event'
+  content: string;
+  text?: string;
+  createdAt: number;
+  ticketId?: string | null;
+  triggerId?: string | null;
+  attachments?: Array<AttachmentItem>;
+  taskId?: string | null;
+  task?: MessageTaskRef | null;
+  final?: boolean;
+  recalled?: boolean;
+  meta?: MessageMeta;
+  surface?: NuonuoSurface | null;
+  // Client-only transient fields
+  streaming?: boolean;
+  clientId?: string;
+  sendFailed?: boolean;
+  errorText?: string;
+}
+
+export interface CreateConversationRequest {
+  title?: string;
+}
+
+export interface PatchConversationRequest {
+  title?: string;
+  pinned?: boolean;
+  archived?: boolean;
+}
+
+export interface SendMessageRequest {
+  text: string;
+  content: string;
+  clientId: string;
+  attachments?: Array<string>;
+  replyTo?: string;
+}
+
+export interface SpeechRequest {
+  text: string;
+  format?: string;
+}
+
+// ── Approvals, Grants & Audit ────────────────────────────────────────────────
+
+export interface ApprovalCardRow {
+  label: string;
+  value: string;
+}
+
+export interface ApprovalCard {
+  title: string;
+  note?: string;
+  rows: Array<ApprovalCardRow>;
+  confirm: string;
+}
+
+export interface ApprovalItem {
+  id: string;
+  ticketId: string;
+  taskId?: string;
+  task?: string | null;
+  tool: string;
+  action: string;
+  command?: string;
+  risk: string;
+  reason: string;
+  createdAt: number;
+  card?: ApprovalCard | null;
+  standing?: boolean;
+}
+
+export interface ApprovalDecisionRequest {
+  approve: boolean;
+  note?: string;
+  scope?: string; // 'once' | 'task' | 'always'
+}
+
+export interface GrantItem {
+  id: string;
+  ticketId: string;
+  label: string;
+  title: string;
+  createdAt: number;
+  standing: boolean;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: number;
+  ticketId: string | null;
+  actor: string;
+  action: string;
+  tool: string | null;
+  input: string | null;
+  risk: string | null;
+  decision: string;
+  reason: string | null;
+}
+
+// ── Tickets (活动) ────────────────────────────────────────────────────────────
+
+export interface CurrentStep {
+  tool: string;
+  label: string;
+  status: string; // 'running' | 'done' | 'failed'
+}
+
+export interface TicketHumanAction {
+  question: string;
+  options?: Array<string>;
+  kind?: string;
+  at?: number;
+  surface?: NuonuoSurface | null;
+}
+
+export interface TicketReport {
+  id?: number;
+  status: string;
+  summary: string;
+  humanAction?: TicketHumanAction | null;
+  at: number;
+}
+
+export interface TicketEnded {
+  at: number;
+  by: string;
+  outcome: string;
+  reason?: string;
+}
+
+export interface TicketItem {
+  id: string;
+  title: string;
+  name?: string;
+  note?: string | null;
+  stage: string;
+  stageLabel: string;
+  conversationId: string | null;
+  source?: string;
+  directory?: string;
+  latestReport?: TicketReport | null;
+  attention?: TicketHumanAction | null;
+  approvals?: Array<ApprovalItem>;
+  ended?: TicketEnded | null;
+  createdAt: number;
+  updatedAt: number;
+  proactive?: boolean;
+  why?: string | null;
+  kind?: string;
+  stepCount?: number;
+  currentStep?: CurrentStep | null;
+  runningJobs?: number;
+}
+
+export interface TranscriptItem {
+  id: string;
+  kind: string;
+  text?: string;
+  tool?: string;
+  output?: string;
+  message?: string;
+  summary?: string;
+  at: number;
+}
+
+export interface TicketJob {
+  jobId: string;
+  command: string;
+  startedAt: number;
+}
+
+export interface TicketUsage {
+  tokens: number;
+  costUsd: number | null;
+}
+
+export interface TicketFileRef {
+  id: string;
+  name: string;
+  size: number;
+}
+
+export interface TicketDetail {
+  ticket: TicketItem;
+  reports: Array<TicketReport>;
+  transcript: Array<TranscriptItem>;
+  running: boolean;
+  jobs: Array<TicketJob>;
+  browser: boolean;
+  project: string | null;
+  usage: TicketUsage;
+  files?: Array<TicketFileRef>;
+}
+
+// ── Artifacts (成果归档库) ────────────────────────────────────────────────────
+
+export interface ArtifactItem {
+  id: string;
+  ticketId: string;
+  path: string;
+  name: string;
+  size: number;
+  createdAt: number;
+  title: string;
+  conversationId: string | null;
+  text: boolean;
+}
+
+// ── Feed (动态) ──────────────────────────────────────────────────────────────
+
+export interface FeedCardMetric {
+  label?: string;
+  value: number;
+  was?: number;
+  unit?: string;
+  note?: string;
+  series?: Array<number>;
+}
+
+export interface FeedAction {
+  label: string;
+  say: string;
+}
+
+export interface FeedItem {
+  id: string;
+  at: number;
+  title: string;
+  text: string;
+  icon: string;
+  card?: FeedCardMetric | null;
+  action?: FeedAction | null;
+  conversationId: string | null;
+  ticketId: string | null;
+  seen: boolean;
+  dismissed: boolean;
+  reaction: string | null; // 'up' | 'down' | null
+  saved: boolean;
+}
+
+// ── Ideas & Goals (推进) ─────────────────────────────────────────────────────
+
+export interface IdeaItem {
+  id: string;
+  kind: string;
+  label: string;
+  text: string;
+  action: string;
+  say: string;
+  tone: string;
+  dismissed?: boolean;
+  done?: boolean;
+}
+
+export interface IdeaMoreItem {
+  id: string;
+  text: string;
+  say: string;
+  done?: boolean;
+}
+
+export interface IdeaBatch {
+  at: number;
+  cards: Array<IdeaItem>;
+  more: Array<IdeaMoreItem>;
+  seen?: boolean;
+}
+
+export interface IdeaSettings {
+  cadence: string; // 'daily' | 'weekly' | 'off'
+  hour: number;
+}
+
+export interface GoalHeadline {
+  value: string;
+  unit?: string;
+  note?: string;
+}
+
+export interface GoalItem {
+  id: string;
+  title: string;
+  icon: string;
+  style: string; // 'amount' | 'days'
+  unit: string;
+  current: number;
+  target: number;
+  note: string | null;
+  headline?: GoalHeadline | null;
+  pinned: boolean;
+  status: string; // 'active' | 'done' | 'dropped'
+  parentId: string | null;
+  position: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GoalLogEntry {
+  id: string;
+  goalId: string;
+  at: number;
+  text: string;
+  delta: number | null;
+  goal: string;
+}
+
+export interface GoalSuggestedStep {
+  title: string;
+  target: number;
+  unit?: string;
+  style?: string;
+}
+
+export interface CreateGoalStepRequest {
+  title: string;
+  target: number;
+  unit?: string;
+  style?: string;
+  note?: string;
+  parentId?: string;
+}
+
+export interface PatchGoalRequest {
+  pinned?: boolean;
+  status?: string;
+  title?: string;
+}
+
+// ── Browsers & Computers (浏览器 / Instabox) ─────────────────────────────────
+
+export interface OpenPageItem {
+  key: string;
+  kind: string; // 'cloud' | 'local'
+  computerId?: string;
+  browser: string;
+  tab: string;
+  title: string;
+  url: string;
+  handoff: boolean;
+  hasDesktop: boolean;
+}
+
+export interface BrowserComputerSummary {
+  id: string;
+  title: string;
+  state: string;
+  hasDesktop: boolean;
+}
+
+export interface BrowsersOverview {
+  available: boolean;
+  computer: BrowserComputerSummary | null;
+  pages: Array<OpenPageItem>;
+}
+
+export interface BrowserOpenResult {
+  key: string;
+  url?: string;
+  hasDesktop?: boolean;
+  computerId?: string;
+}
+
+export interface BrowserHandoffResult {
+  ok: boolean;
+  url: string;
+  title: string;
+  hasDesktop: boolean;
+  computerId?: string;
+}
+
+export interface BrowserInputAction {
+  type: string; // 'click' | 'scroll' | 'type' | 'paste' | 'key' | 'goto' | 'reload'
+  x?: number;
+  y?: number;
+  button?: string;
+  dy?: number;
+  text?: string;
+  key?: string;
+  url?: string;
+}
+
+export interface BrowserInputResult {
+  ok: boolean;
+  url?: string;
+  title?: string;
+  key?: string;
+}
+
+export interface ComputerView {
+  id: string;
+  title: string;
+  description?: string;
+  pluginId: string;
+  workspace: string;
+  state: string;
+  detail?: string;
+}
+
+// ── Identity: Persona, Instructions, Memory, Skills, Mood (它是谁) ───────────
+
+export interface PersonaInfo {
+  name: string;
+  avatar: string;
+  color: string;
+  personality: string;
+  limits: Array<string>;
+  role: string; // 'all' | 'life' | 'work' | 'study'
+  language: string; // 'zh' | 'en' | 'auto'
+}
+
+export interface ClientPrefsInfo {
+  theme?: string; // 'light' | 'dark' | 'system'
+  accent?: string; // 'berry' | 'ink' | 'mint' | 'sea' | 'grape' | 'slate'
+  text?: string; // 'small' | 'normal' | 'large'
+  reduceMotion?: boolean;
+}
+
+export interface ClientPrefsEnvelope {
+  prefs: ClientPrefsInfo;
+}
+
+export interface ClientPrefsPatchPayload {
+  accent?: string;
+  theme?: string;
+  text?: string;
+  reduceMotion?: boolean;
+  broadcast?: boolean;
+}
+
+export interface InstructionsVersion {
+  version: number;
+  body: string;
+  at: number;
+  by: string;
+  note?: string;
+}
+
+export interface InstructionsState {
+  current: InstructionsVersion;
+  history: Array<InstructionsVersion>;
+}
+
+export interface MemoryItem {
+  id: string;
+  kind: string;
+  text: string;
+  scope?: string | null;
+  status: string; // 'active' | 'pending'
+  trust?: string;
+  createdBy?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface SkillItem {
+  id: string;
+  name: string;
+  when: string;
+  steps: string;
+  enabled: boolean;
+  by: string;
+  plugin?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MoodStance {
+  id: string;
+  name: string;
+  why: string;
+}
+
+export interface MoodConfig {
+  up: number;
+  down: number;
+  diary: boolean;
+}
+
+export interface MoodBaseline {
+  mood: number;
+  energy: number;
+  patience: number;
+  trust: number;
+}
+
+export interface MoodPoint {
+  at: number;
+  mood: number;
+  energy: number;
+  patience?: number;
+  trust: number;
+  attitude?: string;
+  note?: string;
+}
+
+export interface MoodDiaryEntry {
+  id: string;
+  at: number;
+  text: string;
+  mood: number;
+  pinned: boolean;
+}
+
+export interface MoodTone {
+  x: number;
+  y: number;
+  id: string;
+  label: string;
+  strength: number;
+}
+
+export interface MoodView {
+  enabled: boolean;
+  mood: number;
+  energy: number;
+  patience: number;
+  trust: number;
+  summary: string;
+  history: Array<MoodPoint>;
+  stance: MoodStance;
+  config: MoodConfig;
+  baseline: MoodBaseline;
+  diary: Array<MoodDiaryEntry>;
+  tone?: MoodTone;
+}
+
+// ── Activity Events & Proactive Settings (动态 · 主动) ───────────────────────
+
+export interface ActivityProactiveInfo {
+  act: boolean;
+  reason: string;
+  mode: string;
+  title?: string;
+  goal?: string;
+}
+
+export interface ActivityFeedbackInfo {
+  useful: boolean;
+}
+
+export interface ActivityOutcomeInfo {
+  tone: string; // 'ok' | 'muted' | 'warn' | 'accent'
+  text: string;
+}
+
+export interface ActivityEvent {
+  id: string;
+  source: string;
+  actor: string;
+  human: boolean;
+  at: number;
+  text: string;
+  url: string | null;
+  conversationId: string | null;
+  thread: string;
+  proactive: ActivityProactiveInfo | null;
+  feedback: ActivityFeedbackInfo | null;
+  ticketId: string | null;
+  outcome: ActivityOutcomeInfo;
+}
+
+export interface ActivityEnvelope {
+  proactive: string;
+  events: Array<ActivityEvent>;
+}
+
+export interface ProactiveBudget {
+  concurrent: number;
+  daily: number;
+}
+
+export interface ProactiveSettings {
+  mode: string; // 'off' | 'observe' | 'auto'
+  strategy: string;
+  sources: Array<string>;
+  ignoreActors: Array<string>;
+  budget: ProactiveBudget;
+  version: number;
+  by?: string;
+  at?: number;
+}
+
+export interface ProactiveEnvelope {
+  settings: ProactiveSettings;
+  defaults: ProactiveSettings;
+}
+
+export interface IdeaSettingsEnvelope {
+  settings?: IdeaSettings;
+  cadence?: string;
+  hour?: number;
+}
+
+// ── Settings: Permissions, Models, Notify, Sources, Routines ─────────────────
+
+export interface ReviewSettings {
+  external: string; // 'allow' | 'review' | 'ask' | 'deny'
+  destructive: string; // 'review' | 'ask' | 'deny'
+  mode: string; // 'model' | 'ask'
+  rules: Array<string>;
+  allow: Array<string>;
+  deny: Array<string>;
+}
+
+export interface SandboxSettings {
+  mode: string; // 'off' | 'external' | 'all'
+  image: string;
+  network: string; // 'bridge' | 'none'
+}
+
+export interface ExecutionSettings {
+  maxWorkers: number;
+  foregroundSeconds: number;
+  timeoutMinutes: number;
+  blockedCommands: Array<string>;
+  workspaceRoots: Array<string>;
+  sandbox: SandboxSettings;
+  environment?: string; // 'auto' | 'local'
+}
+
+export interface AccessFolder {
+  path: string;
+  write: boolean;
+}
+
+export interface AccessSettings {
+  folders: Array<AccessFolder>;
+  never: Array<string>;
+  locked: Array<string>;
+  apps: Record<string, string>;
+  sources: Record<string, string>;
+}
+
+export interface ProviderItem {
+  id: string;
+  kind: string;
+  name: string;
+  baseUrl: string | null;
+  hasKey: boolean;
+  keyHint?: string;
+  keyEnv?: string;
+}
+
+export interface RoleSpec {
+  id: string;
+  label: string;
+  duty: string;
+  advice: string;
+  inherits?: string;
+  optional?: boolean;
+  kind: string;
+  defaultReasoning?: string;
+}
+
+export interface CatalogResponse {
+  roles: Array<RoleSpec>;
+  reasoningLevels: Array<string>;
+}
+
+export interface ModelRef {
+  providerId: string;
+  model: string;
+}
+
+export interface RoleConfig {
+  chain: Array<ModelRef>;
+  enabled: boolean;
+  reasoning?: string;
+  temperature?: number;
+  maxOutputTokens?: number;
+  dailyTokenLimit?: number;
+  dailyCostLimitUsd?: number;
+}
+
+export interface RoleTodayUsage {
+  tokens: number;
+  costUsd: number;
+}
+
+export interface ModelReasoningInfo {
+  supported: boolean;
+  fixedById: boolean;
+  canDisable: boolean;
+  levels: Array<string>;
+}
+
+export interface RoleResolved {
+  source: string;
+  model: ModelRef;
+  effectiveReasoning?: string;
+  defaultReasoning?: string;
+  reasoningInfo?: ModelReasoningInfo;
+  today: RoleTodayUsage;
+}
+
+export interface RolesResponse {
+  configs: Record<string, RoleConfig>;
+  defaults?: Record<string, string>;
+  resolved: Record<string, RoleResolved | null>;
+}
+
+export interface UsageRow {
+  role: string;
+  providerId: string;
+  model: string;
+  calls: number;
+  failures: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  reasoningTokens: number;
+  costUsd: number | null;
+}
+
+export interface NotifyQuiet {
+  on: boolean;
+  from: string;
+  to: string;
+}
+
+export interface NotifySettings {
+  message: boolean;
+  price: boolean;
+  feed: boolean;
+  ideas: boolean;
+  banner: boolean;
+  sound: boolean;
+  tone: string;
+  badge: boolean;
+  quiet: NotifyQuiet;
+}
+
+export interface SourceHealth {
+  status: string; // 'off' | 'starting' | 'ok' | 'error'
+  detail?: string;
+  at: number;
+}
+
+export interface SourceInfo {
+  id: string;
+  title: string;
+  description: string;
+  authorized?: boolean;
+  enabled: boolean;
+  config: Record<string, Object>;
+  health: SourceHealth;
+  facts: Record<string, string>;
+}
+
+export interface RoutineItem {
+  id: string;
+  name: string;
+  schedule: string;
+  prompt: string;
+  enabled: boolean;
+  conversationId: string | null;
+  lastFiredAt: number | null;
+  next: number | null;
+}
+
+// ── Wrapped API Response Envelopes ───────────────────────────────────────────
+
+export interface ConversationsEnvelope {
+  conversations: Array<ConversationItem>;
+}
+
+export interface ConversationEnvelope {
+  conversation: ConversationItem;
+}
+
+export interface MessagesEnvelope {
+  conversationId: string;
+  conversation?: ConversationItem;
+  messages: Array<ChatMessage>;
+}
+
+export interface MessageEnvelope {
+  message: ChatMessage;
+  duplicate?: boolean;
+}
+
+export interface UploadEnvelope {
+  upload: AttachmentItem;
+}
+
+export interface ApprovalsEnvelope {
+  approvals: Array<ApprovalItem>;
+}
+
+export interface GrantsEnvelope {
+  grants: Array<GrantItem>;
+}
+
+export interface AuditEnvelope {
+  entries: Array<AuditEntry>;
+}
+
+export interface TicketsEnvelope {
+  tickets: Array<TicketItem>;
+}
+
+export interface ArtifactsEnvelope {
+  artifacts: Array<ArtifactItem>;
+}
+
+export interface FeedEnvelope {
+  items: Array<FeedItem>;
+  unseen: number;
+}
+
+export interface FeedItemEnvelope {
+  item: FeedItem;
+}
+
+export interface IdeasEnvelope {
+  batch: IdeaBatch | null;
+  settings: IdeaSettings;
+}
+
+export interface IdeaGoResponse {
+  conversationId: string;
+}
+
+export interface GoalsEnvelope {
+  goals: Array<GoalItem>;
+  week: Array<GoalLogEntry>;
+}
+
+export interface GoalEnvelope {
+  goal: GoalItem;
+}
+
+export interface GoalSuggestEnvelope {
+  steps: Array<GoalSuggestedStep>;
+}
+
+export interface PersonaEnvelope {
+  persona: PersonaInfo;
+}
+
+export interface MoodEnvelope {
+  mood: MoodView;
+}
+
+export interface MemoriesEnvelope {
+  memories: Array<MemoryItem>;
+}
+
+export interface MemoryMarkdownEnvelope {
+  markdown: string;
+}
+
+export interface SkillsEnvelope {
+  skills: Array<SkillItem>;
+}
+
+export interface SkillEnvelope {
+  skill: SkillItem;
+}
+
+export interface ReviewEnvelope {
+  settings: ReviewSettings;
+}
+
+export interface ExecutionEnvelope {
+  settings: ExecutionSettings;
+}
+
+export interface AccessEnvelope {
+  settings: AccessSettings;
+}
+
+export interface NotifyEnvelope {
+  settings: NotifySettings;
+}
+
+export interface ProvidersEnvelope {
+  providers: Array<ProviderItem>;
+}
+
+export interface UsageEnvelope {
+  since: number;
+  rows: Array<UsageRow>;
+}
+
+export interface SourcesEnvelope {
+  sources: Array<SourceInfo>;
+}
+
+export interface RoutinesEnvelope {
+  routines: Array<RoutineItem>;
+}
+
+export interface DevicesEnvelope {
+  devices: Array<DeviceSummary>;
+}
+
+export interface SessionsEnvelope {
+  sessions: Array<SessionSummary>;
+}
+
+export interface ComputersEnvelope {
+  computers: Array<ComputerView>;
+  environment?: string;
+}
+
+export interface ModelOptionsResponse {
+  models: Array<string>;
+}
