@@ -1,0 +1,4 @@
+{"file": "design-system/nuonuo-harmony/tokens.json", "reason": "1:1 source of truth for NuonuoTheme.ets"}
+{"file": ".trellis/spec/core/index.md", "reason": "Core auth, single-flight refresh, SSE, and store contracts"}
+{"file": ".trellis/spec/arkui/arkts-type-safety.md", "reason": "Strict ArkTS and V2 state rules"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 WithEnv theme and WindowUtil breakpoint rules"}

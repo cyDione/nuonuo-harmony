@@ -48,7 +48,7 @@
 - **文本划词与长列表**：消息正文必须包裹在 API 26 **`SelectionContainer`** 内支持跨节点自由划词复制；聊天流使用 **`LazyColumnLayout`** + `@ReusableV2` 复用池，动态成果库使用 **`LazyVWaterFlowLayout`**。
 - **列表与设置项**：全部列表与设置条目强制使用 **`HdsListItem`**（含 API 26 `HdsListItemStateStylesOptions` 多态样式）与 **`HdsListItemCard`**，严禁手写 `Row + Divider` 伪造列表。
 - **弹窗、标签与反馈**：优先原生 **`HdsSnackBar`**、**`PopupV2`**、**`ChipV2` / `ChipGroupV2`**、**`SwipeRefresherV2`** 及 API 26 通用 `.systemMaterial(...)`；通知设置直调 API 26 `notificationManager.openNotificationSettingsWithResult()`。
-- **主题下发与生命周期**：使用 API 26 **`WithEnv` / `@CustomEnv`** 下发 `NuonuoTheme` 令牌；使用 **`@ComponentActive` / `@ComponentInactive`** 在切换 Tab 或后台时精准暂停/恢复光效与轮询。
+- **主题下发与生命周期**：根壳 `pages/Index.ets` 使用 API 26 **`WithEnv().env(WritableEnvKey.FONT_SCALE, fontScale)`** 下发局部字体缩放，并配合 ArkUI V2 **`@Provider(NUONUO_THEME_KEY)` / `@Consumer(NUONUO_THEME_KEY)`** 跨文件响应式下发 `NuonuoPalette`（实测 API 26.0.1 Beta1 编译器 `10905382` 要求 `@CustomEnv` 的 key 必须为同文件顶层 `const`，跨文件导入 `CustomEnvKey` 会触发编译报错，故跨文件主题采用 `@Provider`/`@Consumer`，同文件局部环境变量可用 `@CustomEnv`）；根组件对 `@Local session` 使用 `@Monitor('session.palette')` 驱动同步；在切换 Tab 或后台时配合 **`@ComponentActive` / `@ComponentInactive`** 精准暂停/恢复光效与轮询。
 
 ---
 
