@@ -23,6 +23,10 @@ struct Index {
     this.theme = this.session.palette;
   }
 
+  onBackPress(): boolean {
+    return this.session.handleCompanionBackPress();
+  }
+
   build() {
     WithEnv() {
       Stack() {

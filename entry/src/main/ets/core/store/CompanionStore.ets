@@ -74,6 +74,9 @@ export class CompanionStore {
   // Companion Activity & Browsers
   @Trace public tickets: Array<TicketItem> = [];
   @Trace public activeTicketCount: number = 0;
+  @Trace public activeTicketDetailId: string = '';
+  @Trace public activeTicketDetail: TicketDetail | null = null;
+  @Trace public loadingTicketDetail: boolean = false;
   @Trace public activityEvents: Array<ActivityEvent> = [];
   @Trace public proactiveModeLabel: string = 'off';
   @Trace public browsers: BrowsersOverview | null = null;
@@ -128,6 +131,9 @@ export class CompanionStore {
     this.ideaSettings = null;
     this.tickets = [];
     this.activeTicketCount = 0;
+    this.activeTicketDetailId = '';
+    this.activeTicketDetail = null;
+    this.loadingTicketDetail = false;
     this.activityEvents = [];
     this.proactiveModeLabel = 'off';
     this.browsers = null;
@@ -291,6 +297,69 @@ export class CompanionStore {
     if (this.onActiveWorkersChangeCb !== null) {
       this.onActiveWorkersChangeCb(active);
     }
+    if (this.activeTicketDetailId.length > 0) {
+      this.refreshActiveTicketDetail().catch(() => {});
+    }
+  }
+
+  public getPrimaryRunningTicket(): TicketItem | null {
+    for (let i: number = 0; i < this.tickets.length; i++) {
+      const item: TicketItem = this.tickets[i];
+      if (item.ended === null || item.ended === undefined) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  public getLatestCompletedTicket(): TicketItem | null {
+    for (let i: number = 0; i < this.tickets.length; i++) {
+      const item: TicketItem = this.tickets[i];
+      if (item.ended !== null && item.ended !== undefined) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  public async loadTicketDetail(ticketId: string): Promise<TicketDetail | null> {
+    this.activeTicketDetailId = ticketId;
+    if (this.activeTicketDetail !== null && this.activeTicketDetail.ticket.id !== ticketId) {
+      this.activeTicketDetail = null;
+    }
+    this.loadingTicketDetail = true;
+    try {
+      const detail: TicketDetail = await this.client.fetchTicketDetail(ticketId);
+      if (this.activeTicketDetailId === ticketId) {
+        this.activeTicketDetail = detail;
+      }
+      return detail;
+    } finally {
+      if (this.activeTicketDetailId === ticketId) {
+        this.loadingTicketDetail = false;
+      }
+    }
+  }
+
+  public async refreshActiveTicketDetail(): Promise<void> {
+    const targetId: string = this.activeTicketDetailId;
+    if (targetId.length === 0) {
+      return;
+    }
+    try {
+      const detail: TicketDetail = await this.client.fetchTicketDetail(targetId);
+      if (this.activeTicketDetailId === targetId) {
+        this.activeTicketDetail = detail;
+      }
+    } catch (err) {
+      // ignore transient refresh failure
+    }
+  }
+
+  public clearActiveTicketDetail(): void {
+    this.activeTicketDetailId = '';
+    this.activeTicketDetail = null;
+    this.loadingTicketDetail = false;
   }
 
   public async fetchTicketDetail(ticketId: string): Promise<TicketDetail> {

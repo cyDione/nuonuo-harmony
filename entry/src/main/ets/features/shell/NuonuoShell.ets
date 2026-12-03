@@ -1,4 +1,4 @@
-import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import {
   HdsAnimationMode,
   HdsBarLayoutMode,
@@ -14,16 +14,19 @@ import {
   SnackBarOperationType,
   hdsMaterial
 } from '@kit.UIDesignKit';
+import { ActivityTimeline } from '../../core/api/ActivityTimeline';
 import {
   CompanionSheetTab,
   ConversationItem,
   NavRouteParam,
   RootTab,
-  SecondaryRoutes
+  SecondaryRoutes,
+  TicketItem
 } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore } from '../../core/store/ChatStore';
+import { CompanionStore } from '../../core/store/CompanionStore';
 import { MiniBarMode, SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon, resolveLucideResource } from '../../shared/components/LucideIcon';
@@ -37,7 +40,6 @@ import {
   NuonuoTheme,
   safeColorMetrics
 } from '../../shared/theme/NuonuoTheme';
-import { FormatUtil } from '../../shared/utils/FormatUtil';
 import { ChatPage } from '../chat/ChatPage';
 import { SideChatPage } from '../chat/SideChatPage';
 import { ThreadQuickList } from '../chat/ThreadQuickSheet';
@@ -61,14 +63,17 @@ import {
 import { SettingsHubPage } from '../settings/SettingsHubPage';
 import { ConnectServerDestination } from '../welcome/ConnectServerView';
 
+const COMPANION_GEOMETRY_ID: string = 'nuonuo_companion_morph';
+
 /**
  * Root HDS-First application shell for HarmonyOS API 26.
  * - Outer HdsNavigation (Stack) with native GRADIENT_BLUR titleBar, top-right Settings Lucide menu,
  *   and dynamic per-tab bindToScrollable([activeTabScroller]) per official faqs-arkui-1095.
- * - Floating 3-tab HdsTabs (聊天 · 动态 · 计划) with native miniBar hosting 56x56 Mochi mascot:
- *   - Single tap -> native bindSheet 3-tab CompanionSheet (活动 / 浏览器 / 它是谁).
- *   - Long press -> API 26 noise-reduced VoiceRecorder + applyMiniBarStyle(EXPAND) live waveform ->
- *     release POST /v1/transcribe instant send to Main Chat (or active Side Chat) + HdsSnackBar toast.
+ * - Floating 3-tab HdsTabs (聊天 · 动态 · 计划) with symmetric barWidth/miniBarWidth and native
+ *   miniBar hosting Mochi orb:
+ *   - Folded tap -> expands Mochi pill & shrinks TabBar into a circular orb with matching gap.
+ *   - Expanded tap or swipe-up -> official native HarmonyOS geometryTransition + bindContentCover
+ *     (ModalTransition.NONE) shared-element morph into full-screen Companion and exact return.
  *   - Keyboard open or secondary route push -> native applyHideAnimation / applyShowAnimation.
  */
 @ComponentV2
@@ -78,6 +83,7 @@ export struct NuonuoShell {
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
+  @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private router: AppRouter = AppRouter.get();
   @Local private winUtil: WindowUtil = WindowUtil.get();
 
@@ -85,14 +91,13 @@ export struct NuonuoShell {
   @Local private threadSheetOpen: boolean = false;
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
   @Local private miniBarExpandedVisual: boolean = WindowUtil.get().isUnfolded;
+  @Local private miniBarUserExpanded: boolean = false;
 
   private readonly tabsController: HdsTabsController = new HdsTabsController();
   private readonly chatScroller: Scroller = new Scroller();
   private readonly feedScroller: Scroller = new Scroller();
   private readonly planScroller: Scroller = new Scroller();
   private snackBar: HdsSnackBar | null = null;
-  private orbTouchStartY: number = 0;
-  private orbLongPressActive: boolean = false;
 
   aboutToAppear(): void {
     try {
@@ -176,11 +181,59 @@ export struct NuonuoShell {
   }
 
   private syncMiniBarExpansion(): void {
-    const expand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE;
+    const forceExpand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE;
+    const shouldExpand: boolean = forceExpand || this.miniBarUserExpanded || this.winUtil.isUnfolded;
     try {
-      this.tabsController.applyMiniBarStyle(expand ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE);
+      this.tabsController.applyMiniBarStyle(shouldExpand ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE);
+      this.miniBarExpandedVisual = shouldExpand;
     } catch (err) {
       // ignore if controller not yet attached
+    }
+  }
+
+  private expandMiniBarFromOrb(): void {
+    this.miniBarUserExpanded = true;
+    this.miniBarExpandedVisual = true;
+    try {
+      this.tabsController.applyMiniBarStyle(HdsBarStyle.EXPAND);
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  private openCompanionWithMorph(tab: CompanionSheetTab = CompanionSheetTab.ACTIVITY): void {
+    if (this.session.companionSheetOpen) {
+      return;
+    }
+    try {
+      this.getUIContext().animateTo(
+        this.session.reduceMotion
+          ? { duration: 180, curve: Curve.EaseOut }
+          : { curve: curves.interpolatingSpring(0, 1, 260, 30) },
+        () => {
+          this.session.openCompanion(tab);
+        }
+      );
+    } catch (err) {
+      this.session.openCompanion(tab);
+    }
+  }
+
+  private closeCompanionWithMorph(): void {
+    if (!this.session.companionSheetOpen) {
+      return;
+    }
+    try {
+      this.getUIContext().animateTo(
+        this.session.reduceMotion
+          ? { duration: 160, curve: Curve.EaseInOut }
+          : { curve: curves.interpolatingSpring(0, 1, 280, 32) },
+        () => {
+          this.session.closeCompanion();
+        }
+      );
+    } catch (err) {
+      this.session.closeCompanion();
     }
   }
 
@@ -205,13 +258,32 @@ export struct NuonuoShell {
   }
 
   private getHeaderSubtitle(): string | undefined {
-    if (this.currentTabIndex !== (RootTab.CHAT as number)) {
-      return undefined;
-    }
-    if (!this.session.authenticated) {
+    // Keep main header pure & clutter-free (no "在线陪伴" subtitle); show preview tag only when unpaired.
+    if (this.currentTabIndex === (RootTab.CHAT as number) && !this.session.authenticated) {
       return '本地视觉预览';
     }
-    return this.session.online ? '在线陪伴' : '正在重连…';
+    return undefined;
+  }
+
+  private resolveIdleExpandedHeadline(): string {
+    const stanceName: string = this.companion.mood !== null && this.companion.mood.stance.name.length > 0
+      ? this.companion.mood.stance.name
+      : '';
+    if (stanceName.length > 0) {
+      return stanceName;
+    }
+    return this.session.getAssistantName();
+  }
+
+  private resolveIdleExpandedSubline(): string {
+    const latest: TicketItem | null = this.companion.getLatestCompletedTicket();
+    if (latest !== null) {
+      const title: string = (latest.title || latest.name || '').trim();
+      if (title.length > 0) {
+        return `${title} · ${ActivityTimeline.resolveStatusLabel(latest)}`;
+      }
+    }
+    return '再点或上滑打开伴随';
   }
 
   private buildTitleBarMenus(): HdsNavigationMenuContentOptions {
@@ -239,45 +311,6 @@ export struct NuonuoShell {
     return { value: items };
   }
 
-  private resolveVoiceTargetConversationId(): string {
-    if (this.router.currentRoute === SecondaryRoutes.SIDE_CHAT && this.chat.sideConversationId.length > 0) {
-      return this.chat.sideConversationId;
-    }
-    return this.chat.activeConversationId.length > 0
-      ? this.chat.activeConversationId
-      : this.session.getMainConversationId();
-  }
-
-  private startOrbVoice(): void {
-    const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    this.orbLongPressActive = true;
-    StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {
-      this.orbLongPressActive = false;
-    });
-  }
-
-  private handleOrbTouch(event: TouchEvent): void {
-    if (event.type === TouchType.Down) {
-      this.orbTouchStartY = event.touches.length > 0 ? event.touches[0].windowY : 0;
-      return;
-    }
-    if (event.type === TouchType.Move && this.orbLongPressActive && this.session.voiceRecording) {
-      const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.orbTouchStartY;
-      StoreHub.get().setVoiceCancelArmed(this.orbTouchStartY - curY > 56);
-      return;
-    }
-    if (event.type === TouchType.Up && this.orbLongPressActive) {
-      this.orbLongPressActive = false;
-      const targetId: string = this.resolveVoiceTargetConversationId();
-      StoreHub.get().finishVoiceRecordingAndSend(targetId).catch(() => {});
-      return;
-    }
-    if (event.type === TouchType.Cancel && this.orbLongPressActive) {
-      this.orbLongPressActive = false;
-      StoreHub.get().cancelVoiceRecording().catch(() => {});
-    }
-  }
-
   @Builder
   private renderTabItem(index: number, label: string, iconName: string) {
     Column({ space: 3 }) {
@@ -299,227 +332,247 @@ export struct NuonuoShell {
   }
 
   @Builder
-  private renderVoiceWaveBar(weight: number) {
-    Column()
-      .width(3)
-      .height(Math.max(6, Math.round(6 + this.session.voiceLevel * 18 * weight)))
-      .borderRadius(2)
-      .backgroundColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand)
-      .animation({ duration: 90, curve: Curve.EaseOut })
-  }
-
-  @Builder
   private mochiMiniBarBuilder() {
-    if (this.session.miniBarMode === MiniBarMode.RECORDING) {
-      Row({ space: 10 }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 34,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
-        })
-
-        Row({ space: 3 }) {
-          this.renderVoiceWaveBar(0.6);
-          this.renderVoiceWaveBar(1.0);
-          this.renderVoiceWaveBar(0.75);
-          this.renderVoiceWaveBar(0.95);
-          this.renderVoiceWaveBar(0.55);
-        }
-        .alignItems(VerticalAlign.Center)
-        .height(24)
-
-        Column({ space: 1 }) {
-          Text(this.session.voiceCancelArmed ? '松手取消' : '正在聆听')
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.session.miniBarMode === MiniBarMode.TTS) {
+        Row({ space: 10 }) {
+          MochiMascot({
+            status: this.session.mochiStatus,
+            orbSize: 34,
+            enableGlow: true,
+            reduceMotion: this.session.reduceMotion
+          })
+          Text('糯糯正在朗读…')
             .fontFamily(NuonuoFont.SANS)
-            .fontSize(12)
+            .fontSize(13)
             .fontWeight(FontWeight.Medium)
-            .fontColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.textPrimary)
-          Text(FormatUtil.formatElapsedMmSs(Date.now() - this.session.voiceElapsedMs))
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(11)
-            .fontColor(this.theme.textTertiary)
-            .fontFeature(NuonuoFont.TABULAR_NUMS)
+            .fontColor(this.theme.textPrimary)
+            .layoutWeight(1)
+          Button('停止')
+            .type(ButtonType.Capsule)
+            .height(30)
+            .fontSize(12)
+            .fontColor(this.theme.brand)
+            .backgroundColor(this.theme.brandSoft)
+            .onClick(() => {
+              StoreHub.get().stopTts().catch(() => {});
+            })
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        Button('取消')
-          .type(ButtonType.Capsule)
-          .height(30)
-          .fontSize(12)
-          .fontColor(this.theme.danger)
-          .backgroundColor(this.theme.dangerSoft)
-          .onClick(() => {
-            this.orbLongPressActive = false;
-            StoreHub.get().cancelVoiceRecording().catch(() => {});
+        .width('100%')
+        .height(56)
+        .padding({ left: 10, right: 10 })
+        .alignItems(VerticalAlign.Center)
+      } else if (this.session.miniBarMode === MiniBarMode.APPROVAL) {
+        Row({ space: 10 }) {
+          MochiMascot({
+            status: this.session.mochiStatus,
+            orbSize: 34,
+            enableGlow: true,
+            reduceMotion: this.session.reduceMotion
           })
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: 10, right: 10 })
-      .alignItems(VerticalAlign.Center)
-    } else if (this.session.miniBarMode === MiniBarMode.TRANSCRIBING) {
-      Row({ space: 10 }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 34,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
-        })
-        Text('正在转写并直发…')
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: 12, right: 12 })
-      .alignItems(VerticalAlign.Center)
-    } else if (this.session.miniBarMode === MiniBarMode.TTS) {
-      Row({ space: 10 }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 34,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
-        })
-        Text('糯糯正在朗读…')
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
-          .layoutWeight(1)
-        Button('停止')
-          .type(ButtonType.Capsule)
-          .height(30)
-          .fontSize(12)
-          .fontColor(this.theme.brand)
-          .backgroundColor(this.theme.brandSoft)
-          .onClick(() => {
-            StoreHub.get().stopTts().catch(() => {});
-          })
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: 10, right: 10 })
-      .alignItems(VerticalAlign.Center)
-    } else if (this.session.miniBarMode === MiniBarMode.APPROVAL) {
-      Row({ space: 10 }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 34,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
-        })
-        Text(`${this.approvals.pendingCount} 项高危待你点头`)
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.danger)
-          .fontFeature(NuonuoFont.TABULAR_NUMS)
-          .layoutWeight(1)
-        LucideIcon({ name: 'chevron_right', iconSize: 16, tintColor: this.theme.danger })
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: 10, right: 12 })
-      .alignItems(VerticalAlign.Center)
-      .onClick(() => {
-        this.session.openCompanion(CompanionSheetTab.ACTIVITY);
-      })
-    } else if (this.miniBarExpandedVisual) {
-      Row({ space: 10 }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 38,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
-        })
-
-        Column({ space: 2 }) {
-          Row({ space: 5 }) {
-            Text(this.session.getAssistantName())
+          Column({ space: 1 }) {
+            Text(`${this.approvals.pendingCount} 项高危待你点头`)
               .fontFamily(NuonuoFont.SANS)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.danger)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
+              .maxLines(1)
+            Text('轻点或上滑立即确认')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(11)
+              .fontColor(this.theme.textTertiary)
+              .maxLines(1)
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.danger })
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 10, right: 14 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(28)
+        .onClick(() => {
+          this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+        })
+        .gesture(
+          PanGesture({ direction: PanDirection.Up, distance: 10 })
+            .onActionEnd((event: GestureEvent) => {
+              if (event.offsetY <= -20 || event.velocityY <= -400) {
+                this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+              }
+            })
+        )
+      } else if (this.miniBarExpandedVisual && this.companion.getPrimaryRunningTicket() !== null) {
+        // Expanded pill showing live background task progress & dynamic task-type icon
+        Row({ space: 10 }) {
+          MochiMascot({
+            status: this.session.mochiStatus,
+            orbSize: 34,
+            enableGlow: true,
+            reduceMotion: this.session.reduceMotion
+          })
+
+          Column({ space: 2 }) {
+            Row({ space: 5 }) {
+              LucideIcon({
+                name: ActivityTimeline.resolveTicketIcon(this.companion.getPrimaryRunningTicket() as TicketItem),
+                iconSize: 13,
+                tintColor: this.theme.brand
+              })
+              Text((this.companion.getPrimaryRunningTicket() as TicketItem).title ||
+                (this.companion.getPrimaryRunningTicket() as TicketItem).name || '正在执行任务')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(12.5)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textPrimary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Center)
+
+            Text(ActivityTimeline.resolveRunningProgressLine(this.companion.getPrimaryRunningTicket() as TicketItem))
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(11)
+              .fontColor(this.theme.textSecondary)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+
+          LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.textTertiary })
+        }
+        .width('100%')
+        .height(56)
+        .padding({ left: 10, right: 14 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(28)
+        .accessibilityText('正在执行后台任务，再点或上滑展开糯糯伴随页')
+        .onClick(() => {
+          this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+        })
+        .gesture(
+          PanGesture({ direction: PanDirection.Up, distance: 10 })
+            .onActionEnd((event: GestureEvent) => {
+              if (event.offsetY <= -20 || event.velocityY <= -400) {
+                this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+              }
+            })
+        )
+      } else if (this.miniBarExpandedVisual) {
+        // Clean idle expanded pill (no voice button): mood + latest activity + chevron_up cue
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.BottomEnd }) {
+            MochiMascot({
+              status: this.session.mochiStatus,
+              orbSize: 36,
+              enableGlow: true,
+              reduceMotion: this.session.reduceMotion
+            })
+            if (this.session.authenticated && !this.session.online) {
+              Circle()
+                .width(7)
+                .height(7)
+                .fill(this.theme.warning)
+                .stroke(this.theme.card)
+                .strokeWidth(1.5)
+            }
+          }
+          .width(38)
+          .height(38)
+
+          Column({ space: 2 }) {
+            Text(this.resolveIdleExpandedHeadline())
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(12.5)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
               .maxLines(1)
-            Circle()
-              .width(6)
-              .height(6)
-              .fill(this.session.online ? this.theme.success : this.theme.brand)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+            Text(this.resolveIdleExpandedSubline())
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(11)
+              .fontColor(this.theme.textTertiary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          .alignItems(VerticalAlign.Center)
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
 
-          Text('轻点伴随 · 长按说话')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(11)
-            .fontColor(this.theme.textTertiary)
-            .maxLines(1)
+          LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.textTertiary })
         }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-
-        LucideIcon({ name: 'mic', iconSize: 16, tintColor: this.theme.textSecondary })
-      }
-      .width('100%')
-      .height(56)
-      .padding({ left: 10, right: 14 })
-      .alignItems(VerticalAlign.Center)
-      .accessibilityText('糯糯伴随胶囊，轻点打开伴随面板，长按开始降噪语音输入')
-      .onClick(() => {
-        if (!this.orbLongPressActive) {
-          this.session.openCompanion(CompanionSheetTab.ACTIVITY);
-        }
-      })
-      .gesture(
-        LongPressGesture({ repeat: false, duration: 280 })
-          .onAction(() => {
-            this.startOrbVoice();
-          })
-      )
-      .onTouch((event: TouchEvent) => {
-        this.handleOrbTouch(event);
-      })
-    } else {
-      Stack({ alignContent: Alignment.Center }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 40,
-          enableGlow: true,
-          reduceMotion: this.session.reduceMotion
+        .width('100%')
+        .height(56)
+        .padding({ left: 10, right: 14 })
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(28)
+        .accessibilityText('再点或上滑展开糯糯伴随页')
+        .onClick(() => {
+          this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
         })
-      }
-      .width(56)
-      .height(56)
-      .accessibilityText('糯糯伴随球，轻点打开伴随面板，长按开始降噪语音输入')
-      .onClick(() => {
-        if (!this.orbLongPressActive) {
-          this.session.openCompanion(CompanionSheetTab.ACTIVITY);
-        }
-      })
-      .gesture(
-        LongPressGesture({ repeat: false, duration: 280 })
-          .onAction(() => {
-            this.startOrbVoice();
-          })
-      )
-      .onTouch((event: TouchEvent) => {
-        this.handleOrbTouch(event);
-      })
-    }
-  }
+        .gesture(
+          PanGesture({ direction: PanDirection.Up, distance: 10 })
+            .onActionEnd((event: GestureEvent) => {
+              if (event.offsetY <= -20 || event.velocityY <= -400) {
+                this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+              }
+            })
+        )
+      } else {
+        // Compact folded Mochi orb (< 600vp): tap -> expands pill & shrinks TabBar; swipe up -> morphs into Companion
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Stack({ alignContent: Alignment.Center }) {
+            MochiMascot({
+              status: this.session.mochiStatus,
+              orbSize: 40,
+              enableGlow: true,
+              reduceMotion: this.session.reduceMotion
+            })
+          }
+          .width(56)
+          .height(56)
 
-  @Builder
-  private companionSheetBuilder() {
-    CompanionSheet({
-      onClose: () => {
-        this.session.closeCompanion();
+          if (this.session.authenticated && !this.session.online) {
+            Circle()
+              .width(8)
+              .height(8)
+              .fill(this.theme.warning)
+              .stroke(this.theme.card)
+              .strokeWidth(1.5)
+              .margin({ right: 8, bottom: 8 })
+          }
+        }
+        .width(56)
+        .height(56)
+        .borderRadius(28)
+        .accessibilityText('糯糯伴随球，轻点展开查看进度，上滑进入糯糯伴随页')
+        .onClick(() => {
+          this.expandMiniBarFromOrb();
+        })
+        .gesture(
+          PanGesture({ direction: PanDirection.Up, distance: 12 })
+            .onActionEnd((event: GestureEvent) => {
+              if (event.offsetY <= -24 || event.velocityY <= -420) {
+                this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+              }
+            })
+        )
       }
-    })
+    }
+    .id('nuonuo_mochi_pill')
+    .width(this.miniBarExpandedVisual || this.session.miniBarMode !== MiniBarMode.IDLE ? '100%' : 56)
+    .height(56)
+    .borderRadius(28)
+    .clip(true)
+    .backgroundColor(this.theme.card)
+    .geometryTransition(COMPANION_GEOMETRY_ID, { follow: true })
+    .transition(TransitionEffect.OPACITY)
   }
 
   @Builder
@@ -584,129 +637,153 @@ export struct NuonuoShell {
   }
 
   build() {
-    HdsNavigation(this.router.pathStack) {
-      HdsTabs({
-        controller: this.tabsController,
-        index: this.currentTabIndex
-      }) {
-        // Tab 0: 聊天
-        TabContent() {
-          ChatPage({
-            scroller: this.chatScroller,
-            topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-            bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
-          })
-        }
-        .tabBar(this.renderTabItem(RootTab.CHAT as number, '聊天', 'message_circle'))
+    Stack({ alignContent: Alignment.TopStart }) {
+      HdsNavigation(this.router.pathStack) {
+        HdsTabs({
+          controller: this.tabsController,
+          index: this.currentTabIndex
+        }) {
+          // Tab 0: 聊天
+          TabContent() {
+            ChatPage({
+              scroller: this.chatScroller,
+              topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+              bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
+            })
+          }
+          .tabBar(this.renderTabItem(RootTab.CHAT as number, '聊天', 'message_circle'))
 
-        // Tab 1: 动态（动态流 + LazyVWaterFlowLayout 成果归档）
-        TabContent() {
-          FeedPage({
-            scroller: this.feedScroller,
-            topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-            bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
-            onSwitchToChat: () => {
-              this.currentTabIndex = RootTab.CHAT as number;
-              this.tabsController.changeIndex(RootTab.CHAT as number);
-            }
-          })
-        }
-        .tabBar(this.renderTabItem(RootTab.FEED as number, '动态', 'book_open'))
+          // Tab 1: 动态（动态流 + LazyVWaterFlowLayout 成果归档）
+          TabContent() {
+            FeedPage({
+              scroller: this.feedScroller,
+              topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+              bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
+              onSwitchToChat: () => {
+                this.currentTabIndex = RootTab.CHAT as number;
+                this.tabsController.changeIndex(RootTab.CHAT as number);
+              }
+            })
+          }
+          .tabBar(this.renderTabItem(RootTab.FEED as number, '动态', 'book_open'))
 
-        // Tab 2: 计划（长期目标 + 点子）
-        TabContent() {
-          ProgressPage({
-            scroller: this.planScroller,
-            topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-            bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
-          })
+          // Tab 2: 计划（长期目标 + 点子）
+          TabContent() {
+            ProgressPage({
+              scroller: this.planScroller,
+              topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+              bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
+            })
+          }
+          .tabBar(this.renderTabItem(RootTab.PROGRESS as number, '计划', 'circle_check'))
         }
-        .tabBar(this.renderTabItem(RootTab.PROGRESS as number, '计划', 'circle_check'))
+        .vertical(false)
+        .barPosition(BarPosition.End)
+        .barOverlap(true)
+        .scrollable(false)
+        .barFloatingStyle({
+          barWidth: {
+            smallWidth: 268,
+            mediumWidth: 288,
+            largeWidth: 296
+          },
+          barSideMargin: 16,
+          barBottomMargin: Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)),
+          gradientMask: {
+            maskColor: this.theme.isDark ? '#CC000000' : '#CCF6F7FA',
+            maskHeight: 88
+          },
+          systemMaterialEffect: {
+            materialType: hdsMaterial.MaterialType.ADAPTIVE,
+            materialLevel: this.materialLevel
+          },
+          miniBar: {
+            miniBarBuilder: () => {
+              this.mochiMiniBarBuilder();
+            },
+            miniBarWidth: {
+              smallWidth: 268,
+              mediumWidth: 288,
+              largeWidth: 296
+            },
+            miniBarStyle: HdsBarStyle.COLLAPSE,
+            onBarStyleChange: (
+              miniBarStyle: HdsBarStyle,
+              _tabBarStyle: HdsBarStyle,
+              _miniBarWidth: number,
+              _tabBarWidth: number,
+              _mode: HdsTabsBarChangeMode
+            ) => {
+              const expanded: boolean = miniBarStyle === HdsBarStyle.EXPAND;
+              this.miniBarExpandedVisual = expanded;
+              if (!expanded) {
+                this.miniBarUserExpanded = false;
+              }
+            },
+            enableMiniBarBackground: true,
+            enableMiniBarClip: false,
+            barLayoutMode: HdsBarLayoutMode.HORIZONTAL
+          }
+        })
+        .onChange((index: number) => {
+          this.currentTabIndex = index;
+          this.session.activeTab = index as RootTab;
+        })
+        .width('100%')
+        .height('100%')
       }
-      .vertical(false)
-      .barPosition(BarPosition.End)
-      .barOverlap(true)
-      .scrollable(false)
-      .barFloatingStyle({
-        barBottomMargin: Math.max(14, this.winUtil.bottomSafeAreaVp),
-        gradientMask: {
-          maskColor: this.theme.isDark ? '#CC000000' : '#CCF6F7FA',
-          maskHeight: 88
+      .mode(NavigationMode.Stack)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .hideBackButton(true)
+      .hideToolBar(true)
+      .bindToScrollable([this.getActiveScroller()])
+      .titleBar({
+        avoidLayoutSafeArea: true,
+        content: {
+          title: {
+            mainTitle: this.getHeaderTitle(),
+            subTitle: this.getHeaderSubtitle()
+          },
+          menu: this.buildTitleBarMenus()
         },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: this.materialLevel
-        },
-        miniBar: {
-          miniBarBuilder: () => {
-            this.mochiMiniBarBuilder();
-          },
-          miniBarWidth: {
-            smallWidth: 264,
-            mediumWidth: 224,
-            largeWidth: 236
-          },
-          miniBarStyle: HdsBarStyle.COLLAPSE,
-          onBarStyleChange: (
-            miniBarStyle: HdsBarStyle,
-            _tabBarStyle: HdsBarStyle,
-            _miniBarWidth: number,
-            _tabBarWidth: number,
-            _mode: HdsTabsBarChangeMode
-          ) => {
-            this.miniBarExpandedVisual = miniBarStyle === HdsBarStyle.EXPAND;
-          },
-          enableMiniBarBackground: true,
-          enableMiniBarClip: false,
-          barLayoutMode: HdsBarLayoutMode.HORIZONTAL
-        }
+        style: buildHdsTitleBarStyle(this.theme, this.materialLevel)
       })
-      .onChange((index: number) => {
-        this.currentTabIndex = index;
-        this.session.activeTab = index as RootTab;
-      })
+      .navDestination(this.routeDestinationBuilder)
       .width('100%')
       .height('100%')
-      .bindSheet(this.session.companionSheetOpen, this.companionSheetBuilder(), {
-        title: { title: `${this.session.getAssistantName()}伴随` },
+      .backgroundColor(this.theme.canvas)
+      .bindSheet(this.threadSheetOpen, this.threadSheetBuilder(), {
+        showClose: false,
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,
         dragBar: true,
         backgroundColor: this.theme.canvas,
         onDisappear: () => {
-          this.session.closeCompanion();
+          this.threadSheetOpen = false;
         }
       })
+
+      // Same-tree native HarmonyOS geometryTransition shared-element morph:
+      // ArkUI C++ engine interpolates exact pill frame & 28vp->0vp borderRadius natively
+      if (this.session.companionSheetOpen) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.theme.isDark ? '#66000000' : '#26000000')
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .transition(TransitionEffect.OPACITY)
+
+        CompanionSheet({
+          geometryId: COMPANION_GEOMETRY_ID,
+          onClose: () => {
+            this.closeCompanionWithMorph();
+          }
+        })
+      }
     }
-    .mode(NavigationMode.Stack)
-    .titleMode(HdsNavigationTitleMode.MINI)
-    .hideBackButton(true)
-    .hideToolBar(true)
-    .bindToScrollable([this.getActiveScroller()])
-    .titleBar({
-      avoidLayoutSafeArea: true,
-      content: {
-        title: {
-          mainTitle: this.getHeaderTitle(),
-          subTitle: this.getHeaderSubtitle()
-        },
-        menu: this.buildTitleBarMenus()
-      },
-      style: buildHdsTitleBarStyle(this.theme, this.materialLevel)
-    })
-    .navDestination(this.routeDestinationBuilder)
+    .id('nuonuo_shell_root')
     .width('100%')
     .height('100%')
     .backgroundColor(this.theme.canvas)
-    .bindSheet(this.threadSheetOpen, this.threadSheetBuilder(), {
-      showClose: false,
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      preferType: SheetType.CENTER,
-      dragBar: true,
-      backgroundColor: this.theme.canvas,
-      onDisappear: () => {
-        this.threadSheetOpen = false;
-      }
-    })
   }
 }

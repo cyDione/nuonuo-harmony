@@ -539,17 +539,21 @@ export interface TicketItem {
   kind?: string;
   stepCount?: number;
   currentStep?: CurrentStep | null;
+  iconKind?: string;
   runningJobs?: number;
 }
 
 export interface TranscriptItem {
   id: string;
   kind: string;
+  callId?: string;
   text?: string;
   tool?: string;
+  input?: Object;
   output?: string;
   message?: string;
   summary?: string;
+  type?: string;
   at: number;
 }
 

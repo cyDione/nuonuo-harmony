@@ -16,6 +16,7 @@ import { WindowUtil } from '../../shared/layout/WindowUtil';
 
 export class MiniBarMode {
   public static readonly IDLE: string = 'idle';
+  public static readonly WORKING: string = 'working';
   public static readonly RECORDING: string = 'recording';
   public static readonly TRANSCRIBING: string = 'transcribing';
   public static readonly TTS: string = 'tts';
@@ -85,6 +86,8 @@ export class SessionStore {
   private pendingApprovalsCount: number = 0;
   private activeWorkersCount: number = 0;
   private assistantTyping: boolean = false;
+  private companionBackHandler: (() => boolean) | null = null;
+  private companionInnerBackHandler: (() => boolean) | null = null;
 
   constructor(registry: ServerRegistry, client: NuonuoClient) {
     this.registry = registry;
@@ -417,16 +420,7 @@ export class SessionStore {
   }
 
   public recomputeMochiState(): void {
-    if (this.voiceRecording) {
-      this.mochiStatus = MochiStatus.RECORDING;
-      this.miniBarMode = MiniBarMode.RECORDING;
-      return;
-    }
-    if (this.voiceTranscribing) {
-      this.mochiStatus = MochiStatus.THINKING;
-      this.miniBarMode = MiniBarMode.TRANSCRIBING;
-      return;
-    }
+    // Voice input lives in Chat input bar; Mochi pill stays focused on tasks, approvals, and companion status.
     if (this.ttsPlayingMessageId.length > 0) {
       this.mochiStatus = MochiStatus.SPEAKING;
       this.miniBarMode = MiniBarMode.TTS;
@@ -437,8 +431,17 @@ export class SessionStore {
       this.miniBarMode = MiniBarMode.APPROVAL;
       return;
     }
+    if (this.activeWorkersCount > 0) {
+      this.mochiStatus = MochiStatus.WORKING;
+      this.miniBarMode = MiniBarMode.WORKING;
+      return;
+    }
     this.miniBarMode = MiniBarMode.IDLE;
-    if (this.assistantTyping || this.activeWorkersCount > 0) {
+    if (this.voiceRecording) {
+      this.mochiStatus = MochiStatus.RECORDING;
+      return;
+    }
+    if (this.voiceTranscribing || this.assistantTyping) {
       this.mochiStatus = MochiStatus.WORKING;
       return;
     }
@@ -451,6 +454,25 @@ export class SessionStore {
       return;
     }
     this.mochiStatus = MochiStatus.IDLE;
+  }
+
+  public setCompanionBackHandler(handler: (() => boolean) | null, innerOnly?: (() => boolean) | null): void {
+    this.companionBackHandler = handler;
+    this.companionInnerBackHandler = innerOnly !== undefined ? innerOnly : null;
+  }
+
+  public handleCompanionBackPress(): boolean {
+    if (this.companionSheetOpen && this.companionBackHandler !== null) {
+      return this.companionBackHandler();
+    }
+    return false;
+  }
+
+  public handleCompanionInnerBackOnly(): boolean {
+    if (this.companionSheetOpen && this.companionInnerBackHandler !== null) {
+      return this.companionInnerBackHandler();
+    }
+    return false;
   }
 
   public openCompanion(tab: CompanionSheetTab = CompanionSheetTab.ACTIVITY): void {

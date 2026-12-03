@@ -495,9 +495,15 @@ export class StoreHub {
       case 'session.state':
         if (typeof payload.role === 'string' && typeof payload.state === 'string') {
           this.chat.handleSseSessionState(payload.role, payload.state);
+          if (payload.role !== 'router') {
+            this.companion.refreshTickets().catch(() => {});
+          }
         }
         break;
       case 'ticket.updated':
+      case 'ticket.step':
+      case 'agent.step':
+      case 'agent.tool':
         this.companion.refreshTickets().catch(() => {});
         break;
       case 'activity.updated':
