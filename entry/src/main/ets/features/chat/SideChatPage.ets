@@ -176,6 +176,7 @@ export struct SideChatPage {
           ChatComposerBar({
             conversationId: this.conversationId,
             placeholder: '在侧聊中继续…',
+            useSharedDraft: false,
             onSent: () => {
               this.scrollToBottom();
             }

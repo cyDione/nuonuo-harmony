@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 import { LengthMetrics, curves } from '@kit.ArkUI';
 import {
   DividerShowType,
@@ -17,6 +18,7 @@ import {
 } from '@kit.UIDesignKit';
 import { ActivityTimeline } from '../../core/api/ActivityTimeline';
 import {
+  AttachmentItem,
   CompanionSheetTab,
   ConversationItem,
   NavRouteParam,
@@ -41,6 +43,7 @@ import {
   NuonuoTheme,
   safeColorMetrics
 } from '../../shared/theme/NuonuoTheme';
+import { AttachmentPickerHelper } from '../chat/AttachmentPickerHelper';
 import { ChatPage } from '../chat/ChatPage';
 import { SideChatPage } from '../chat/SideChatPage';
 import { ThreadQuickList } from '../chat/ThreadQuickSheet';
@@ -91,8 +94,10 @@ export struct NuonuoShell {
   @Local private currentTabIndex: number = RootTab.CHAT as number;
   @Local private threadSheetOpen: boolean = false;
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
-  @Local private miniBarExpandedVisual: boolean = WindowUtil.get().isUnfolded;
+  @Local private miniBarExpandedVisual: boolean = true;
   @Local private miniBarUserExpanded: boolean = false;
+  @Local private chatTabExpandedByUser: boolean = false;
+  @Local private dockUploading: boolean = false;
   @Local private creatingSideChat: boolean = false;
 
   private readonly tabsController: HdsTabsController = new HdsTabsController();
@@ -100,6 +105,9 @@ export struct NuonuoShell {
   private readonly feedScroller: Scroller = new Scroller();
   private readonly planScroller: Scroller = new Scroller();
   private snackBar: HdsSnackBar | null = null;
+  private dockVoiceTouchStartY: number = 0;
+
+  private static readonly DOCK_WAVE_FACTORS: Array<number> = [0.42, 0.78, 1.0, 0.65, 0.94, 0.52, 0.85, 0.48, 0.72];
 
   aboutToAppear(): void {
     try {
@@ -125,6 +133,11 @@ export struct NuonuoShell {
     this.syncMiniBarExpansion();
   }
 
+  @Monitor('session.voiceRecording')
+  onVoiceRecordingChanged(): void {
+    this.syncMiniBarExpansion();
+  }
+
   @Monitor('session.pendingPairUri')
   onIncomingPairUri(): void {
     if (this.session.pendingPairUri.trim().length > 0 && this.router.currentRoute !== SecondaryRoutes.CONNECT) {
@@ -136,6 +149,12 @@ export struct NuonuoShell {
 
   @Monitor('winUtil.isKeyboardOpen')
   onDockVisibilityChanged(): void {
+    // On Tab 0 (Chat), do NOT mutate HdsTabs or its barFloatingStyle when the keyboard toggles:
+    // the live TextInput lives directly inside HdsTabs.miniBar, and KeyboardAvoidMode.RESIZE
+    // lifts the dock natively above the keyboard without tearing down TextInput focus.
+    if (this.isChatTabActive()) {
+      return;
+    }
     try {
       if (this.winUtil.isKeyboardOpen) {
         this.tabsController.applyHideAnimation(HdsAnimationMode.CLICK_ANIMATION);
@@ -149,8 +168,11 @@ export struct NuonuoShell {
 
   @Monitor('winUtil.isUnfolded')
   onFoldStateChanged(): void {
+    if (this.winUtil.isUnfolded) {
+      this.chatTabExpandedByUser = false;
+    }
     this.syncMiniBarExpansion();
-    if (!this.winUtil.isKeyboardOpen) {
+    if (!this.winUtil.isKeyboardOpen || this.isChatTabActive()) {
       try {
         this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
       } catch (err) {
@@ -193,9 +215,138 @@ export struct NuonuoShell {
     }
   }
 
+  private isChatTabActive(): boolean {
+    return this.currentTabIndex === (RootTab.CHAT as number);
+  }
+
+  private isFoldedChatMode(): boolean {
+    return !this.winUtil.isUnfolded && this.isChatTabActive();
+  }
+
+  private resolveUnfoldedChatMiniBarWidth(): number {
+    // Fill the right split-screen chat pane symmetrically (14vp from 256vp rail divider, 14vp from right edge)
+    const rightPaneAvailable: number = Math.round(this.winUtil.windowWidthVp - 256 - 28);
+    return Math.max(328, rightPaneAvailable);
+  }
+
+  private getActiveConversationId(): string {
+    return this.chat.activeConversationId.length > 0
+      ? this.chat.activeConversationId
+      : this.session.getMainConversationId();
+  }
+
+  private canSendFromDock(): boolean {
+    return (this.chat.draftText.trim().length > 0 || this.chat.pendingAttachments.length > 0) &&
+      !this.dockUploading && !this.chat.sendingMessage;
+  }
+
+  private async sendFromDock(): Promise<void> {
+    if (!this.canSendFromDock()) {
+      return;
+    }
+    const textToSend: string = this.chat.draftText.trim();
+    const attachCopy: Array<AttachmentItem> = this.chat.pendingAttachments.slice();
+    this.chat.draftText = '';
+    this.chat.clearPendingAttachments();
+    try {
+      await this.chat.sendMessage(this.getActiveConversationId(), textToSend, attachCopy);
+      setTimeout(() => {
+        this.chatScroller.scrollEdge(Edge.Bottom);
+      }, 60);
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '发送失败';
+      this.session.showSnack(msg, 'danger');
+    }
+  }
+
+  private async pickAttachmentFromDock(): Promise<void> {
+    if (this.dockUploading) {
+      return;
+    }
+    this.dockUploading = true;
+    try {
+      const hostCtx = this.getUIContext().getHostContext();
+      await AttachmentPickerHelper.pickAndUpload(hostCtx, this.getActiveConversationId());
+    } finally {
+      this.dockUploading = false;
+    }
+  }
+
+  private startDockVoiceRecording(): void {
+    if (this.session.voiceRecording || this.session.voiceTranscribing) {
+      return;
+    }
+    if (this.chat.draftText.trim().length > 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getFocusController().clearFocus();
+    } catch (err) {
+      // ignore
+    }
+    const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
+  }
+
+  private handleDockVoiceTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.dockVoiceTouchStartY = event.touches.length > 0 ? event.touches[0].windowY : 0;
+      return;
+    }
+    if (!this.session.voiceRecording) {
+      return;
+    }
+    if (event.type === TouchType.Move) {
+      const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.dockVoiceTouchStartY;
+      const slideUpPx: number = this.dockVoiceTouchStartY - curY;
+      StoreHub.get().setVoiceCancelArmed(slideUpPx > 56);
+      return;
+    }
+    if (event.type === TouchType.Up) {
+      StoreHub.get().finishVoiceRecordingAndSend(this.getActiveConversationId()).then((sentText: string) => {
+        if (sentText.length > 0) {
+          setTimeout(() => {
+            this.chatScroller.scrollEdge(Edge.Bottom);
+          }, 60);
+        }
+      }).catch(() => {});
+      return;
+    }
+    if (event.type === TouchType.Cancel) {
+      StoreHub.get().cancelVoiceRecording().catch(() => {});
+    }
+  }
+
+  private formatDockVoiceTimer(): string {
+    const totalSec: number = Math.max(0, Math.floor(this.session.voiceElapsedMs / 1000));
+    const mm: string = Math.floor(totalSec / 60).toString().padStart(2, '0');
+    const ss: string = (totalSec % 60).toString().padStart(2, '0');
+    return `${mm}:${ss}`;
+  }
+
+  private computeDockWaveHeight(factor: number): number {
+    const level: number = Math.min(1, Math.max(0.22, this.session.voiceLevel));
+    return Math.round(5 + level * factor * 13);
+  }
+
+  private resolveDockPlaceholder(): string {
+    if (this.session.voiceTranscribing) {
+      return '正在转写语音…';
+    }
+    const running: TicketItem | null = this.companion.getPrimaryRunningTicket();
+    if (running !== null) {
+      const title: string = (running.title || running.name || '正在执行任务').trim();
+      if (title.length > 0) {
+        return `${title}…`;
+      }
+    }
+    return `和${this.session.getAssistantName()}说说…`;
+  }
+
   private syncMiniBarExpansion(): void {
-    const forceExpand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE;
-    const shouldExpand: boolean = forceExpand || this.miniBarUserExpanded || this.winUtil.isUnfolded;
+    const forceExpand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE || this.session.voiceRecording;
+    const defaultChatExpand: boolean = this.isFoldedChatMode() && !this.chatTabExpandedByUser;
+    const shouldExpand: boolean = forceExpand || defaultChatExpand || this.miniBarUserExpanded || this.winUtil.isUnfolded;
     try {
       this.tabsController.applyMiniBarStyle(shouldExpand ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE);
       this.miniBarExpandedVisual = shouldExpand;
@@ -205,6 +356,7 @@ export struct NuonuoShell {
   }
 
   private expandMiniBarFromOrb(): void {
+    this.chatTabExpandedByUser = false;
     this.miniBarUserExpanded = true;
     this.miniBarExpandedVisual = true;
     try {
@@ -470,7 +622,42 @@ export struct NuonuoShell {
   @Builder
   private mochiMiniBarBuilder() {
     Stack({ alignContent: Alignment.Center }) {
-      if (this.session.miniBarMode === MiniBarMode.TTS) {
+      if (this.session.voiceRecording) {
+        // Live API 26 noise-reduced voice recording state triggered by long-pressing input zone
+        Row({ space: 8 }) {
+          LucideIcon({
+            name: 'mic',
+            iconSize: 16,
+            tintColor: this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand
+          })
+
+          Text(`正在收音 ${this.formatDockVoiceTimer()}`)
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.textPrimary)
+            .fontFeature(NuonuoFont.TABULAR_NUMS)
+
+          Blank()
+
+          Row({ space: 2.5 }) {
+            ForEach(NuonuoShell.DOCK_WAVE_FACTORS, (factor: number, idx: number) => {
+              Column()
+                .width(2.5)
+                .height(this.computeDockWaveHeight(factor))
+                .borderRadius(1.25)
+                .backgroundColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand)
+                .opacity(idx % 2 === 0 ? 0.95 : 0.55)
+            }, (_f: number, idx: number) => `dock_wave_${idx}`)
+          }
+          .height(22)
+          .alignItems(VerticalAlign.Center)
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ left: 14, right: 14 })
+        .alignItems(VerticalAlign.Center)
+      } else if (this.session.miniBarMode === MiniBarMode.TTS) {
         Row({ space: 10 }) {
           MochiMascot({
             status: this.session.mochiStatus,
@@ -534,8 +721,132 @@ export struct NuonuoShell {
               }
             })
         )
+      } else if (this.miniBarExpandedVisual && this.isChatTabActive()) {
+        // Unified Option A native HDS glass chat+Mochi capsule (both folded and unfolded!)
+        // [+] [Live TextInput (long-press when empty -> voice)] [Send ↑ OR Live Mochi -> Companion]
+        Row({ space: 4 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            LucideIcon({
+              name: 'plus',
+              iconSize: 19,
+              tintColor: this.dockUploading || this.chat.pendingAttachments.length > 0
+                ? this.theme.brand
+                : this.theme.textSecondary
+            })
+            if (this.chat.pendingAttachments.length > 0) {
+              Circle()
+                .width(6.5)
+                .height(6.5)
+                .fill(this.theme.brand)
+                .position({ x: 24, y: 7 })
+            }
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .accessibilityText('添加附件')
+          .onClick(() => {
+            this.pickAttachmentFromDock();
+          })
+
+          // Live inline TextInput directly inside native HDS glass miniBar (zero composer swap!)
+          Row({ space: 4 }) {
+            if (this.companion.getPrimaryRunningTicket() !== null && this.chat.draftText.trim().length === 0) {
+              Circle()
+                .width(6)
+                .height(6)
+                .fill(this.theme.brand)
+            }
+            TextInput({
+              text: this.chat.draftText,
+              placeholder: this.resolveDockPlaceholder()
+            })
+              .layoutWeight(1)
+              .height(40)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(14.5))
+              .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.session.voiceTranscribing ? this.theme.brand : this.theme.textTertiary)
+              .caretColor(this.theme.brand)
+              .backgroundColor(Color.Transparent)
+              .padding({ left: 2, right: 4, top: 0, bottom: 0 })
+              .enterKeyType(EnterKeyType.Send)
+              .onChange((val: string) => {
+                this.chat.draftText = val;
+              })
+              .onSubmit(() => {
+                this.sendFromDock();
+              })
+              .parallelGesture(
+                LongPressGesture({ repeat: false, duration: 340 })
+                  .onAction(() => {
+                    this.startDockVoiceRecording();
+                  })
+              )
+          }
+          .layoutWeight(1)
+          .height('100%')
+          .alignItems(VerticalAlign.Center)
+
+          // Single clean right slot: coral Send ↑ when text/attachments ready, else live Mochi -> Companion
+          if (this.canSendFromDock()) {
+            Stack({ alignContent: Alignment.Center }) {
+              LucideIcon({ name: 'arrow_up', iconSize: 17, tintColor: this.theme.onBrand })
+            }
+            .width(38)
+            .height(38)
+            .borderRadius(19)
+            .backgroundColor(this.theme.brand)
+            .accessibilityText('发送消息')
+            .onClick(() => {
+              this.sendFromDock();
+            })
+          } else {
+            Stack({ alignContent: Alignment.Center }) {
+              Stack({ alignContent: Alignment.BottomEnd }) {
+                MochiMascot({
+                  status: this.session.mochiStatus,
+                  orbSize: 28,
+                  enableGlow: true,
+                  reduceMotion: this.session.reduceMotion
+                })
+                if (this.session.authenticated) {
+                  Circle()
+                    .width(7)
+                    .height(7)
+                    .fill(this.session.online ? this.theme.onlineDot : this.theme.warning)
+                    .stroke(this.theme.isDark ? '#1D1E22' : '#F4F6FA')
+                    .strokeWidth(1.5)
+                    .margin({ right: 0, bottom: 1 })
+                }
+              }
+              .width(30)
+              .height(28)
+            }
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .backgroundColor(this.theme.isDark ? '#12FFFFFF' : '#0A14151A')
+            .accessibilityText('糯糯伴随页')
+            .onClick(() => {
+              this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+            })
+            .gesture(
+              PanGesture({ direction: PanDirection.Up, distance: 10 })
+                .onActionEnd((event: GestureEvent) => {
+                  if (event.offsetY <= -20 || event.velocityY <= -400) {
+                    this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
+                  }
+                })
+            )
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ left: 8, right: 8 })
+        .alignItems(VerticalAlign.Center)
       } else if (this.miniBarExpandedVisual && this.companion.getPrimaryRunningTicket() !== null) {
-        // Expanded HDS miniBar showing live background task progress & dynamic task-type icon
+        // Expanded HDS miniBar (unfolded or non-chat tabs) showing live background task progress
         Row({ space: 10 }) {
           MochiMascot({
             status: this.session.mochiStatus,
@@ -594,7 +905,7 @@ export struct NuonuoShell {
             })
         )
       } else if (this.miniBarExpandedVisual) {
-        // Expanded HDS miniBar (idle): native HDS glass capsule + mood + latest activity + chevron_up
+        // Expanded HDS miniBar (unfolded or non-chat tabs idle): mood + latest activity + chevron_up
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.BottomEnd }) {
             MochiMascot({
@@ -680,7 +991,7 @@ export struct NuonuoShell {
         }
         .width('100%')
         .height('100%')
-        .accessibilityText('糯糯伴随球，轻点展开查看进度，上滑进入糯糯伴随页')
+        .accessibilityText('糯糯伴随球，轻点展开，上滑进入糯糯伴随页')
         .onClick(() => {
           this.expandMiniBarFromOrb();
         })
@@ -698,6 +1009,9 @@ export struct NuonuoShell {
     .width('100%')
     .height('100%')
     .backgroundColor(Color.Transparent)
+    .onTouch((event: TouchEvent) => {
+      this.handleDockVoiceTouch(event);
+    })
     .geometryTransition(COMPANION_GEOMETRY_ID, { follow: true })
     .transition(TransitionEffect.OPACITY)
   }
@@ -788,7 +1102,11 @@ export struct NuonuoShell {
               bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
               onSwitchToChat: () => {
                 this.currentTabIndex = RootTab.CHAT as number;
+                this.session.activeTab = RootTab.CHAT;
+                this.chatTabExpandedByUser = false;
+                this.miniBarUserExpanded = false;
                 this.tabsController.changeIndex(RootTab.CHAT as number);
+                this.syncMiniBarExpansion();
               }
             })
           }
@@ -810,8 +1128,8 @@ export struct NuonuoShell {
         .scrollable(false)
         .barFloatingStyle({
           barWidth: {
-            smallWidth: 268,
-            mediumWidth: 288,
+            smallWidth: 284,
+            mediumWidth: 296,
             largeWidth: 232
           },
           barSideMargin: 14,
@@ -829,11 +1147,13 @@ export struct NuonuoShell {
               this.mochiMiniBarBuilder();
             },
             miniBarWidth: {
-              smallWidth: 268,
-              mediumWidth: 288,
-              largeWidth: 288
+              smallWidth: 284,
+              mediumWidth: 296,
+              largeWidth: this.isChatTabActive() ? this.resolveUnfoldedChatMiniBarWidth() : 288
             },
-            miniBarStyle: this.winUtil.isUnfolded ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE,
+            miniBarStyle: (this.winUtil.isUnfolded || this.currentTabIndex === (RootTab.CHAT as number))
+              ? HdsBarStyle.EXPAND
+              : HdsBarStyle.COLLAPSE,
             onBarStyleChange: (
               miniBarStyle: HdsBarStyle,
               _tabBarStyle: HdsBarStyle,
@@ -843,8 +1163,13 @@ export struct NuonuoShell {
             ) => {
               const expanded: boolean = miniBarStyle === HdsBarStyle.EXPAND;
               this.miniBarExpandedVisual = expanded;
-              if (!expanded) {
+              if (expanded) {
+                this.chatTabExpandedByUser = false;
+              } else {
                 this.miniBarUserExpanded = false;
+                if (this.isFoldedChatMode()) {
+                  this.chatTabExpandedByUser = true;
+                }
               }
             },
             enableMiniBarBackground: true,
@@ -855,6 +1180,17 @@ export struct NuonuoShell {
         .onChange((index: number) => {
           this.currentTabIndex = index;
           this.session.activeTab = index as RootTab;
+          this.chatTabExpandedByUser = false;
+          this.miniBarUserExpanded = false;
+          this.syncMiniBarExpansion();
+        })
+        .onTabBarClick((index: number) => {
+          if (index === (RootTab.CHAT as number) &&
+            this.currentTabIndex === (RootTab.CHAT as number) &&
+            this.chatTabExpandedByUser) {
+            this.chatTabExpandedByUser = false;
+            this.syncMiniBarExpansion();
+          }
         })
         .width('100%')
         .height('100%')
@@ -865,7 +1201,7 @@ export struct NuonuoShell {
       .hideToolBar(true)
       .bindToScrollable([this.getActiveScroller()])
       .onNavBarStateChange((isVisible: boolean) => {
-        if (isVisible && !this.winUtil.isKeyboardOpen) {
+        if (isVisible && (!this.winUtil.isKeyboardOpen || this.isChatTabActive())) {
           try {
             this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
           } catch (err) {
@@ -905,6 +1241,37 @@ export struct NuonuoShell {
           this.threadSheetOpen = false;
         }
       })
+
+      // Floating slide-up cancel hint pill when long-pressing the HDS chat miniBar to record voice
+      if (this.session.voiceRecording && this.isChatTabActive()) {
+        Row() {
+          Row() {
+            Text(this.session.voiceCancelArmed ? '松手取消' : '上滑取消')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(11.5))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.textSecondary)
+              .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+              .backgroundColor(this.session.voiceCancelArmed ? this.theme.dangerSoft : this.theme.card)
+              .borderRadius(14)
+              .border({
+                width: 0.85,
+                color: this.session.voiceCancelArmed ? this.theme.danger : this.theme.hairline
+              })
+              .shadow(this.theme.cardShadow())
+          }
+          .width(this.winUtil.isUnfolded ? this.resolveUnfoldedChatMiniBarWidth() : '100%')
+          .justifyContent(FlexAlign.Center)
+        }
+        .width('100%')
+        .padding(this.winUtil.isUnfolded ? { right: 14 } : {})
+        .justifyContent(this.winUtil.isUnfolded ? FlexAlign.End : FlexAlign.Center)
+        .hitTestBehavior(HitTestMode.None)
+        .position({
+          x: 0,
+          y: Math.max(80, this.winUtil.windowHeightVp - (94 + Math.max(14, this.winUtil.bottomSafeAreaVp)))
+        })
+      }
 
       // Same-tree native HarmonyOS geometryTransition shared-element morph:
       // ArkUI C++ engine interpolates exact pill frame & 28vp->0vp borderRadius natively

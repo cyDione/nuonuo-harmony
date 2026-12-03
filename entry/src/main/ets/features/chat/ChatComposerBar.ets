@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { fileIo, picker } from '@kit.CoreFileKit';
 import { AttachmentItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
@@ -10,32 +9,63 @@ import {
   NuonuoFont,
   NuonuoPalette,
   NuonuoRadius,
-  NuonuoSpace,
   NuonuoTheme,
   NuonuoTypeScale
 } from '../../shared/theme/NuonuoTheme';
-import { FormatUtil } from '../../shared/utils/FormatUtil';
+import { AttachmentPickerHelper } from './AttachmentPickerHelper';
+
+const COMPOSER_INPUT_ID: string = 'nuonuo_composer_textarea';
 
 /**
- * Floating pill composer sitting cleanly above the 3-tab HdsTabs dock.
- * Supports multi-line text, document attachment upload (/v1/uploads),
- * and press-and-hold API 26 noise-reduced voice recording (/v1/transcribe).
+ * Floating pill composer for unfolded chat, side chats, and folded keyboard-focused input.
+ * - No standalone voice mic button: long-press the empty input field to trigger API 26
+ *   noise-reduced voice recording (/v1/transcribe) with 9-bar coral waveform & slide-up cancel.
+ * - Plus button opens HarmonyOS document/media picker (/v1/uploads).
  */
 @ComponentV2
 export struct ChatComposerBar {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Require @Param conversationId: string;
   @Param placeholder: string = '和糯糯说说…';
+  @Param useSharedDraft: boolean = true;
+  @Param autoFocusOnMount: boolean = false;
   @Event onSent: () => void = () => {};
+  @Event onInputBlur: () => void = () => {};
 
-  @Local private inputText: string = '';
+  @Local private localInputText: string = '';
   @Local private uploading: boolean = false;
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private session: SessionStore = StoreHub.get().session;
   private touchStartY: number = 0;
+  private mountedAtMs: number = 0;
+
+  aboutToAppear(): void {
+    this.mountedAtMs = Date.now();
+    if (this.autoFocusOnMount) {
+      setTimeout(() => {
+        try {
+          this.getUIContext().getFocusController().requestFocus(COMPOSER_INPUT_ID);
+        } catch (err) {
+          // ignore if unmounted before timer fires
+        }
+      }, 45);
+    }
+  }
+
+  private getCurrentText(): string {
+    return this.useSharedDraft ? this.chat.draftText : this.localInputText;
+  }
+
+  private setCurrentText(val: string): void {
+    if (this.useSharedDraft) {
+      this.chat.draftText = val;
+    } else {
+      this.localInputText = val;
+    }
+  }
 
   private canSend(): boolean {
-    return (this.inputText.trim().length > 0 || this.chat.pendingAttachments.length > 0) &&
+    return (this.getCurrentText().trim().length > 0 || this.chat.pendingAttachments.length > 0) &&
       !this.uploading && !this.chat.sendingMessage;
   }
 
@@ -43,9 +73,9 @@ export struct ChatComposerBar {
     if (!this.canSend()) {
       return;
     }
-    const textToSend: string = this.inputText.trim();
+    const textToSend: string = this.getCurrentText().trim();
     const attachCopy: Array<AttachmentItem> = this.chat.pendingAttachments.slice();
-    this.inputText = '';
+    this.setCurrentText('');
     this.chat.clearPendingAttachments();
 
     try {
@@ -61,59 +91,40 @@ export struct ChatComposerBar {
     if (this.uploading) {
       return;
     }
-    const hostCtx = this.getUIContext().getHostContext();
-    if (hostCtx === undefined) {
-      return;
-    }
+    this.uploading = true;
     try {
-      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(hostCtx);
-      const selectOpts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
-      selectOpts.maxSelectNumber = 1;
-      const uris: Array<string> = await docPicker.select(selectOpts);
-      if (uris.length === 0) {
-        return;
-      }
-      const uri: string = uris[0];
-      const fileName: string = ChatComposerBar.extractFileName(uri);
-      this.uploading = true;
-      const file: fileIo.File = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
-      try {
-        const stat: fileIo.Stat = fileIo.statSync(file.fd);
-        const maxSize: number = 25 * 1024 * 1024;
-        if (stat.size <= 0 || stat.size > maxSize) {
-          this.session.showSnack('文件大小须在 25MB 以内', 'warning');
-          return;
-        }
-        const buf: ArrayBuffer = new ArrayBuffer(stat.size);
-        fileIo.readSync(file.fd, buf);
-        const mime: string = FormatUtil.guessMime(fileName);
-        const uploaded: AttachmentItem = await StoreHub.get().client.uploadFile(
-          fileName,
-          mime,
-          new Uint8Array(buf),
-          this.conversationId
-        );
-        this.chat.addPendingAttachment(uploaded);
-        this.session.showSnack(`已添加附件 ${uploaded.name}`, 'neutral');
-      } finally {
-        fileIo.closeSync(file.fd);
-      }
-    } catch (err) {
-      const msg: string = err instanceof Error ? err.message : '附件上传失败';
-      this.session.showSnack(msg, 'warning');
+      const hostCtx = this.getUIContext().getHostContext();
+      await AttachmentPickerHelper.pickAndUpload(hostCtx, this.conversationId);
     } finally {
       this.uploading = false;
     }
   }
 
-  private handleVoiceTouch(event: TouchEvent): void {
-    const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    if (event.type === TouchType.Down) {
-      this.touchStartY = event.touches.length > 0 ? event.touches[0].windowY : 0;
-      StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
+  private startLongPressVoice(): void {
+    if (this.session.voiceRecording || this.session.voiceTranscribing) {
       return;
     }
-    if (event.type === TouchType.Move && this.session.voiceRecording) {
+    if (this.getCurrentText().trim().length > 0) {
+      return;
+    }
+    try {
+      this.getUIContext().getFocusController().clearFocus();
+    } catch (err) {
+      // ignore
+    }
+    const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
+  }
+
+  private handleComposerTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.touchStartY = event.touches.length > 0 ? event.touches[0].windowY : 0;
+      return;
+    }
+    if (!this.session.voiceRecording) {
+      return;
+    }
+    if (event.type === TouchType.Move) {
       const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.touchStartY;
       const slideUpPx: number = this.touchStartY - curY;
       StoreHub.get().setVoiceCancelArmed(slideUpPx > 56);
@@ -129,17 +140,6 @@ export struct ChatComposerBar {
     }
     if (event.type === TouchType.Cancel) {
       StoreHub.get().cancelVoiceRecording().catch(() => {});
-    }
-  }
-
-  private static extractFileName(uri: string): string {
-    const clean: string = uri.split('?')[0];
-    const idx: number = clean.lastIndexOf('/');
-    const raw: string = idx >= 0 && idx < clean.length - 1 ? clean.substring(idx + 1) : 'attachment.bin';
-    try {
-      return decodeURIComponent(raw);
-    } catch (err) {
-      return raw;
     }
   }
 
@@ -159,7 +159,7 @@ export struct ChatComposerBar {
 
   build() {
     Column({ space: 8 }) {
-      // Figma 03_Chat_OLED floating voice gesture hint pill while holding mic
+      // Floating voice cancel hint pill while holding input to record
       if (this.session.voiceRecording) {
         Row() {
           Text(this.session.voiceCancelArmed ? '松手取消' : '上滑取消')
@@ -177,7 +177,7 @@ export struct ChatComposerBar {
             .shadow(this.theme.cardShadow())
         }
         .width('100%')
-        .justifyContent(FlexAlign.End)
+        .justifyContent(FlexAlign.Center)
       }
 
       // Pending attachment chips
@@ -212,16 +212,24 @@ export struct ChatComposerBar {
         .width('100%')
       }
 
-      // Main floating composer pill (Figma v27 sleek 48vp air capsule + live coral waveform while recording)
+      // Sleek 48vp air capsule (plus button + long-press-to-voice TextArea + send button when non-empty)
       Row({ space: 6 }) {
         if (this.session.voiceRecording) {
           Row({ space: 10 }) {
+            LucideIcon({
+              name: 'mic',
+              iconSize: 16,
+              tintColor: this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand
+            })
+
             Text(`正在收音 ${this.formatVoiceTimer()}`)
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(13))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.session.voiceCancelArmed ? this.theme.danger : this.theme.textPrimary)
               .fontFeature(NuonuoFont.TABULAR_NUMS)
+
+            Blank()
 
             Row({ space: 3 }) {
               ForEach(ChatComposerBar.WAVE_FACTORS, (factor: number, idx: number) => {
@@ -238,10 +246,10 @@ export struct ChatComposerBar {
           }
           .layoutWeight(1)
           .height(36)
-          .padding({ left: 10, right: 6 })
+          .padding({ left: 10, right: 10 })
           .alignItems(VerticalAlign.Center)
         } else {
-          // Bare plus attachment button (36x36 invisible touch target matching Figma)
+          // Bare plus attachment button (36x36)
           Stack({ alignContent: Alignment.Center }) {
             LucideIcon({
               name: 'plus',
@@ -258,11 +266,12 @@ export struct ChatComposerBar {
             this.pickAndUploadDocument();
           })
 
-          // Input area
+          // Input area: tap to type, long-press when empty to enter voice recording
           TextArea({
-            text: this.inputText,
+            text: this.getCurrentText(),
             placeholder: this.session.voiceTranscribing ? '正在转写语音…' : this.placeholder
           })
+            .id(COMPOSER_INPUT_ID)
             .layoutWeight(1)
             .constraintSize({ minHeight: 36, maxHeight: 112 })
             .fontFamily(NuonuoFont.SANS)
@@ -270,43 +279,36 @@ export struct ChatComposerBar {
             .fontColor(this.theme.textPrimary)
             .placeholderColor(this.theme.textTertiary)
             .backgroundColor(Color.Transparent)
-            .padding({ left: 2, right: 4, top: 7, bottom: 7 })
+            .padding({ left: 2, right: 8, top: 7, bottom: 7 })
             .onChange((val: string) => {
-              this.inputText = val;
+              this.setCurrentText(val);
             })
-        }
+            .onBlur(() => {
+              if (Date.now() - this.mountedAtMs > 320) {
+                this.onInputBlur();
+              }
+            })
+            .parallelGesture(
+              LongPressGesture({ repeat: false, duration: 340 })
+                .onAction(() => {
+                  this.startLongPressVoice();
+                })
+            )
 
-        // Dynamic send OR press-and-hold noise-reduced voice button (Figma 34x34 compact circle)
-        if (this.canSend() && !this.session.voiceRecording) {
-          Stack({ alignContent: Alignment.Center }) {
-            LucideIcon({ name: 'arrow_up', iconSize: 16, tintColor: this.theme.onBrand })
-          }
-          .width(34)
-          .height(34)
-          .borderRadius(17)
-          .backgroundColor(this.theme.brand)
-          .accessibilityText('发送消息')
-          .onClick(() => {
-            this.handleSend();
-          })
-        } else {
-          Stack({ alignContent: Alignment.Center }) {
-            LucideIcon({
-              name: 'mic',
-              iconSize: 18,
-              tintColor: this.session.voiceRecording ? this.theme.onBrand : this.theme.textSecondary
+          // Dynamic send button only when text or attachments are ready (zero mic button)
+          if (this.canSend()) {
+            Stack({ alignContent: Alignment.Center }) {
+              LucideIcon({ name: 'arrow_up', iconSize: 16, tintColor: this.theme.onBrand })
+            }
+            .width(34)
+            .height(34)
+            .borderRadius(17)
+            .backgroundColor(this.theme.brand)
+            .accessibilityText('发送消息')
+            .onClick(() => {
+              this.handleSend();
             })
           }
-          .width(34)
-          .height(34)
-          .borderRadius(17)
-          .backgroundColor(this.session.voiceRecording
-            ? (this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand)
-            : Color.Transparent)
-          .accessibilityText('按住说话')
-          .onTouch((event: TouchEvent) => {
-            this.handleVoiceTouch(event);
-          })
         }
       }
       .width('100%')
@@ -321,6 +323,9 @@ export struct ChatComposerBar {
           : this.theme.hairline
       })
       .shadow(this.theme.floatingShadow())
+      .onTouch((event: TouchEvent) => {
+        this.handleComposerTouch(event);
+      })
     }
     .width('100%')
   }

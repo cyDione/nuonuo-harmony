@@ -1,10 +1,11 @@
 import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
 import { HdsSideBar } from '@kit.UIDesignKit';
-import { ApprovalItem, ConversationItem, MochiStatus } from '../../core/api/Models';
+import { ApprovalItem, AttachmentItem, ConversationItem, MochiStatus } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
+import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
@@ -18,11 +19,10 @@ import {
   NuonuoTypeScale
 } from '../../shared/theme/NuonuoTheme';
 import { ChatBubbleRow } from './ChatBubbleRow';
-import { ChatComposerBar } from './ChatComposerBar';
 import { ThreadQuickList } from './ThreadQuickSheet';
 
 /**
- * Tab 0 Main Chat view.
+ * Tab 0 Main Chat view (both folded and unfolded share the single-row native HdsTabs miniBar composer).
  * - Unfolded (>=600vp): native HdsSideBar (Embed) with ThreadQuickList on the left.
  * - Message stream: API 26 Scroll + LazyColumnLayout + @ReusableV2 ChatBubbleRow inside ContainerReader.
  * - Pending high-risk approvals render via physically isolated hardcoded PaymentTicketCard.
@@ -99,12 +99,18 @@ export struct ChatPage {
     });
   }
 
-  private resolveBottomComposerMargin(): number {
-    // Window uses KeyboardAvoidMode.RESIZE so the viewport already ends at the keyboard top.
-    if (this.winUtil.isKeyboardOpen) {
-      return 8;
-    }
+  private resolveStreamBottomPadding(): number {
     return this.bottomDockClearance;
+  }
+
+  private dismissKeyboardIfOpen(): void {
+    if (this.winUtil.isKeyboardOpen) {
+      try {
+        this.getUIContext().getFocusController().clearFocus();
+      } catch (err) {
+        // ignore
+      }
+    }
   }
 
   @Builder
@@ -184,7 +190,7 @@ export struct ChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            // Figma 02_Chat minimal 58x30 3-dot typing indicator — ZERO text or tool noise
+            // Minimal 58x30 3-dot typing indicator — ZERO text or tool noise
             if (this.chat.isAssistantTyping) {
               Row() {
                 Row({ space: 5 }) {
@@ -213,38 +219,53 @@ export struct ChatPage {
             left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
             right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
             top: this.topContentPadding,
-            bottom: 16
+            bottom: this.chat.pendingAttachments.length > 0 ? 12 : this.resolveStreamBottomPadding()
           })
         }
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
         .align(Alignment.Top)
+        .onClick(() => {
+          this.dismissKeyboardIfOpen();
+        })
 
-        // Floating composer deck above the 3-tab HdsTabs dock
-        Column() {
-          ChatComposerBar({
-            conversationId: this.chat.activeConversationId.length > 0
-              ? this.chat.activeConversationId
-              : this.session.getMainConversationId(),
-            placeholder: `和${this.session.getAssistantName()}说说…`,
-            onSent: () => {
-              this.scrollToBottom();
+        // Pending attachment chip strip floating right above the native HdsTabs miniBar input capsule
+        if (this.chat.pendingAttachments.length > 0) {
+          Scroll() {
+            Row({ space: 8 }) {
+              ForEach(this.chat.pendingAttachments, (att: AttachmentItem) => {
+                Row({ space: 6 }) {
+                  LucideIcon({ name: 'file_text', iconSize: 14, tintColor: this.theme.brand })
+                  Text(att.name)
+                    .fontFamily(NuonuoFont.SANS)
+                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                    .fontColor(this.theme.textPrimary)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: 150 })
+                  LucideIcon({ name: 'x', iconSize: 13, tintColor: this.theme.textTertiary })
+                }
+                .padding({ left: 10, right: 8, top: 6, bottom: 6 })
+                .backgroundColor(this.theme.card)
+                .borderRadius(NuonuoRadius.PILL)
+                .border({ width: 0.65, color: this.theme.hairline })
+                .onClick(() => {
+                  this.chat.removePendingAttachment(att.id, true);
+                })
+              }, (att: AttachmentItem) => att.id)
             }
-          })
+            .padding({
+              left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
+              right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE
+            })
+          }
+          .scrollable(ScrollDirection.Horizontal)
+          .scrollBar(BarState.Off)
+          .width('100%')
+          .constraintSize({ maxWidth: 640 })
+          .padding({ top: 4, bottom: this.resolveStreamBottomPadding() })
         }
-        .width('100%')
-        .constraintSize({ maxWidth: 640 })
-        .padding({
-          left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
-          right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
-          top: 6,
-          bottom: this.resolveBottomComposerMargin()
-        })
-        .animation({
-          duration: this.winUtil.keyboardDurationMs,
-          curve: Curve.EaseOut
-        })
       }
       .width('100%')
       .height('100%')
@@ -271,7 +292,7 @@ export struct ChatPage {
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.topContentPadding - 6, bottom: this.bottomDockClearance })
+    .padding({ top: this.topContentPadding - 6, bottom: this.resolveStreamBottomPadding() })
     .backgroundColor(this.theme.canvas)
     .border({ width: { right: 0.65 }, color: this.theme.hairline })
   }
