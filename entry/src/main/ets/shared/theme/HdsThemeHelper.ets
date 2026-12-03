@@ -27,18 +27,18 @@ export function buildHdsTitleBarStyle(
         subTitleColor: theme.textSecondary
       },
       menuStyle: {
-        backgroundColor: theme.subtle,
+        backgroundColor: theme.topBarButtonBg,
         iconColor: theme.textPrimary
       },
       backIconStyle: {
-        backgroundColor: theme.subtle,
+        backgroundColor: theme.topBarButtonBg,
         iconColor: theme.textPrimary
       }
     }
   };
   const scrolledStyle: HdsNavigationTitleBarStyle = {
     backgroundStyle: {
-      backgroundColor: theme.isDark ? '#E6000000' : '#E6F6F7FA'
+      backgroundColor: theme.isDark ? '#E6000000' : '#E6FFFFFF'
     },
     contentStyle: {
       titleStyle: {
@@ -46,11 +46,11 @@ export function buildHdsTitleBarStyle(
         subTitleColor: theme.textSecondary
       },
       menuStyle: {
-        backgroundColor: theme.subtle,
+        backgroundColor: theme.topBarButtonBg,
         iconColor: theme.textPrimary
       },
       backIconStyle: {
-        backgroundColor: theme.subtle,
+        backgroundColor: theme.topBarButtonBg,
         iconColor: theme.textPrimary
       }
     }

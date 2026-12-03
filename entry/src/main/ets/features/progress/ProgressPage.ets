@@ -1,8 +1,14 @@
 import {
   LengthMetrics,
   SegmentButtonV2Items,
-  TabSegmentButtonV2
+  TabSegmentButtonV2,
+  TextModifier
 } from '@kit.ArkUI';
+import {
+  HdsListItemCard,
+  PrefixCustomBuilder,
+  SuffixTextAndArrow
+} from '@kit.UIDesignKit';
 import {
   GoalItem,
   GoalLogEntry,
@@ -27,9 +33,12 @@ import {
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 
 /**
- * Tab 2 "计划" (Looking ahead):
- * Strictly scoped to Long-term Goals + Ideas via native TabSegmentButtonV2.
- * Persona & Mood live exclusively in Companion -> "它是谁" (never here).
+ * Tab 2 "计划" (Looking ahead) aligned with Figma v27 06_Plan_Goals_Ideas_Daylight:
+ * - Native TabSegmentButtonV2 with live counts ("长期目标 · N" | "点子 · M").
+ * - Featured Primary Goal Serif Card (first goal — clean progress bar, zero button clutter)
+ *   + Unified 20vp grouped HdsListItemCard for remaining active goals (bare 18vp icon + % >).
+ * - Soft bottom full-width capture capsule ("+ 随手记一条新目标，或直接和糯糯说").
+ * - Persona & Mood live exclusively in Companion -> "它是谁" (never here).
  */
 @ComponentV2
 export struct ProgressPage {
@@ -48,17 +57,44 @@ export struct ProgressPage {
   @Local private showAddGoal: boolean = false;
   @Local private suggestingGoalId: string = '';
   @Local private suggestedSteps: Array<GoalSuggestedStep> = [];
-
-  private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
+  @Local private segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '长期目标' },
     { text: '点子' }
   ]);
 
   aboutToAppear(): void {
+    this.syncSegmentLabels();
     if (this.session.authenticated) {
       this.companion.refreshGoals().catch(() => {});
       this.companion.refreshIdeas().catch(() => {});
     }
+  }
+
+  @Monitor('companion.goals.length', 'companion.ideaBatch')
+  onCountsChanged(): void {
+    this.syncSegmentLabels();
+  }
+
+  private getActiveIdeaCount(): number {
+    if (this.companion.ideaBatch === null) {
+      return 0;
+    }
+    let count: number = 0;
+    for (let i: number = 0; i < this.companion.ideaBatch.cards.length; i++) {
+      if (this.companion.ideaBatch.cards[i].dismissed !== true) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private syncSegmentLabels(): void {
+    const gCount: number = this.companion.goals.length;
+    const iCount: number = this.getActiveIdeaCount();
+    this.segmentItems = new SegmentButtonV2Items([
+      { text: gCount > 0 ? `长期目标 · ${gCount}` : '长期目标' },
+      { text: iCount > 0 ? `点子 · ${iCount}` : '点子' }
+    ]);
   }
 
   private async handleRefresh(): Promise<void> {
@@ -149,94 +185,100 @@ export struct ProgressPage {
     return Math.min(1, Math.max(0, goal.current / goal.target));
   }
 
+  private computeGoalPercent(goal: GoalItem): number {
+    return Math.round(this.computeGoalRatio(goal) * 100);
+  }
+
   @Builder
-  private renderGoalsTab() {
-    Column({ space: NuonuoSpace.MD }) {
-      // Header + Add button
+  private renderBareIcon(iconName: string) {
+    Stack({ alignContent: Alignment.Center }) {
+      LucideIcon({ name: iconName, iconSize: 18, tintColor: this.theme.textSecondary })
+    }
+    .width(22)
+    .height(22)
+  }
+
+  @Builder
+  private renderGoalContextMenu(goal: GoalItem) {
+    Menu() {
+      MenuItem({ content: this.suggestingGoalId === goal.id ? '拆解中…' : 'AI 拆解下一步' })
+        .onClick(() => {
+          this.loadSuggestions(goal);
+        })
+      MenuItem({ content: goal.status === 'done' ? '重新开启' : '标为已完成' })
+        .onClick(() => {
+          this.companion.patchGoal(goal.id, {
+            status: goal.status === 'done' ? 'active' : 'done'
+          }).catch(() => {});
+        })
+    }
+  }
+
+  @Builder
+  private renderFeaturedGoalCard(goal: GoalItem) {
+    Column({ space: 10 }) {
       Row() {
-        Text(`进行中 (${this.companion.goals.length})`)
+        Text(goal.status === 'done'
+          ? `已完成 · ${goal.current} / ${goal.target} ${goal.unit}`
+          : `正在推进 · ${goal.current} / ${goal.target} ${goal.unit}`)
           .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-          .fontColor(this.theme.textTertiary)
+          .fontSize(this.theme.fs(12))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(goal.status === 'done' ? this.theme.success : this.theme.brand)
           .fontFeature(NuonuoFont.TABULAR_NUMS)
         Blank()
-        Button() {
-          Row({ space: 4 }) {
-            LucideIcon({ name: this.showAddGoal ? 'x' : 'plus', iconSize: 14, tintColor: this.theme.brand })
-            Text(this.showAddGoal ? '收起' : '新增目标')
-              .fontSize(this.theme.fs(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.brand)
-          }
-        }
-        .type(ButtonType.Capsule)
-        .height(32)
-        .padding({ left: 12, right: 12 })
-        .backgroundColor(this.theme.brandSoft)
-        .onClick(() => {
-          this.showAddGoal = !this.showAddGoal;
-        })
+        Text(`${this.computeGoalPercent(goal)}%`)
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(12))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textTertiary)
+          .fontFeature(NuonuoFont.TABULAR_NUMS)
       }
       .width('100%')
 
-      if (this.showAddGoal) {
-        Column({ space: 10 }) {
-          TextInput({ text: this.newGoalTitle, placeholder: '例如：每周跑步 3 次 / 读完《设计心理学》' })
-            .height(44)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textPrimary)
-            .placeholderColor(this.theme.textTertiary)
-            .backgroundColor(this.theme.subtle)
-            .borderRadius(NuonuoRadius.SM)
-            .onChange((v: string) => {
-              this.newGoalTitle = v;
-            })
-
-          Row({ space: 8 }) {
-            TextInput({ text: this.newGoalTarget, placeholder: '目标值' })
-              .type(InputType.Number)
-              .height(42)
-              .layoutWeight(1)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.textPrimary)
-              .backgroundColor(this.theme.subtle)
-              .borderRadius(NuonuoRadius.SM)
-              .onChange((v: string) => {
-                this.newGoalTarget = v;
-              })
-
-            TextInput({ text: this.newGoalUnit, placeholder: '单位（次/天/页）' })
-              .height(42)
-              .layoutWeight(1)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.textPrimary)
-              .backgroundColor(this.theme.subtle)
-              .borderRadius(NuonuoRadius.SM)
-              .onChange((v: string) => {
-                this.newGoalUnit = v;
-              })
-
-            Button('保存')
-              .type(ButtonType.Capsule)
-              .height(42)
-              .padding({ left: 18, right: 18 })
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.onBrand)
-              .backgroundColor(this.theme.brand)
-              .enabled(this.newGoalTitle.trim().length > 0)
-              .onClick(() => {
-                this.createGoal();
-              })
-          }
-          .width('100%')
-        }
+      Text(goal.title)
+        .fontFamily(NuonuoFont.SERIF)
+        .fontSize(this.theme.fs(19))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.theme.textPrimary)
+        .lineHeight(this.theme.fs(27))
         .width('100%')
-        .padding(NuonuoSpace.MD)
-        .backgroundColor(this.theme.card)
-        .borderRadius(NuonuoRadius.MD)
-        .border({ width: 0.65, color: this.theme.hairline })
+
+      if (goal.note && goal.note.length > 0) {
+        Text(goal.note)
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(13))
+          .fontColor(this.theme.textSecondary)
+          .lineHeight(this.theme.fs(20))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
       }
 
+      Progress({
+        value: this.computeGoalPercent(goal),
+        total: 100,
+        type: ProgressType.Linear
+      })
+        .color(goal.status === 'done' ? this.theme.success : this.theme.brand)
+        .backgroundColor(this.theme.subtle)
+        .width('100%')
+        .height(6)
+        .margin({ top: 4 })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 17, right: 17, top: 17, bottom: 17 })
+    .backgroundColor(this.theme.card)
+    .borderRadius(22)
+    .border({ width: 0.85, color: this.theme.hairline })
+    .shadow(this.theme.cardShadow())
+    .bindContextMenu(this.renderGoalContextMenu(goal), ResponseType.LongPress)
+  }
+
+  @Builder
+  private renderGoalsTab() {
+    Column({ space: 14 }) {
       if (this.suggestedSteps.length > 0) {
         Column({ space: 8 }) {
           Text('糯糯为你拆解的下一步')
@@ -261,15 +303,16 @@ export struct ProgressPage {
             }
             .width('100%')
             .padding(10)
-            .backgroundColor(this.theme.subtle)
+            .backgroundColor(this.theme.canvas)
             .borderRadius(NuonuoRadius.SM)
           }, (step: GoalSuggestedStep) => step.title)
         }
         .width('100%')
         .padding(NuonuoSpace.MD)
         .backgroundColor(this.theme.card)
-        .borderRadius(NuonuoRadius.MD)
-        .border({ width: 0.65, color: this.theme.brand })
+        .borderRadius(20)
+        .border({ width: 0.85, color: this.theme.hairline })
+        .shadow(this.theme.cardShadow())
       }
 
       if (this.companion.goals.length === 0) {
@@ -279,118 +322,216 @@ export struct ProgressPage {
             .fontFamily(NuonuoFont.SERIF)
             .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
             .fontColor(this.theme.textPrimary)
-          Text('在聊天里告诉糯糯想坚持的事，或点右上角「新增目标」，糯糯会自动帮你追踪进度。')
+          Text('在聊天里告诉糯糯想坚持的事，或点下方新建一条长期目标，糯糯会自动帮你追踪进度。')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
             .fontColor(this.theme.textSecondary)
             .textAlign(TextAlign.Center)
             .constraintSize({ maxWidth: 290 })
+            .lineHeight(this.theme.fs(21))
         }
         .width('100%')
-        .padding({ top: 64, bottom: 48 })
+        .padding({ top: 56, bottom: 28 })
         .alignItems(HorizontalAlign.Center)
       } else {
-        ForEach(this.companion.goals, (goal: GoalItem) => {
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              Text(goal.title)
-                .fontFamily(NuonuoFont.SERIF)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-                .layoutWeight(1)
+        // Tier 1: Featured Primary Goal Card (Figma 06_Plan)
+        this.renderFeaturedGoalCard(this.companion.goals[0]);
 
-              Text(`${goal.current} / ${goal.target} ${goal.unit}`)
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(goal.status === 'done' ? this.theme.success : this.theme.brand)
-                .fontFeature(NuonuoFont.TABULAR_NUMS)
-            }
+        // Tier 2: Other Active Goals unified inside ONE 20vp porcelain card
+        if (this.companion.goals.length > 1) {
+          Text('其他活跃目标')
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textTertiary)
             .width('100%')
+            .padding({ left: 2, top: 2 })
 
-            // Clean progress bar
-            Progress({
-              value: Math.round(this.computeGoalRatio(goal) * 100),
-              total: 100,
-              type: ProgressType.Linear
-            })
-              .color(goal.status === 'done' ? this.theme.success : this.theme.brand)
-              .backgroundColor(this.theme.subtle)
-              .width('100%')
-              .height(6)
+          Column() {
+            ForEach(this.companion.goals.slice(1), (goal: GoalItem, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Row()
+                    .width('100%')
+                    .height(0.65)
+                    .backgroundColor(this.theme.hairline)
+                    .margin({ left: 50, right: 16 })
+                }
 
-            if (goal.note && goal.note.length > 0) {
-              Text(goal.note)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontColor(this.theme.textSecondary)
-            }
-
-            Row({ space: 8 }) {
-              Button(this.suggestingGoalId === goal.id ? '拆解中…' : 'AI 拆解步骤')
-                .type(ButtonType.Capsule)
-                .height(32)
-                .fontSize(this.theme.fs(12))
-                .fontColor(this.theme.brand)
-                .backgroundColor(this.theme.brandSoft)
-                .enabled(this.suggestingGoalId !== goal.id)
-                .onClick(() => {
-                  this.loadSuggestions(goal);
+                HdsListItemCard({
+                  prefixItem: new PrefixCustomBuilder(() => {
+                    this.renderBareIcon(idx % 2 === 0 ? 'circle_check' : 'book_open');
+                  }),
+                  textItem: {
+                    primaryText: {
+                      text: goal.title,
+                      modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
+                    },
+                    secondaryText: {
+                      text: goal.note && goal.note.length > 0
+                        ? goal.note
+                        : `已完成 ${goal.current}/${goal.target} ${goal.unit}`,
+                      modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(11.5))
+                    }
+                  },
+                  suffixItem: new SuffixTextAndArrow(
+                    {
+                      text: `${this.computeGoalPercent(goal)}%`,
+                      modifier: new TextModifier()
+                        .fontColor(this.computeGoalPercent(goal) >= 60 ? this.theme.success : this.theme.textTertiary)
+                        .fontSize(this.theme.fs(12))
+                    },
+                    { color: this.theme.textTertiary }
+                  ),
+                  cardBackgroundColor: Color.Transparent,
+                  cardBorderRadius: 0,
+                  cardPrefixMargin: 16,
+                  cardSuffixMargin: 14,
+                  onClick: () => {
+                    this.loadSuggestions(goal);
+                  }
                 })
-
-              Blank()
-
-              Button(goal.status === 'done' ? '重新开启' : '标为完成')
-                .type(ButtonType.Capsule)
-                .height(32)
-                .fontSize(this.theme.fs(12))
-                .fontColor(this.theme.textSecondary)
-                .backgroundColor(this.theme.subtle)
-                .onClick(() => {
-                  this.companion.patchGoal(goal.id, {
-                    status: goal.status === 'done' ? 'active' : 'done'
-                  }).catch(() => {});
-                })
-            }
-            .width('100%')
+              }
+              .bindContextMenu(this.renderGoalContextMenu(goal), ResponseType.LongPress)
+            }, (goal: GoalItem) => `${goal.id}_${goal.current}_${goal.status}`)
           }
           .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding(NuonuoSpace.BASE)
           .backgroundColor(this.theme.card)
-          .borderRadius(NuonuoRadius.LG)
-          .border({ width: 0.65, color: this.theme.hairline })
-        }, (goal: GoalItem) => `${goal.id}_${goal.current}_${goal.status}`)
+          .borderRadius(20)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.cardShadow())
+          .clip(true)
+        }
       }
+
+      // Inline collapsible goal composer when user taps bottom quick-capture pill
+      if (this.showAddGoal) {
+        Column({ space: 10 }) {
+          TextInput({ text: this.newGoalTitle, placeholder: '例如：每周跑步 3 次 / 读完《设计心理学》' })
+            .height(44)
+            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+            .fontColor(this.theme.textPrimary)
+            .placeholderColor(this.theme.textTertiary)
+            .backgroundColor(this.theme.canvas)
+            .borderRadius(12)
+            .border({ width: 0.85, color: this.theme.hairline })
+            .onChange((v: string) => {
+              this.newGoalTitle = v;
+            })
+
+          Row({ space: 8 }) {
+            TextInput({ text: this.newGoalTarget, placeholder: '目标值' })
+              .type(InputType.Number)
+              .height(42)
+              .layoutWeight(1)
+              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontColor(this.theme.textPrimary)
+              .backgroundColor(this.theme.canvas)
+              .borderRadius(12)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .onChange((v: string) => {
+                this.newGoalTarget = v;
+              })
+
+            TextInput({ text: this.newGoalUnit, placeholder: '单位（次/天/页）' })
+              .height(42)
+              .layoutWeight(1)
+              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontColor(this.theme.textPrimary)
+              .backgroundColor(this.theme.canvas)
+              .borderRadius(12)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .onChange((v: string) => {
+                this.newGoalUnit = v;
+              })
+
+            Button('保存')
+              .type(ButtonType.Capsule)
+              .height(42)
+              .padding({ left: 18, right: 18 })
+              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontColor(this.theme.onBrand)
+              .backgroundColor(this.theme.brand)
+              .enabled(this.newGoalTitle.trim().length > 0)
+              .onClick(() => {
+                this.createGoal();
+              })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding(NuonuoSpace.MD)
+        .backgroundColor(this.theme.card)
+        .borderRadius(20)
+        .border({ width: 0.85, color: this.theme.hairline })
+        .shadow(this.theme.cardShadow())
+      }
+
+      // Figma 06_Plan soft full-width quick-capture pill
+      Row({ space: 6 }) {
+        LucideIcon({ name: this.showAddGoal ? 'x' : 'plus', iconSize: 16, tintColor: this.theme.textSecondary })
+        Text(this.showAddGoal ? '收起新建目标' : '随手记一条新目标，或直接和糯糯说')
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(13))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textSecondary)
+      }
+      .width('100%')
+      .height(46)
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.theme.subtle)
+      .borderRadius(23)
+      .border({ width: 0.85, color: this.theme.hairline })
+      .onClick(() => {
+        this.showAddGoal = !this.showAddGoal;
+      })
 
       if (this.companion.goalLogs.length > 0) {
         Column({ space: 8 }) {
           Text('本周进展记录')
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+            .fontSize(this.theme.fs(12))
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textTertiary)
-          ForEach(this.companion.goalLogs.slice(0, 6), (log: GoalLogEntry) => {
-            Row({ space: 8 }) {
-              Text(log.goal)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-              Text(log.text)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontColor(this.theme.textSecondary)
-                .layoutWeight(1)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(FormatUtil.relativeTime(log.at))
-                .fontSize(this.theme.fs(11))
-                .fontColor(this.theme.textTertiary)
-                .fontFeature(NuonuoFont.TABULAR_NUMS)
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-            .backgroundColor(this.theme.card)
-            .borderRadius(NuonuoRadius.SM)
-            .border({ width: 0.65, color: this.theme.hairline })
-          }, (log: GoalLogEntry) => log.id)
+            .padding({ left: 2 })
+
+          Column() {
+            ForEach(this.companion.goalLogs.slice(0, 6), (log: GoalLogEntry, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Row()
+                    .width('100%')
+                    .height(0.65)
+                    .backgroundColor(this.theme.hairline)
+                    .margin({ left: 16, right: 16 })
+                }
+                Row({ space: 8 }) {
+                  Text(log.goal)
+                    .fontSize(this.theme.fs(12.5))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.theme.textPrimary)
+                  Text(log.text)
+                    .fontSize(this.theme.fs(12.5))
+                    .fontColor(this.theme.textSecondary)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(FormatUtil.shortRelativeTime(log.at))
+                    .fontSize(this.theme.fs(11))
+                    .fontColor(this.theme.textTertiary)
+                    .fontFeature(NuonuoFont.TABULAR_NUMS)
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+              }
+            }, (log: GoalLogEntry) => log.id)
+          }
+          .width('100%')
+          .backgroundColor(this.theme.card)
+          .borderRadius(18)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.cardShadow())
+          .clip(true)
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
@@ -401,7 +542,7 @@ export struct ProgressPage {
 
   @Builder
   private renderIdeasTab() {
-    Column({ space: NuonuoSpace.MD }) {
+    Column({ space: 14 }) {
       Row({ space: 8 }) {
         Text('灵感节奏')
           .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
@@ -412,8 +553,12 @@ export struct ProgressPage {
             .fontSize(this.theme.fs(12))
             .fontColor(this.companion.ideaSettings?.cadence === cadence ? this.theme.onBrand : this.theme.textSecondary)
             .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .backgroundColor(this.companion.ideaSettings?.cadence === cadence ? this.theme.brand : this.theme.subtle)
+            .backgroundColor(this.companion.ideaSettings?.cadence === cadence ? this.theme.brand : this.theme.card)
             .borderRadius(NuonuoRadius.PILL)
+            .border({
+              width: this.companion.ideaSettings?.cadence === cadence ? 0 : 0.75,
+              color: this.theme.hairline
+            })
             .onClick(() => {
               this.companion.updateIdeaCadence(cadence).catch(() => {});
             })
@@ -469,9 +614,9 @@ export struct ProgressPage {
 
               Text(idea.text)
                 .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(NuonuoTypeScale.BODY))
+                .fontSize(this.theme.fs(14.5))
                 .fontColor(this.theme.textPrimary)
-                .lineHeight(this.theme.fs(NuonuoTypeScale.BODY_LINE_HEIGHT))
+                .lineHeight(this.theme.fs(22))
 
               Row({ space: 10 }) {
                 Button(idea.action || '开侧聊推进')
@@ -492,8 +637,9 @@ export struct ProgressPage {
                   .type(ButtonType.Capsule)
                   .height(34)
                   .fontSize(this.theme.fs(12))
-                  .fontColor(this.theme.textTertiary)
-                  .backgroundColor(this.theme.subtle)
+                  .fontColor(this.theme.textSecondary)
+                  .backgroundColor(this.theme.card)
+                  .border({ width: 0.85, color: this.theme.hairline })
                   .onClick(() => {
                     this.companion.dismissIdea(idea.id).catch(() => {});
                   })
@@ -504,8 +650,9 @@ export struct ProgressPage {
             .alignItems(HorizontalAlign.Start)
             .padding(NuonuoSpace.BASE)
             .backgroundColor(this.theme.card)
-            .borderRadius(NuonuoRadius.LG)
-            .border({ width: 0.65, color: this.theme.hairline })
+            .borderRadius(20)
+            .border({ width: 0.85, color: this.theme.hairline })
+            .shadow(this.theme.cardShadow())
           }
         }, (idea: IdeaItem) => idea.id)
       }
@@ -516,7 +663,7 @@ export struct ProgressPage {
   build() {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
-        Column({ space: NuonuoSpace.BASE }) {
+        Column({ space: 14 }) {
           Column() {
             TabSegmentButtonV2({
               items: this.segmentItems,
@@ -547,8 +694,8 @@ export struct ProgressPage {
         .width('100%')
         .constraintSize({ maxWidth: 760 })
         .padding({
-          left: NuonuoSpace.BASE,
-          right: NuonuoSpace.BASE,
+          left: 18,
+          right: 18,
           top: this.topContentPadding,
           bottom: this.bottomDockClearance + 24
         })

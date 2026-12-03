@@ -1,5 +1,6 @@
-import { curves } from '@kit.ArkUI';
+import { LengthMetrics, curves } from '@kit.ArkUI';
 import {
+  DividerShowType,
   HdsAnimationMode,
   HdsBarLayoutMode,
   HdsBarStyle,
@@ -92,6 +93,7 @@ export struct NuonuoShell {
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
   @Local private miniBarExpandedVisual: boolean = WindowUtil.get().isUnfolded;
   @Local private miniBarUserExpanded: boolean = false;
+  @Local private creatingSideChat: boolean = false;
 
   private readonly tabsController: HdsTabsController = new HdsTabsController();
   private readonly chatScroller: Scroller = new Scroller();
@@ -258,15 +260,11 @@ export struct NuonuoShell {
     return this.chatScroller;
   }
 
-  private getHeaderTitle(): string {
-    if (this.currentTabIndex === (RootTab.FEED as number)) {
-      return '动态';
+  private getActiveChatTitle(): string {
+    if (!this.session.authenticated) {
+      return `${this.session.getAssistantName()} · 预览`;
     }
-    if (this.currentTabIndex === (RootTab.PROGRESS as number)) {
-      return '计划';
-    }
-    if (this.winUtil.isUnfolded &&
-      this.chat.activeConversationId.length > 0 &&
+    if (this.chat.activeConversationId.length > 0 &&
       this.chat.activeConversationId !== this.session.getMainConversationId()) {
       for (let i: number = 0; i < this.chat.conversations.length; i++) {
         const c: ConversationItem = this.chat.conversations[i];
@@ -275,15 +273,156 @@ export struct NuonuoShell {
         }
       }
     }
-    return this.session.getAssistantName();
+    return `${this.session.getAssistantName()} · 主聊`;
   }
 
-  private getHeaderSubtitle(): string | undefined {
-    // Keep main header pure & clutter-free (no "在线陪伴" subtitle); show preview tag only when unpaired.
-    if (this.currentTabIndex === (RootTab.CHAT as number) && !this.session.authenticated) {
-      return '本地视觉预览';
+  private async createAndOpenSideChatFromBar(): Promise<void> {
+    if (this.creatingSideChat) {
+      return;
     }
-    return undefined;
+    this.creatingSideChat = true;
+    try {
+      const created: ConversationItem = await this.chat.createSideChat();
+      await this.chat.loadConversation(created.id, false);
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '新建侧聊失败';
+      this.session.showSnack(msg, 'danger');
+    } finally {
+      this.creatingSideChat = false;
+    }
+  }
+
+  @Builder
+  private renderTitleBarStack() {
+    if (this.currentTabIndex === (RootTab.CHAT as number) && this.winUtil.isUnfolded) {
+      // Unfolded Figma 08_Unfolded: seamless 256vp left rail ("会话" Serif + circular "+") | right active chat title
+      Row() {
+        Row({ space: 8 }) {
+          Text('会话')
+            .fontFamily(NuonuoFont.SERIF)
+            .fontSize(this.theme.fs(20))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+
+          Blank()
+
+          Stack({ alignContent: Alignment.Center }) {
+            LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
+          }
+          .width(32)
+          .height(32)
+          .borderRadius(16)
+          .backgroundColor(this.theme.card)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .enabled(!this.creatingSideChat)
+          .accessibilityText('新建侧聊')
+          .onClick(() => {
+            this.createAndOpenSideChatFromBar();
+          })
+        }
+        .width(256)
+        .height(56)
+        .padding({ left: 20, right: 16 })
+        .backgroundColor(this.theme.canvas)
+        .border({ width: { right: 0.65 }, color: this.theme.hairline })
+        .alignItems(VerticalAlign.Center)
+
+        Row() {
+          Text(this.getActiveChatTitle())
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(16))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .layoutWeight(1)
+        .height(56)
+        .padding({ left: 24, right: 64 })
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .height(56)
+      .alignItems(VerticalAlign.Center)
+    } else if (this.currentTabIndex === (RootTab.CHAT as number)) {
+      // Folded Figma 02_Chat / 03_Chat_OLED: crisp porcelain ThreadCapsule [● 糯糯 · 主聊 ∨]
+      Row() {
+        Row({ space: 7 }) {
+          Circle()
+            .width(6)
+            .height(6)
+            .fill(this.session.authenticated && !this.session.online ? this.theme.warning : this.theme.brand)
+
+          Text(this.getActiveChatTitle())
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(13.5))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .constraintSize({ maxWidth: 168 })
+
+          LucideIcon({ name: 'chevron_down', iconSize: 14, tintColor: this.theme.textTertiary })
+        }
+        .height(36)
+        .padding({ left: 12, right: 10 })
+        .backgroundColor(this.theme.topBarButtonBg)
+        .borderRadius(18)
+        .border({ width: 0.85, color: this.theme.hairline })
+        .shadow(this.theme.cardShadow())
+        .alignItems(VerticalAlign.Center)
+        .accessibilityText('切换会话')
+        .onClick(() => {
+          this.threadSheetOpen = true;
+        })
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: 18, right: 68 })
+      .alignItems(VerticalAlign.Center)
+    } else if (this.currentTabIndex === (RootTab.FEED as number)) {
+      // Figma 05_Feed: Serif "动态与归档" + crisp subtitle
+      Column({ space: 1 }) {
+        Text('动态与归档')
+          .fontFamily(NuonuoFont.SERIF)
+          .fontSize(this.theme.fs(22))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textPrimary)
+          .maxLines(1)
+        Text('已发生的简报、通知与 ArkWeb 沙箱成果')
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(11.5))
+          .fontColor(this.theme.textSecondary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: 18, right: 68 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+    } else {
+      // Figma 06_Plan: Serif "计划" + crisp subtitle
+      Column({ space: 1 }) {
+        Text('计划')
+          .fontFamily(NuonuoFont.SERIF)
+          .fontSize(this.theme.fs(22))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textPrimary)
+          .maxLines(1)
+        Text('长期目标与随时冒出的点子')
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(11.5))
+          .fontColor(this.theme.textSecondary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: 18, right: 68 })
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+    }
   }
 
   private resolveIdleExpandedHeadline(): string {
@@ -308,27 +447,17 @@ export struct NuonuoShell {
   }
 
   private buildTitleBarMenus(): HdsNavigationMenuContentOptions {
-    const items: Array<HdsNavigationMenuItemOptions> = [];
-    if (this.currentTabIndex === (RootTab.CHAT as number) && !this.winUtil.isUnfolded) {
-      items.push({
+    const items: Array<HdsNavigationMenuItemOptions> = [
+      {
         content: {
-          label: '会话',
-          icon: resolveLucideResource('message_circle'),
+          label: '设置',
+          icon: resolveLucideResource('settings'),
           action: () => {
-            this.threadSheetOpen = true;
+            this.router.openSettings();
           }
         }
-      });
-    }
-    items.push({
-      content: {
-        label: '设置',
-        icon: resolveLucideResource('settings'),
-        action: () => {
-          this.router.openSettings();
-        }
       }
-    });
+    ];
     return { value: items };
   }
 
@@ -491,21 +620,22 @@ export struct NuonuoShell {
           Stack({ alignContent: Alignment.BottomEnd }) {
             MochiMascot({
               status: this.session.mochiStatus,
-              orbSize: 36,
+              orbSize: 32,
               enableGlow: true,
               reduceMotion: this.session.reduceMotion
             })
-            if (this.session.authenticated && !this.session.online) {
+            if (this.session.authenticated) {
               Circle()
                 .width(7)
                 .height(7)
-                .fill(this.theme.warning)
+                .fill(this.session.online ? this.theme.onlineDot : this.theme.warning)
                 .stroke(this.theme.card)
                 .strokeWidth(1.5)
+                .margin({ right: 1, bottom: 2 })
             }
           }
-          .width(38)
-          .height(38)
+          .width(36)
+          .height(36)
 
           Column({ space: 2 }) {
             Text(this.resolveIdleExpandedHeadline())
@@ -546,28 +676,27 @@ export struct NuonuoShell {
             })
         )
       } else {
-        // Compact folded Mochi orb (< 600vp): tap -> expands pill & shrinks TabBar; swipe up -> morphs into Companion
-        Stack({ alignContent: Alignment.BottomEnd }) {
-          Stack({ alignContent: Alignment.Center }) {
+        // Compact folded Mochi orb (< 600vp): Figma 34vp proportion + crisp online emerald dot (#10B981)
+        Stack({ alignContent: Alignment.Center }) {
+          Stack({ alignContent: Alignment.BottomEnd }) {
             MochiMascot({
               status: this.session.mochiStatus,
-              orbSize: 40,
+              orbSize: 34,
               enableGlow: true,
               reduceMotion: this.session.reduceMotion
             })
+            if (this.session.authenticated) {
+              Circle()
+                .width(7.5)
+                .height(7.5)
+                .fill(this.session.online ? this.theme.onlineDot : this.theme.warning)
+                .stroke(this.theme.card)
+                .strokeWidth(1.5)
+                .margin({ right: 0, bottom: 2 })
+            }
           }
-          .width(56)
-          .height(56)
-
-          if (this.session.authenticated && !this.session.online) {
-            Circle()
-              .width(8)
-              .height(8)
-              .fill(this.theme.warning)
-              .stroke(this.theme.card)
-              .strokeWidth(1.5)
-              .margin({ right: 8, bottom: 8 })
-          }
+          .width(36)
+          .height(34)
         }
         .width(56)
         .height(56)
@@ -706,12 +835,12 @@ export struct NuonuoShell {
           barWidth: {
             smallWidth: 268,
             mediumWidth: 288,
-            largeWidth: 272
+            largeWidth: 232
           },
-          barSideMargin: 16,
+          barSideMargin: 14,
           barBottomMargin: Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)),
           gradientMask: {
-            maskColor: this.theme.isDark ? '#CC000000' : '#CCF6F7FA',
+            maskColor: this.theme.isDark ? '#CC000000' : '#CCF4F6FA',
             maskHeight: 88
           },
           systemMaterialEffect: {
@@ -769,19 +898,26 @@ export struct NuonuoShell {
       })
       .titleBar({
         avoidLayoutSafeArea: true,
+        padding: {
+          start: LengthMetrics.vp(0),
+          end: LengthMetrics.vp(16)
+        },
         content: {
           title: {
-            mainTitle: this.getHeaderTitle(),
-            subTitle: this.getHeaderSubtitle()
+            mainTitle: ''
           },
-          menu: this.buildTitleBarMenus()
+          stackBuilder: () => {
+            this.renderTitleBarStack();
+          },
+          menu: this.buildTitleBarMenus(),
+          divider: { showType: DividerShowType.OFF }
         },
         style: buildHdsTitleBarStyle(this.theme, this.materialLevel)
       })
       .navDestination(this.routeDestinationBuilder)
       .width('100%')
       .height('100%')
-      .backgroundColor(this.theme.canvas)
+      .backgroundColor(Color.Transparent)
       .bindSheet(this.threadSheetOpen, this.threadSheetBuilder(), {
         showClose: false,
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
@@ -814,6 +950,9 @@ export struct NuonuoShell {
     .id('nuonuo_shell_root')
     .width('100%')
     .height('100%')
-    .backgroundColor(this.theme.canvas)
+    .linearGradient({
+      direction: GradientDirection.Bottom,
+      colors: this.theme.canvasGradientColors()
+    })
   }
 }

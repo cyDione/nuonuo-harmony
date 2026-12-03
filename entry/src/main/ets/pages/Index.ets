@@ -5,6 +5,7 @@ import { NuonuoShell } from '../features/shell/NuonuoShell';
 import { WelcomeView } from '../features/welcome/WelcomeView';
 import {
   NUONUO_THEME_KEY,
+  NuonuoFont,
   NuonuoPalette
 } from '../shared/theme/NuonuoTheme';
 
@@ -17,6 +18,10 @@ import {
 struct Index {
   @Local private session: SessionStore = StoreHub.get().session;
   @Provider(NUONUO_THEME_KEY) theme: NuonuoPalette = StoreHub.get().session.palette;
+
+  aboutToAppear(): void {
+    NuonuoFont.ensureSerifLoaded();
+  }
 
   @Monitor('session.palette')
   onPaletteChange(): void {

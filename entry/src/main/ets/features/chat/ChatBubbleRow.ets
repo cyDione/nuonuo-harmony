@@ -31,6 +31,7 @@ export struct ChatBubbleRow {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Require @Param message: ObservableMessage;
   @Param mergeHeader: boolean = false;
+  @Param showTimeDivider: boolean = false;
   @Param assistantName: string = '糯糯';
   @Event onRetryFailed: (localMessageId: string) => void = () => {};
   @Event onRegenerate: (messageId: string) => void = () => {};
@@ -158,6 +159,56 @@ export struct ChatBubbleRow {
     }
   }
 
+  private formatTimeDivider(ts: number): string {
+    if (ts <= 0) {
+      return '';
+    }
+    const d: Date = new Date(ts);
+    const now: Date = new Date();
+    const hh: string = d.getHours().toString().padStart(2, '0');
+    const mm: string = d.getMinutes().toString().padStart(2, '0');
+    const sameDay: boolean = d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    if (sameDay) {
+      return `今天 · ${hh}:${mm}`;
+    }
+    const yest: Date = new Date(now.getTime() - 86400000);
+    const isYesterday: boolean = d.getFullYear() === yest.getFullYear() &&
+      d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate();
+    if (isYesterday) {
+      return `昨天 · ${hh}:${mm}`;
+    }
+    const mo: string = (d.getMonth() + 1).toString().padStart(2, '0');
+    const da: string = d.getDate().toString().padStart(2, '0');
+    return `${mo}-${da} · ${hh}:${mm}`;
+  }
+
+  private formatBubbleClock(ts: number): string {
+    if (ts <= 0) {
+      return '';
+    }
+    const d: Date = new Date(ts);
+    const hh: string = d.getHours().toString().padStart(2, '0');
+    const mm: string = d.getMinutes().toString().padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  @Builder
+  private renderTimeDivider() {
+    if (this.showTimeDivider && this.message.createdAt > 0) {
+      Row() {
+        Text(this.formatTimeDivider(this.message.createdAt))
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(11.5))
+          .fontColor(this.theme.textTertiary)
+          .fontFeature(NuonuoFont.TABULAR_NUMS)
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 6, bottom: 6 })
+    }
+  }
+
   build() {
     if (this.isSystemNotice()) {
       Row() {
@@ -176,6 +227,7 @@ export struct ChatBubbleRow {
     } else if (this.isUser()) {
       // User right-aligned light IM bubble
       Column({ space: 4 }) {
+        this.renderTimeDivider();
         this.renderAttachments(this.message.attachments);
 
         if (this.message.recalled) {
@@ -226,29 +278,27 @@ export struct ChatBubbleRow {
       .alignItems(HorizontalAlign.End)
       .padding({ top: this.mergeHeader ? 2 : 6, bottom: 2 })
     } else {
-      // Assistant left-aligned porcelain light bubble + unbubbled SurfaceCard
+      // Assistant left-aligned porcelain light bubble + unbubbled SurfaceCard (Figma 02_Chat)
       Column({ space: 6 }) {
+        this.renderTimeDivider();
+
         if (!this.mergeHeader) {
           Row({ space: 6 }) {
             Image($r('app.media.mochi_idle'))
-              .width(20)
-              .height(20)
+              .width(18)
+              .height(18)
               .objectFit(ImageFit.Contain)
               .draggable(false)
-            Text(this.assistantName)
+            Text(this.message.createdAt > 0 && !this.message.streaming
+              ? `${this.assistantName} · ${this.formatBubbleClock(this.message.createdAt)}`
+              : this.assistantName)
               .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.textSecondary)
-            if (this.message.createdAt > 0 && !this.message.streaming) {
-              Text(FormatUtil.relativeTime(this.message.createdAt))
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(11))
-                .fontColor(this.theme.textTertiary)
-                .fontFeature(NuonuoFont.TABULAR_NUMS)
-            }
+              .fontSize(this.theme.fs(11.5))
+              .fontColor(this.theme.textTertiary)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
           }
           .padding({ left: 2 })
+          .alignItems(VerticalAlign.Center)
         }
 
         if (this.message.recalled) {
@@ -268,7 +318,7 @@ export struct ChatBubbleRow {
           }
           .constraintSize({ maxWidth: '88%' })
           .alignItems(HorizontalAlign.Start)
-          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+          .padding({ left: 15, right: 15, top: 11, bottom: 11 })
           .backgroundColor(this.theme.card)
           .borderRadius({
             topLeft: NuonuoRadius.BUBBLE,
@@ -276,7 +326,8 @@ export struct ChatBubbleRow {
             bottomRight: NuonuoRadius.BUBBLE,
             bottomLeft: NuonuoRadius.BUBBLE_TAIL
           })
-          .border({ width: 0.65, color: this.theme.hairline })
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.cardShadow())
           .clip(true)
           .bindContextMenu(this.renderAssistantMenu(), ResponseType.LongPress)
         }

@@ -55,6 +55,21 @@ export struct ChatPage {
     return Math.abs(cur.createdAt - prev.createdAt) < 180000;
   }
 
+  private shouldShowTimeDivider(index: number): boolean {
+    if (index < 0 || index >= this.chat.activeMessages.length) {
+      return false;
+    }
+    const cur: ObservableMessage = this.chat.activeMessages[index];
+    if (cur.createdAt <= 0) {
+      return false;
+    }
+    if (index === 0) {
+      return true;
+    }
+    const prev: ObservableMessage = this.chat.activeMessages[index - 1];
+    return Math.abs(cur.createdAt - prev.createdAt) >= 15 * 60 * 1000;
+  }
+
   private scrollToBottom(): void {
     setTimeout(() => {
       this.scroller.scrollEdge(Edge.Bottom);
@@ -157,6 +172,7 @@ export struct ChatPage {
                 ChatBubbleRow({
                   message: msg,
                   mergeHeader: this.shouldMergeHeader(index),
+                  showTimeDivider: this.shouldShowTimeDivider(index),
                   assistantName: this.session.getAssistantName(),
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
@@ -171,28 +187,26 @@ export struct ChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            // Clean minimal typing pulse — ZERO tool-call log noise
+            // Figma 02_Chat minimal 58x30 3-dot typing indicator — ZERO text or tool noise
             if (this.chat.isAssistantTyping) {
               Row() {
-                Row({ space: 8 }) {
-                  MochiMascot({
-                    status: MochiStatus.THINKING,
-                    orbSize: 22,
-                    enableGlow: false,
-                    reduceMotion: this.session.reduceMotion
-                  })
-                  Text(`${this.session.getAssistantName()}正在回复…`)
-                    .fontFamily(NuonuoFont.SANS)
-                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                    .fontColor(this.theme.textSecondary)
+                Row({ space: 5 }) {
+                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.4)
+                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.85)
+                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.4)
                 }
-                .padding({ left: 12, right: 14, top: 8, bottom: 8 })
+                .width(58)
+                .height(30)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
                 .backgroundColor(this.theme.card)
-                .borderRadius(NuonuoRadius.PILL)
-                .border({ width: 0.65, color: this.theme.hairline })
+                .borderRadius({ topLeft: 15, topRight: 15, bottomRight: 15, bottomLeft: 5 })
+                .border({ width: 0.85, color: this.theme.hairline })
+                .shadow(this.theme.cardShadow())
               }
               .width('100%')
               .justifyContent(FlexAlign.Start)
+              .padding({ top: 4 })
             }
           }
           .space(LengthMetrics.vp(8))
@@ -248,6 +262,7 @@ export struct ChatPage {
     Column() {
       ThreadQuickList({
         embeddedSidebar: true,
+        showHeader: false,
         onSelectMain: (convId: string) => {
           this.chat.loadConversation(convId, false).catch(() => {});
         },
@@ -259,7 +274,7 @@ export struct ChatPage {
     }
     .width('100%')
     .height('100%')
-    .padding({ top: this.topContentPadding - 8, bottom: this.bottomDockClearance })
+    .padding({ top: this.topContentPadding - 6, bottom: this.bottomDockClearance })
     .backgroundColor(this.theme.canvas)
     .border({ width: { right: 0.65 }, color: this.theme.hairline })
   }
@@ -274,9 +289,9 @@ export struct ChatPage {
           this.renderChatCanvas();
         },
         sideBarContainerType: SideBarContainerType.Embed,
-        sideBarWidth: 304,
-        minSideBarWidth: 268,
-        maxSideBarWidth: 340,
+        sideBarWidth: 256,
+        minSideBarWidth: 240,
+        maxSideBarWidth: 300,
         minContentWidth: 360,
         autoHide: false,
         isSideBarBlur: false,

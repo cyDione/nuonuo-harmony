@@ -1,7 +1,4 @@
-import {
-  HdsListItem,
-  PrefixCustomBuilder
-} from '@kit.UIDesignKit';
+import { HdsListItem } from '@kit.UIDesignKit';
 import { ConversationItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
@@ -11,7 +8,6 @@ import {
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
-  NuonuoRadius,
   NuonuoSpace,
   NuonuoTheme,
   NuonuoTypeScale
@@ -19,14 +15,18 @@ import {
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 
 /**
- * Reusable conversation switcher list powered by native HdsListItem + customBuilder text body.
- * Used both in ThreadQuickSheet (phone bindSheet) and inside HdsSideBar (unfolded >=600vp).
- * Guarantees strict 1-line truncated titles, 1-line clean previews, and non-wrapping compact times.
+ * Reusable conversation switcher list powered by native HdsListItem.
+ * Matches Figma v27 08_Unfolded left rail aesthetic:
+ * - Zero bulky prefix icon circles on embedded sidebar (spacious 256vp rail).
+ * - Only the active thread is elevated into a crisp porcelain card (#FFFFFF + 1px hairline);
+ *   inactive threads remain transparent & borderless for effortless visual hierarchy.
+ * - Strict 1-line truncated title, compact top-right timestamp, and 1-line normalized preview.
  */
 @ComponentV2
 export struct ThreadQuickList {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Param embeddedSidebar: boolean = false;
+  @Param showHeader: boolean = true;
   @Event onSelectMain: (conversationId: string) => void = () => {};
   @Event onSelectSide: (conversation: ConversationItem) => void = () => {};
   @Event onCreateSide: () => void = () => {};
@@ -95,39 +95,27 @@ export struct ThreadQuickList {
   }
 
   @Builder
-  private renderMainIcon() {
-    Stack({ alignContent: Alignment.Center }) {
-      Image($r('app.media.mochi_idle'))
-        .width(22)
-        .height(22)
-        .objectFit(ImageFit.Contain)
-    }
-    .width(32)
-    .height(32)
-    .borderRadius(16)
-    .backgroundColor(this.theme.brandSoft)
-  }
-
-  @Builder
-  private renderSideIcon() {
-    Stack({ alignContent: Alignment.Center }) {
-      LucideIcon({ name: 'message_circle', iconSize: 15, tintColor: this.theme.textSecondary })
-    }
-    .width(32)
-    .height(32)
-    .borderRadius(16)
-    .backgroundColor(this.theme.subtle)
-  }
-
-  @Builder
-  private renderThreadTextBody(title: string, preview: string, timeLabel: string, isActive: boolean) {
+  private renderThreadRow(
+    title: string,
+    preview: string,
+    timeLabel: string,
+    isActive: boolean,
+    isMain: boolean,
+    onTap: () => void
+  ) {
     Column({ space: 4 }) {
       Row({ space: 6 }) {
+        if (isMain && !this.embeddedSidebar) {
+          Circle()
+            .width(6)
+            .height(6)
+            .fill(this.theme.brand)
+        }
         Text(title)
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-          .fontWeight(isActive ? FontWeight.Bold : FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
+          .fontWeight(isActive ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(isActive ? this.theme.textPrimary : this.theme.textSecondary)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -146,80 +134,77 @@ export struct ThreadQuickList {
 
       Text(preview)
         .fontFamily(NuonuoFont.SANS)
-        .fontSize(this.theme.fs(12.5))
-        .fontColor(this.theme.textSecondary)
+        .fontSize(this.theme.fs(12))
+        .fontColor(this.theme.textTertiary)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+    .padding({ left: 13, right: 13, top: 10, bottom: 10 })
+    .backgroundColor(isActive ? this.theme.card : Color.Transparent)
+    .borderRadius(14)
+    .border({
+      width: isActive ? 0.85 : 0,
+      color: isActive ? this.theme.hairline : Color.Transparent
+    })
+    .shadow(isActive ? this.theme.cardShadow() : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 })
+    .onClick(() => {
+      onTap();
+    })
   }
 
   build() {
     Column({ space: NuonuoSpace.SM }) {
-      Row({ space: NuonuoSpace.SM }) {
-        Text('会话')
-          .fontFamily(NuonuoFont.SERIF)
-          .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
+      if (this.showHeader) {
+        Row({ space: NuonuoSpace.SM }) {
+          Text('会话')
+            .fontFamily(NuonuoFont.SERIF)
+            .fontSize(this.theme.fs(20))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
 
-        Blank()
+          Blank()
 
-        Button() {
-          Row({ space: 4 }) {
-            LucideIcon({ name: 'plus', iconSize: 14, tintColor: this.theme.onBrand })
-            Text(this.creating ? '创建中' : '新建侧聊')
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(12))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.onBrand)
+          // Figma v27 clean 32x32 circular white-bordered "+" button
+          Stack({ alignContent: Alignment.Center }) {
+            LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
           }
+          .width(32)
+          .height(32)
+          .borderRadius(16)
+          .backgroundColor(this.theme.card)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .enabled(!this.creating)
+          .accessibilityText('新建侧聊')
+          .onClick(() => {
+            this.createAndOpenSideChat();
+            this.onCreateSide();
+          })
         }
-        .type(ButtonType.Capsule)
-        .height(32)
-        .padding({ left: 11, right: 13 })
-        .backgroundColor(this.theme.brand)
-        .enabled(!this.creating)
-        .onClick(() => {
-          this.createAndOpenSideChat();
-          this.onCreateSide();
-        })
+        .width('100%')
+        .padding({ left: 16, right: 16, top: this.embeddedSidebar ? 8 : 10, bottom: 2 })
       }
-      .width('100%')
-      .padding({ left: NuonuoSpace.BASE, right: NuonuoSpace.BASE, top: this.embeddedSidebar ? NuonuoSpace.SM : 4 })
 
-      List({ space: 6 }) {
+      List({ space: 4 }) {
         // Pinned Main Conversation
         ForEach(
           [`main_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}_${this.chat.activeMessages.length}`],
           (_mainKey: string) => {
             HdsListItem({
-              hdsListItemCard: {
-                prefixItem: new PrefixCustomBuilder(() => {
-                  this.renderMainIcon();
-                }),
-                textItem: {
-                  customBuilder: () => {
-                    this.renderThreadTextBody(
-                      `${this.session.getAssistantName()} · 主聊`,
-                      this.resolveMainPreview(),
-                      this.resolveMainTime(),
-                      this.chat.activeConversationId === this.session.getMainConversationId()
-                    );
+              customItemBuilder: () => {
+                this.renderThreadRow(
+                  `${this.session.getAssistantName()} · 主聊`,
+                  this.resolveMainPreview(),
+                  this.resolveMainTime(),
+                  this.chat.activeConversationId === this.session.getMainConversationId(),
+                  true,
+                  () => {
+                    const mainConv: ConversationItem | null = this.chat.getMainConversation();
+                    this.onSelectMain(mainConv !== null ? mainConv.id : this.session.getMainConversationId());
                   }
-                },
-                cardBackgroundColor: this.chat.activeConversationId === this.session.getMainConversationId()
-                  ? this.theme.brandSoft
-                  : this.theme.card,
-                cardBorderRadius: NuonuoRadius.MD,
-                cardPrefixMargin: 12,
-                cardSuffixMargin: 12,
-                onClick: () => {
-                  const mainConv: ConversationItem | null = this.chat.getMainConversation();
-                  this.onSelectMain(mainConv !== null ? mainConv.id : this.session.getMainConversationId());
-                }
+                );
               },
               isSelected: this.chat.activeConversationId === this.session.getMainConversationId(),
               listItemStateStyles: {
@@ -234,32 +219,20 @@ export struct ThreadQuickList {
         // Side Conversations & External Channels
         ForEach(this.chat.getSideConversations(), (conv: ConversationItem) => {
           HdsListItem({
-            hdsListItemCard: {
-              prefixItem: new PrefixCustomBuilder(() => {
-                this.renderSideIcon();
-              }),
-              textItem: {
-                customBuilder: () => {
-                  this.renderThreadTextBody(
-                    conv.title && conv.title.trim().length > 0 ? conv.title.trim() : '未命名侧聊',
-                    this.normalizePreview(
-                      conv.lastMessage || '',
-                      conv.source ? `来自 ${conv.source}` : '点击进入侧聊'
-                    ),
-                    FormatUtil.shortRelativeTime(conv.updatedAt),
-                    this.chat.activeConversationId === conv.id
-                  );
+            customItemBuilder: () => {
+              this.renderThreadRow(
+                conv.title && conv.title.trim().length > 0 ? conv.title.trim() : '未命名侧聊',
+                this.normalizePreview(
+                  conv.lastMessage || '',
+                  conv.source ? `来自 ${conv.source}` : '点击进入侧聊'
+                ),
+                FormatUtil.shortRelativeTime(conv.updatedAt),
+                this.chat.activeConversationId === conv.id,
+                false,
+                () => {
+                  this.onSelectSide(conv);
                 }
-              },
-              cardBackgroundColor: this.chat.activeConversationId === conv.id
-                ? this.theme.brandSoft
-                : this.theme.card,
-              cardBorderRadius: NuonuoRadius.MD,
-              cardPrefixMargin: 12,
-              cardSuffixMargin: 12,
-              onClick: () => {
-                this.onSelectSide(conv);
-              }
+              );
             },
             isSelected: this.chat.activeConversationId === conv.id,
             swipeActionOptions: {
@@ -280,7 +253,7 @@ export struct ThreadQuickList {
       }
       .layoutWeight(1)
       .width('100%')
-      .padding({ bottom: NuonuoSpace.SM })
+      .padding({ left: 12, right: 12, top: 4, bottom: NuonuoSpace.SM })
       .scrollBar(BarState.Off)
     }
     .width('100%')

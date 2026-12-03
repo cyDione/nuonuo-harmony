@@ -7,9 +7,15 @@ import {
   LengthMetrics,
   SegmentButtonV2Items,
   Size,
-  TabSegmentButtonV2
+  TabSegmentButtonV2,
+  TextModifier
 } from '@kit.ArkUI';
-import { ArtifactItem, FeedItem, RootTab } from '../../core/api/Models';
+import {
+  HdsListItemCard,
+  PrefixCustomBuilder,
+  SuffixTextAndArrow
+} from '@kit.UIDesignKit';
+import { ArtifactItem, CompanionSheetTab, FeedItem, RootTab } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
 import { ChatStore } from '../../core/store/ChatStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
@@ -31,9 +37,13 @@ import { FormatUtil } from '../../shared/utils/FormatUtil';
 const ARTIFACT_CATEGORIES: Array<string> = ['全部', '网页', '文档', '表格', '图片'];
 
 /**
- * Tab 1 "动态" (What happened):
- * - Native TabSegmentButtonV2 switches between Feed stream & Artifacts Archive.
- * - Artifacts Archive uses API 26 LazyVWaterFlowLayout + ContainerReader (2-col phone / 3-col unfolded).
+ * Tab 1 "动态与归档" (What happened) aligned with Figma v27 05_Feed_Artifacts_Daylight:
+ * - Native TabSegmentButtonV2 with live artifact count ("动态流" | "成果归档 · N").
+ * - 3-tier editorial reading cadence in Feed stream:
+ *   1) Featured Serif Briefing Card (first item — calm porcelain card, zero button clutter).
+ *   2) Unified 20vp grouped HdsListItemCard for secondary notices & pending external memories.
+ *   3) Recent Delivered Artifacts 2-column compact porcelain preview grid.
+ * - Full Artifacts Archive tab powered by API 26 LazyVWaterFlowLayout + ContainerReader.
  */
 @ComponentV2
 export struct FeedPage {
@@ -51,17 +61,30 @@ export struct FeedPage {
   @Local private refreshing: boolean = false;
   @Local private containerSize: Size = { width: 390, height: 0 };
   @Local private widthBp: WidthBreakpoint = WidthBreakpoint.WIDTH_SM;
-
-  private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
+  @Local private segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '动态流' },
     { text: '成果归档' }
   ]);
 
   aboutToAppear(): void {
+    this.syncSegmentLabels();
     if (this.session.authenticated) {
       this.companion.refreshFeed().catch(() => {});
       this.companion.refreshArtifacts().catch(() => {});
     }
+  }
+
+  @Monitor('companion.artifacts.length')
+  onArtifactsCountChange(): void {
+    this.syncSegmentLabels();
+  }
+
+  private syncSegmentLabels(): void {
+    const count: number = this.companion.artifacts.length;
+    this.segmentItems = new SegmentButtonV2Items([
+      { text: '动态流' },
+      { text: count > 0 ? `成果归档 · ${count}` : '成果归档' }
+    ]);
   }
 
   private async handleRefresh(): Promise<void> {
@@ -106,6 +129,21 @@ export struct FeedPage {
     return 'file_text';
   }
 
+  private resolveArtifactTint(item: ArtifactItem): string {
+    const cat: string = FormatUtil.artifactCategory(item.name, item.text);
+    if (cat === '表格') return this.theme.success;
+    if (cat === '网页') return this.theme.brand;
+    return this.theme.brand;
+  }
+
+  private resolveArtifactMeta(item: ArtifactItem): string {
+    const cat: string = FormatUtil.artifactCategory(item.name, item.text);
+    const ext: string = FormatUtil.fileExtension(item.name);
+    const label: string = ext.length > 0 ? `${ext} ${cat}` : cat;
+    const when: string = FormatUtil.shortRelativeTime(item.createdAt);
+    return when.length > 0 ? `${label} · ${when}` : label;
+  }
+
   private runFeedAction(sayText: string): void {
     if (!this.session.authenticated || sayText.trim().length === 0) {
       return;
@@ -122,8 +160,176 @@ export struct FeedPage {
   }
 
   @Builder
+  private renderBareIcon(iconName: string, tint?: string) {
+    Stack({ alignContent: Alignment.Center }) {
+      LucideIcon({
+        name: iconName,
+        iconSize: 18,
+        tintColor: tint && tint.length > 0 ? tint : this.theme.textSecondary
+      })
+    }
+    .width(22)
+    .height(22)
+  }
+
+  @Builder
+  private renderFeedContextMenu(item: FeedItem) {
+    Menu() {
+      if (item.action !== undefined && item.action !== null && item.action.label.length > 0) {
+        MenuItem({ content: item.action.label })
+          .onClick(() => {
+            this.runFeedAction(item.action?.say ?? '');
+          })
+      }
+      MenuItem({ content: item.saved ? '取消收藏' : '收藏' })
+        .onClick(() => {
+          this.companion.saveFeed(item.id, !item.saved).catch(() => {});
+        })
+      MenuItem({ content: '忽略此条' })
+        .onClick(() => {
+          this.companion.dismissFeed(item.id).catch(() => {});
+        })
+    }
+  }
+
+  @Builder
+  private renderFeaturedBriefing(item: FeedItem) {
+    Column({ space: 9 }) {
+      Row({ space: 6 }) {
+        Text(`${item.seen ? '已归档' : '最新简报'} · ${FormatUtil.relativeTime(item.at)}`)
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(11.5))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.brand)
+          .fontFeature(NuonuoFont.TABULAR_NUMS)
+          .layoutWeight(1)
+
+        if (item.saved) {
+          Text('已收藏')
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(11))
+            .fontColor(this.theme.textTertiary)
+        }
+      }
+      .width('100%')
+
+      Text(item.title)
+        .fontFamily(NuonuoFont.SERIF)
+        .fontSize(this.theme.fs(18.5))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.theme.textPrimary)
+        .lineHeight(this.theme.fs(26))
+        .width('100%')
+
+      Text(item.text)
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(13.5))
+        .fontColor(this.theme.textSecondary)
+        .lineHeight(this.theme.fs(21))
+        .maxLines(3)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      if (item.card !== undefined && item.card !== null) {
+        Row({ space: NuonuoSpace.MD }) {
+          Column({ space: 2 }) {
+            if (item.card.label && item.card.label.length > 0) {
+              Text(item.card.label)
+                .fontSize(this.theme.fs(11.5))
+                .fontColor(this.theme.textTertiary)
+            }
+            Text(`${FormatUtil.formatThousands(item.card.value)}${item.card.unit ?? ''}`)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(20))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textPrimary)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
+          }
+          .alignItems(HorizontalAlign.Start)
+
+          Blank()
+
+          if (item.card.note && item.card.note.length > 0) {
+            Text(item.card.note)
+              .fontSize(this.theme.fs(11.5))
+              .fontColor(this.theme.brand)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+              .backgroundColor(this.theme.brandSoft)
+              .borderRadius(NuonuoRadius.PILL)
+          }
+        }
+        .width('100%')
+        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+        .backgroundColor(this.theme.canvas)
+        .borderRadius(12)
+      }
+
+      if (item.action !== undefined && item.action !== null && item.action.label.length > 0) {
+        Row({ space: 4 }) {
+          Text(item.action.label)
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(12.5))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.brand)
+          LucideIcon({ name: 'chevron_right', iconSize: 13, tintColor: this.theme.brand })
+        }
+        .padding({ top: 2 })
+        .onClick(() => {
+          this.runFeedAction(item.action?.say ?? '');
+        })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 17, right: 17, top: 16, bottom: 16 })
+    .backgroundColor(this.theme.card)
+    .borderRadius(20)
+    .border({ width: 0.85, color: this.theme.hairline })
+    .shadow(this.theme.cardShadow())
+    .bindContextMenu(this.renderFeedContextMenu(item), ResponseType.LongPress)
+  }
+
+  @Builder
+  private renderCompactArtifactTile(art: ArtifactItem) {
+    Column({ space: 7 }) {
+      LucideIcon({
+        name: this.resolveArtifactIcon(art),
+        iconSize: 17,
+        tintColor: this.resolveArtifactTint(art)
+      })
+
+      Text(art.title || art.name)
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(14))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.theme.textPrimary)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .lineHeight(this.theme.fs(20))
+
+      Text(this.resolveArtifactMeta(art))
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(11.5))
+        .fontColor(this.theme.textTertiary)
+        .fontFeature(NuonuoFont.TABULAR_NUMS)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 15, right: 15, top: 14, bottom: 14 })
+    .backgroundColor(this.theme.card)
+    .borderRadius(18)
+    .border({ width: 0.85, color: this.theme.hairline })
+    .shadow(this.theme.cardShadow())
+    .onClick(() => {
+      AppRouter.get().openArtifactPreview(art.id, art.title || art.name);
+    })
+  }
+
+  @Builder
   private renderFeedList() {
-    Column({ space: NuonuoSpace.MD }) {
+    Column({ space: 14 }) {
       if (this.companion.feedUnseen > 0) {
         Row({ space: NuonuoSpace.SM }) {
           Text(`${this.companion.feedUnseen} 条未读动态`)
@@ -138,8 +344,9 @@ export struct FeedPage {
             .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
             .fontColor(this.theme.textSecondary)
             .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-            .backgroundColor(this.theme.subtle)
+            .backgroundColor(this.theme.card)
             .borderRadius(NuonuoRadius.PILL)
+            .border({ width: 0.75, color: this.theme.hairline })
             .onClick(() => {
               this.companion.markFeedSeen().catch(() => {});
             })
@@ -147,7 +354,9 @@ export struct FeedPage {
         .width('100%')
       }
 
-      if (this.companion.feedItems.length === 0) {
+      if (this.companion.feedItems.length === 0 &&
+        this.companion.pendingMemories.length === 0 &&
+        this.companion.artifacts.length === 0) {
         Column({ space: 10 }) {
           LucideIcon({ name: 'book_open', iconSize: 28, tintColor: this.theme.textTertiary })
           Text('暂无新的简报与动态')
@@ -166,116 +375,149 @@ export struct FeedPage {
         .padding({ top: 72, bottom: 48 })
         .alignItems(HorizontalAlign.Center)
       } else {
-        ForEach(this.companion.feedItems, (item: FeedItem) => {
-          Column({ space: 10 }) {
-            Row({ space: 8 }) {
-              if (!item.seen) {
-                Column()
-                  .width(7)
-                  .height(7)
-                  .borderRadius(4)
-                  .backgroundColor(this.theme.brand)
-              }
-              Text(item.title)
-                .fontFamily(NuonuoFont.SERIF)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-                .layoutWeight(1)
-              Text(FormatUtil.relativeTime(item.at))
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(11.5))
-                .fontColor(this.theme.textTertiary)
-                .fontFeature(NuonuoFont.TABULAR_NUMS)
-            }
-            .width('100%')
+        // Tier 1: Featured Serif Briefing Card (first item)
+        if (this.companion.feedItems.length > 0) {
+          this.renderFeaturedBriefing(this.companion.feedItems[0]);
+        }
 
-            Text(item.text)
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.BODY))
-              .fontColor(this.theme.textSecondary)
-              .lineHeight(this.theme.fs(NuonuoTypeScale.BODY_LINE_HEIGHT))
+        // Tier 2: Grouped Compact Notices Card (remaining feed items + pending memory fast-review prompt)
+        if (this.companion.feedItems.length > 1 || this.companion.pendingMemories.length > 0) {
+          Column() {
+            ForEach(this.companion.feedItems.slice(1), (item: FeedItem, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Row()
+                    .width('100%')
+                    .height(0.65)
+                    .backgroundColor(this.theme.hairline)
+                    .margin({ left: 50, right: 16 })
+                }
 
-            if (item.card !== undefined && item.card !== null) {
-              Row({ space: NuonuoSpace.MD }) {
-                Column({ space: 2 }) {
-                  if (item.card.label && item.card.label.length > 0) {
-                    Text(item.card.label)
-                      .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                      .fontColor(this.theme.textTertiary)
+                HdsListItemCard({
+                  prefixItem: new PrefixCustomBuilder(() => {
+                    this.renderBareIcon('activity');
+                  }),
+                  textItem: {
+                    primaryText: {
+                      text: item.title,
+                      modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
+                    },
+                    secondaryText: {
+                      text: `${item.text.replace(/\s+/g, ' ').trim()} · ${FormatUtil.shortRelativeTime(item.at)}`,
+                      modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(11.5))
+                    }
+                  },
+                  suffixItem: new SuffixTextAndArrow(
+                    {
+                      text: item.seen ? '已读' : '查看',
+                      modifier: new TextModifier()
+                        .fontColor(item.seen ? this.theme.textTertiary : this.theme.success)
+                        .fontSize(this.theme.fs(12))
+                    },
+                    { color: this.theme.textTertiary }
+                  ),
+                  cardBackgroundColor: Color.Transparent,
+                  cardBorderRadius: 0,
+                  cardPrefixMargin: 16,
+                  cardSuffixMargin: 14,
+                  onClick: () => {
+                    if (item.action !== undefined && item.action !== null && item.action.say.length > 0) {
+                      this.runFeedAction(item.action.say);
+                    }
                   }
-                  Text(`${FormatUtil.formatThousands(item.card.value)}${item.card.unit ?? ''}`)
-                    .fontFamily(NuonuoFont.SANS)
-                    .fontSize(this.theme.fs(22))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.theme.textPrimary)
-                    .fontFeature(NuonuoFont.TABULAR_NUMS)
-                }
-                .alignItems(HorizontalAlign.Start)
-
-                Blank()
-
-                if (item.card.note && item.card.note.length > 0) {
-                  Text(item.card.note)
-                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                    .fontColor(this.theme.brand)
-                    .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-                    .backgroundColor(this.theme.brandSoft)
-                    .borderRadius(NuonuoRadius.PILL)
-                }
+                })
               }
-              .width('100%')
-              .padding(NuonuoSpace.MD)
-              .backgroundColor(this.theme.subtle)
-              .borderRadius(NuonuoRadius.SM)
-            }
+              .bindContextMenu(this.renderFeedContextMenu(item), ResponseType.LongPress)
+            }, (item: FeedItem) => `${item.id}_${item.saved}_${item.seen}`)
 
-            Row({ space: 10 }) {
-              if (item.action !== undefined && item.action !== null && item.action.label.length > 0) {
-                Button(item.action.label)
-                  .type(ButtonType.Capsule)
-                  .height(34)
-                  .padding({ left: 14, right: 14 })
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.theme.onBrand)
-                  .backgroundColor(this.theme.brand)
+            if (this.companion.pendingMemories.length > 0) {
+              if (this.companion.feedItems.length > 1) {
+                Row()
+                  .width('100%')
+                  .height(0.65)
+                  .backgroundColor(this.theme.hairline)
+                  .margin({ left: 50, right: 16 })
+              }
+              HdsListItemCard({
+                prefixItem: new PrefixCustomBuilder(() => {
+                  this.renderBareIcon('sparkles');
+                }),
+                textItem: {
+                  primaryText: {
+                    text: `${this.companion.pendingMemories.length} 条外部记忆待确认`,
+                    modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
+                  },
+                  secondaryText: {
+                    text: '来自外部线索 · 点击去「它是谁」快审',
+                    modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(11.5))
+                  }
+                },
+                suffixItem: new SuffixTextAndArrow(
+                  {
+                    text: '快审',
+                    modifier: new TextModifier().fontColor(this.theme.warning).fontSize(this.theme.fs(12))
+                  },
+                  { color: this.theme.textTertiary }
+                ),
+                cardBackgroundColor: Color.Transparent,
+                cardBorderRadius: 0,
+                cardPrefixMargin: 16,
+                cardSuffixMargin: 14,
+                onClick: () => {
+                  this.session.openCompanion(CompanionSheetTab.IDENTITY);
+                }
+              })
+            }
+          }
+          .width('100%')
+          .backgroundColor(this.theme.card)
+          .borderRadius(20)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.cardShadow())
+          .clip(true)
+        }
+
+        // Tier 3: Recent Delivered Artifacts preview grid (Figma 05_Feed)
+        if (this.companion.artifacts.length > 0) {
+          Column({ space: 10 }) {
+            Row() {
+              Text('最近交付成果')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(12))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textTertiary)
+              Blank()
+              if (this.companion.artifacts.length > 2) {
+                Text('全部归档 ›')
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(12))
+                  .fontColor(this.theme.textSecondary)
                   .onClick(() => {
-                    this.runFeedAction(item.action?.say ?? '');
+                    this.subTab = 1;
                   })
               }
-
-              Blank()
-
-              Button(item.saved ? '已收藏' : '收藏')
-                .type(ButtonType.Capsule)
-                .height(32)
-                .fontSize(this.theme.fs(12))
-                .fontColor(item.saved ? this.theme.brand : this.theme.textSecondary)
-                .backgroundColor(item.saved ? this.theme.brandSoft : this.theme.subtle)
-                .onClick(() => {
-                  this.companion.saveFeed(item.id, !item.saved).catch(() => {});
-                })
-
-              Button('忽略')
-                .type(ButtonType.Capsule)
-                .height(32)
-                .fontSize(this.theme.fs(12))
-                .fontColor(this.theme.textTertiary)
-                .backgroundColor(this.theme.subtle)
-                .onClick(() => {
-                  this.companion.dismissFeed(item.id).catch(() => {});
-                })
             }
             .width('100%')
+            .padding({ left: 2, right: 2 })
+
+            Row({ space: 10 }) {
+              ForEach(this.companion.artifacts.slice(0, 2), (art: ArtifactItem) => {
+                Column() {
+                  this.renderCompactArtifactTile(art);
+                }
+                .layoutWeight(1)
+              }, (art: ArtifactItem) => art.id)
+
+              if (this.companion.artifacts.length === 1) {
+                Blank().layoutWeight(1)
+              }
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
-          .padding(NuonuoSpace.BASE)
-          .backgroundColor(this.theme.card)
-          .borderRadius(NuonuoRadius.LG)
-          .border({ width: 0.65, color: this.theme.hairline })
-        }, (item: FeedItem) => `${item.id}_${item.saved}_${item.seen}`)
+        }
       }
     }
     .width('100%')
@@ -292,8 +534,12 @@ export struct FeedPage {
             .fontWeight(this.selectedCategory === cat ? FontWeight.Medium : FontWeight.Normal)
             .fontColor(this.selectedCategory === cat ? this.theme.onBrand : this.theme.textSecondary)
             .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-            .backgroundColor(this.selectedCategory === cat ? this.theme.brand : this.theme.subtle)
+            .backgroundColor(this.selectedCategory === cat ? this.theme.brand : this.theme.card)
             .borderRadius(NuonuoRadius.PILL)
+            .border({
+              width: this.selectedCategory === cat ? 0 : 0.75,
+              color: this.theme.hairline
+            })
             .onClick(() => {
               this.selectedCategory = cat;
             })
@@ -368,71 +614,7 @@ export struct FeedPage {
               } else {
                 LazyVWaterFlowLayout() {
                   ForEach(this.getFilteredArtifacts(), (art: ArtifactItem) => {
-                    Column({ space: 10 }) {
-                      Row({ space: 8 }) {
-                        Stack({ alignContent: Alignment.Center }) {
-                          LucideIcon({
-                            name: this.resolveArtifactIcon(art),
-                            iconSize: 16,
-                            tintColor: this.theme.brand
-                          })
-                        }
-                        .width(32)
-                        .height(32)
-                        .borderRadius(10)
-                        .backgroundColor(this.theme.brandSoft)
-
-                        Blank()
-
-                        Text(FormatUtil.fileExtension(art.name))
-                          .fontFamily(NuonuoFont.SANS)
-                          .fontSize(this.theme.fs(10.5))
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(this.theme.textSecondary)
-                          .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-                          .backgroundColor(this.theme.subtle)
-                          .borderRadius(6)
-                      }
-                      .width('100%')
-
-                      Text(art.title || art.name)
-                        .fontFamily(NuonuoFont.SANS)
-                        .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(this.theme.textPrimary)
-                        .maxLines(3)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                        .lineHeight(this.theme.fs(20))
-
-                      Text(art.name)
-                        .fontFamily(NuonuoFont.SANS)
-                        .fontSize(this.theme.fs(11.5))
-                        .fontColor(this.theme.textTertiary)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-                      Row() {
-                        Text(FormatUtil.fileSize(art.size))
-                          .fontSize(this.theme.fs(11))
-                          .fontColor(this.theme.textTertiary)
-                          .fontFeature(NuonuoFont.TABULAR_NUMS)
-                        Blank()
-                        Text(FormatUtil.relativeTime(art.createdAt))
-                          .fontSize(this.theme.fs(11))
-                          .fontColor(this.theme.textTertiary)
-                          .fontFeature(NuonuoFont.TABULAR_NUMS)
-                      }
-                      .width('100%')
-                    }
-                    .width('100%')
-                    .alignItems(HorizontalAlign.Start)
-                    .padding(NuonuoSpace.MD)
-                    .backgroundColor(this.theme.card)
-                    .borderRadius(NuonuoRadius.MD)
-                    .border({ width: 0.65, color: this.theme.hairline })
-                    .onClick(() => {
-                      AppRouter.get().openArtifactPreview(art.id, art.title || art.name);
-                    })
+                    this.renderCompactArtifactTile(art);
                   }, (art: ArtifactItem) => art.id)
                 }
                 .columnsTemplate(this.resolveWaterFlowTemplate())
@@ -442,12 +624,12 @@ export struct FeedPage {
               }
             }
           }
-          .space(LengthMetrics.vp(NuonuoSpace.BASE))
+          .space(LengthMetrics.vp(14))
           .width('100%')
-          .constraintSize({ maxWidth: 820 })
+          .constraintSize({ maxWidth: 760 })
           .padding({
-            left: NuonuoSpace.BASE,
-            right: NuonuoSpace.BASE,
+            left: 18,
+            right: 18,
             top: this.topContentPadding,
             bottom: this.bottomDockClearance + 24
           })

@@ -100,29 +100,38 @@ export struct WelcomeView {
       Column() {
         Blank()
 
-        // Center hero: official Mochi + serif greeting
-        Column({ space: NuonuoSpace.LG }) {
-          MochiMascot({
-            status: this.scanning || this.session.connecting ? MochiStatus.WORKING : MochiStatus.IDLE,
-            orbSize: 108,
-            enableGlow: true,
-            reduceMotion: this.session.reduceMotion
-          })
+        // Center hero: Figma v27 104x104 porcelain white medallion + official Mochi + 28fp serif greeting
+        Column({ space: 28 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            MochiMascot({
+              status: this.scanning || this.session.connecting ? MochiStatus.WORKING : MochiStatus.IDLE,
+              orbSize: 58,
+              enableGlow: true,
+              reduceMotion: this.session.reduceMotion
+            })
+          }
+          .width(104)
+          .height(104)
+          .borderRadius(52)
+          .backgroundColor(this.theme.topBarButtonBg)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.floatingShadow())
 
-          Column({ space: 10 }) {
-            Text('你好，我是糯糯')
+          Column({ space: 12 }) {
+            Text('你好，我是糯糯。')
               .fontFamily(NuonuoFont.SERIF)
-              .fontSize(this.theme.fs(NuonuoTypeScale.HERO_SERIF))
+              .fontSize(this.theme.fs(28))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
-              .lineHeight(this.theme.fs(NuonuoTypeScale.HERO_LINE_HEIGHT))
+              .lineHeight(this.theme.fs(38))
 
-            Text('随身连接的自托管个人 AI 伴侣\n对话、审批与日常进度尽在掌心')
+            Text('连上你自托管的糯糯服务，就能随时聊天、按住语音键直发，并第一时间点头确认重要动作。')
               .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontSize(this.theme.fs(14.5))
               .fontColor(this.theme.textSecondary)
-              .lineHeight(this.theme.fs(22))
+              .lineHeight(this.theme.fs(23))
               .textAlign(TextAlign.Center)
+              .constraintSize({ maxWidth: 294 })
           }
           .alignItems(HorizontalAlign.Center)
         }
@@ -148,50 +157,46 @@ export struct WelcomeView {
 
         Blank()
 
-        // Action deck
+        // Action deck (Figma 01_Welcome: 50vp primary coral pill + pure white bordered iconless secondary pill)
         Column({ space: NuonuoSpace.MD }) {
           Button() {
             Row({ space: NuonuoSpace.SM }) {
               LucideIcon({ name: 'scan_line', iconSize: 18, tintColor: this.theme.onBrand })
-              Text(this.scanning || this.session.connecting ? '正在配对连接…' : '扫码配对')
+              Text(this.scanning || this.session.connecting ? '正在配对连接…' : '扫码配对（推荐）')
                 .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(15.5))
+                .fontSize(this.theme.fs(15))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.onBrand)
             }
           }
           .type(ButtonType.Capsule)
           .width('100%')
-          .height(52)
+          .height(50)
           .backgroundColor(this.theme.brand)
           .enabled(!this.scanning && !this.session.connecting)
           .onClick(() => {
             this.launchQrPairing();
           })
 
-          Button() {
-            Row({ space: NuonuoSpace.SM }) {
-              LucideIcon({ name: 'server', iconSize: 18, tintColor: this.theme.textPrimary })
-              Text('手动输入地址或密码')
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(15))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-            }
-          }
-          .type(ButtonType.Capsule)
-          .width('100%')
-          .height(50)
-          .backgroundColor(this.theme.subtle)
-          .border({ width: 0.65, color: this.theme.hairline })
-          .onClick(() => {
-            this.welcomeStack.pushPathByName(WELCOME_CONNECT_ROUTE, null, true);
-          })
+          Button('手动输入地址或密码')
+            .type(ButtonType.Capsule)
+            .width('100%')
+            .height(50)
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(14.5))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textPrimary)
+            .backgroundColor(this.theme.card)
+            .border({ width: 0.85, color: this.theme.hairline })
+            .shadow(this.theme.cardShadow())
+            .onClick(() => {
+              this.welcomeStack.pushPathByName(WELCOME_CONNECT_ROUTE, null, true);
+            })
 
           // Subtle opt-in local visual preview entry (defaults strictly to false)
           Text('先本地预览界面')
             .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+            .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textTertiary)
             .padding({ top: 10, bottom: 8, left: 16, right: 16 })
             .onClick(() => {
@@ -212,10 +217,7 @@ export struct WelcomeView {
       .padding({ top: WindowUtil.get().topSafeAreaVp })
       .linearGradient({
         direction: GradientDirection.Bottom,
-        colors: [
-          [this.theme.canvasGlow, 0.0],
-          [this.theme.canvas, 1.0]
-        ]
+        colors: this.theme.canvasGradientColors()
       })
     }
     .mode(NavigationMode.Stack)

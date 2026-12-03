@@ -8,7 +8,6 @@ import {
 import {
   HdsListItemCard,
   HdsNavigation,
-  PrefixCustomBuilder,
   SuffixTextAndArrow
 } from '@kit.UIDesignKit';
 import { ActivityTimeline, TimelineStepItem } from '../../core/api/ActivityTimeline';
@@ -429,8 +428,9 @@ export struct CompanionSheet {
     .alignItems(HorizontalAlign.Start)
     .padding(NuonuoSpace.BASE)
     .backgroundColor(this.theme.card)
-    .borderRadius(NuonuoRadius.LG)
-    .border({ width: 0.65, color: this.theme.hairline })
+    .borderRadius(20)
+    .border({ width: 0.85, color: this.theme.hairline })
+    .shadow(this.theme.cardShadow())
     .onClick(() => {
       this.pushActivityDetail(ticket.id);
     })
@@ -589,217 +589,251 @@ export struct CompanionSheet {
     .width('100%')
   }
 
-  @Builder
-  private renderMemoryIcon() {
-    Stack({ alignContent: Alignment.Center }) {
-      LucideIcon({ name: 'book_open', iconSize: 16, tintColor: this.theme.brand })
+  private resolvePersonaQuote(): string {
+    const raw: string = (this.companion.persona?.personality || this.companion.mood?.summary || '').trim();
+    const cleaned: string = raw.replace(/^[“"「]+|[”"」]+$/g, '').trim();
+    if (cleaned.length > 0) {
+      return `“${cleaned}”`;
     }
-    .width(34)
-    .height(34)
-    .borderRadius(17)
-    .backgroundColor(this.theme.brandSoft)
+    return '“直率克制，先说结论，记住你在意的小事。”';
+  }
+
+  private resolveIdentityFooterLine(): string {
+    const moodPart: string = this.companion.mood !== null && this.companion.mood.stance.name.length > 0
+      ? `当前心境：${this.companion.mood.stance.name}`
+      : '当前心境：平稳陪伴';
+    const summaryPart: string = this.companion.mood !== null && this.companion.mood.summary.trim().length > 0 &&
+      this.companion.persona?.personality && this.companion.persona.personality.trim().length > 0
+      ? this.companion.mood.summary.trim()
+      : `长期记忆 ${this.companion.activeMemories.length} 条`;
+    return `${moodPart} · ${summaryPart}`;
+  }
+
+  private resolveMemoryDraft(mem: MemoryItem): string {
+    return this.editingMemoryId === mem.id ? this.editingMemoryDraft : mem.text;
   }
 
   @Builder
   private renderIdentityTab() {
-    Column({ space: NuonuoSpace.MD }) {
-      // Top: Persona & Mood light-peek summary card (pushes full-screen MOOD_DETAIL)
-      Column() {
-        Column({ space: 10 }) {
-          Row({ space: NuonuoSpace.MD }) {
-            MochiMascot({
-              status: this.session.mochiStatus,
-              orbSize: 48,
-              enableGlow: false,
-              reduceMotion: this.session.reduceMotion
-            })
+    Column({ space: 14 }) {
+      // Top: Figma 04_CompanionSheet editorial Serif quote card ("个性与心境 · 细调 >")
+      Column({ space: 10 }) {
+        Row() {
+          Text('个性与心境')
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.brand)
 
-            Column({ space: 3 }) {
-              Row({ space: 8 }) {
-                Text(this.companion.persona?.name || this.session.getAssistantName())
-                  .fontFamily(NuonuoFont.SERIF)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.theme.textPrimary)
+          Blank()
 
-                if (this.companion.mood !== null && this.companion.mood.stance.name.length > 0) {
-                  Text(this.companion.mood.stance.name)
-                    .fontFamily(NuonuoFont.SANS)
-                    .fontSize(this.theme.fs(11.5))
-                    .fontColor(this.theme.brand)
-                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                    .backgroundColor(this.theme.brandSoft)
-                    .borderRadius(NuonuoRadius.PILL)
-                }
-              }
-
-              Text(this.companion.mood?.summary || this.companion.persona?.personality || '点击查看与调整糯糯的个性、语气与心境状态')
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontColor(this.theme.textSecondary)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
-
-            LucideIcon({ name: 'chevron_right', iconSize: 18, tintColor: this.theme.textTertiary })
+          Row({ space: 2 }) {
+            Text('细调')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(12))
+              .fontColor(this.theme.textTertiary)
+            LucideIcon({ name: 'chevron_right', iconSize: 13, tintColor: this.theme.textTertiary })
           }
-          .width('100%')
+          .alignItems(VerticalAlign.Center)
         }
         .width('100%')
-        .padding(NuonuoSpace.BASE)
-        .backgroundColor(this.theme.card)
-        .borderRadius(NuonuoRadius.LG)
-        .border({ width: 0.65, color: this.theme.hairline })
-        .onClick(() => {
-          this.pushMoodDetail();
-        })
+
+        Text(this.resolvePersonaQuote())
+          .fontFamily(NuonuoFont.SERIF)
+          .fontSize(this.theme.fs(17.5))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textPrimary)
+          .lineHeight(this.theme.fs(26))
+          .maxLines(3)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+
+        Text(this.resolveIdentityFooterLine())
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(12.5))
+          .fontColor(this.theme.textSecondary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
       }
       .width('100%')
-      .padding({ left: 12, right: 12 })
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 17, right: 17, top: 15, bottom: 16 })
+      .backgroundColor(this.theme.card)
+      .borderRadius(20)
+      .border({ width: 0.85, color: this.theme.hairline })
+      .shadow(this.theme.cardShadow())
+      .onClick(() => {
+        this.pushMoodDetail();
+      })
 
-      // Middle: Inline fast-review for pending untrusted external memories (memory trust isolation)
+      // Middle: Inline fast-review for pending untrusted external memories (Figma 04 calm card + visible editable field)
       if (this.companion.pendingMemories.length > 0) {
         Column({ space: 10 }) {
-          Row({ space: 6 }) {
-            LucideIcon({ name: 'sparkles', iconSize: 15, tintColor: this.theme.warning })
-            Text(`外部待确认记忆 (${this.companion.pendingMemories.length})`)
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.warning)
-              .fontFeature(NuonuoFont.TABULAR_NUMS)
-          }
+          Text(`外部待确认记忆 · 信任隔离快审（${this.companion.pendingMemories.length}）`)
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(12))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.theme.textTertiary)
+            .fontFeature(NuonuoFont.TABULAR_NUMS)
+            .padding({ left: 2 })
 
           ForEach(this.companion.pendingMemories, (mem: MemoryItem) => {
-            Column({ space: 8 }) {
-              if (this.editingMemoryId === mem.id) {
-                TextInput({ text: this.editingMemoryDraft })
-                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                  .fontColor(this.theme.textPrimary)
-                  .backgroundColor(this.theme.subtle)
-                  .borderRadius(NuonuoRadius.SM)
-                  .height(42)
-                  .onChange((val: string) => {
-                    this.editingMemoryDraft = val;
-                  })
-              } else {
-                Text(mem.text)
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                  .fontColor(this.theme.textPrimary)
-                  .lineHeight(this.theme.fs(21))
-                  .onClick(() => {
-                    this.editingMemoryId = mem.id;
-                    this.editingMemoryDraft = mem.text;
-                  })
-              }
+            Column({ space: 10 }) {
+              Text(mem.createdBy ? `来源：${mem.createdBy} · 可改字后写入` : '来源：外部线索 · 可改字后写入')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(11.5))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.warning)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .backgroundColor(this.theme.warningSoft)
+                .borderRadius(NuonuoRadius.PILL)
 
-              Row({ space: 8 }) {
-                Text(mem.createdBy ? `来源：${mem.createdBy} · 点正文可改字` : '外部来源 · 点正文可改字')
-                  .fontSize(this.theme.fs(11))
-                  .fontColor(this.theme.textTertiary)
-                  .layoutWeight(1)
+              TextInput({ text: this.resolveMemoryDraft(mem) })
+                .width('100%')
+                .height(42)
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(13.5))
+                .fontColor(this.theme.textPrimary)
+                .backgroundColor(this.theme.canvas)
+                .borderRadius(12)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .padding({ left: 12, right: 12 })
+                .onChange((val: string) => {
+                  this.editingMemoryId = mem.id;
+                  this.editingMemoryDraft = val;
+                })
 
-                Button('丢弃')
+              Row({ space: 10 }) {
+                Button('确认写入长期记忆')
                   .type(ButtonType.Capsule)
-                  .height(32)
-                  .fontSize(this.theme.fs(12))
-                  .fontColor(this.theme.textSecondary)
-                  .backgroundColor(this.theme.subtle)
-                  .enabled(this.busyMemoryId !== mem.id)
-                  .onClick(() => {
-                    this.rejectMemory(mem);
-                  })
-
-                Button('确认记住')
-                  .type(ButtonType.Capsule)
-                  .height(32)
-                  .fontSize(this.theme.fs(12))
+                  .height(38)
+                  .layoutWeight(1.85)
+                  .fontSize(this.theme.fs(13))
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.theme.onBrand)
                   .backgroundColor(this.theme.brand)
                   .enabled(this.busyMemoryId !== mem.id)
                   .onClick(() => {
                     this.confirmMemory(mem);
                   })
+
+                Button('丢弃')
+                  .type(ButtonType.Capsule)
+                  .height(38)
+                  .layoutWeight(1)
+                  .fontSize(this.theme.fs(13))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.theme.textPrimary)
+                  .backgroundColor(this.theme.card)
+                  .border({ width: 0.85, color: this.theme.hairline })
+                  .enabled(this.busyMemoryId !== mem.id)
+                  .onClick(() => {
+                    this.rejectMemory(mem);
+                  })
               }
               .width('100%')
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
-            .padding(NuonuoSpace.MD)
+            .padding(15)
             .backgroundColor(this.theme.card)
-            .borderRadius(NuonuoRadius.MD)
-            .border({ width: 0.75, color: this.theme.warning })
+            .borderRadius(20)
+            .border({ width: 0.85, color: this.theme.hairline })
+            .shadow(this.theme.cardShadow())
           }, (mem: MemoryItem) => mem.id)
         }
         .width('100%')
-        .padding({ left: 12, right: 12 })
         .alignItems(HorizontalAlign.Start)
       }
 
-      // Active memory peek
+      // Active memory peek (grouped crisp porcelain card when memories exist)
       if (this.companion.activeMemories.length > 0) {
-        Column({ space: 6 }) {
+        Column({ space: 8 }) {
           Text('关于你的近期印象')
             .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+            .fontSize(this.theme.fs(12))
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textTertiary)
-            .padding({ left: 4 })
+            .padding({ left: 2 })
 
-          ForEach(this.companion.activeMemories.slice(0, 3), (mem: MemoryItem) => {
-            Row({ space: 8 }) {
-              Text('·')
-                .fontSize(this.theme.fs(14))
-                .fontColor(this.theme.brand)
-              Text(mem.text)
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                .fontColor(this.theme.textPrimary)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-            .backgroundColor(this.theme.card)
-            .borderRadius(NuonuoRadius.SM)
-            .border({ width: 0.65, color: this.theme.hairline })
-          }, (mem: MemoryItem) => mem.id)
+          Column() {
+            ForEach(this.companion.activeMemories.slice(0, 3), (mem: MemoryItem, idx: number) => {
+              Column() {
+                if (idx > 0) {
+                  Row()
+                    .width('100%')
+                    .height(0.65)
+                    .backgroundColor(this.theme.hairline)
+                    .margin({ left: 16, right: 16 })
+                }
+                Row({ space: 8 }) {
+                  Circle()
+                    .width(5)
+                    .height(5)
+                    .fill(this.theme.brand)
+                    .margin({ top: 7 })
+                  Text(mem.text)
+                    .fontFamily(NuonuoFont.SANS)
+                    .fontSize(this.theme.fs(13.5))
+                    .fontColor(this.theme.textPrimary)
+                    .lineHeight(this.theme.fs(20))
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1)
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Top)
+                .padding({ left: 16, right: 16, top: 11, bottom: 11 })
+              }
+            }, (mem: MemoryItem) => mem.id)
+          }
+          .width('100%')
+          .backgroundColor(this.theme.card)
+          .borderRadius(20)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .shadow(this.theme.cardShadow())
+          .clip(true)
         }
         .width('100%')
-        .padding({ left: 12, right: 12 })
         .alignItems(HorizontalAlign.Start)
       }
 
-      HdsListItemCard({
-        prefixItem: new PrefixCustomBuilder(() => {
-          this.renderMemoryIcon();
-        }),
-        textItem: {
-          primaryText: {
-            text: '长期记忆编年史',
-            modifier: new TextModifier().fontColor(this.theme.textPrimary)
+      // Bottom: Figma 04 iconless crisp HdsListItemCard "关于你与全部记忆 · 编年史 >"
+      Column() {
+        HdsListItemCard({
+          textItem: {
+            primaryText: {
+              text: '关于你与全部记忆',
+              modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
+            },
+            secondaryText: {
+              text: `${this.companion.activeMemories.length} 条生效 · 关于你 / 项目 / 近期 / 经验`,
+              modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
+            }
           },
-          secondaryText: {
-            text: '按 4 大分类管理糯糯记住的事实、偏好与边界',
-            modifier: new TextModifier().fontColor(this.theme.textSecondary)
+          suffixItem: new SuffixTextAndArrow(
+            {
+              text: '编年史',
+              modifier: new TextModifier().fontColor(this.theme.textSecondary).fontSize(this.theme.fs(12.5))
+            },
+            { color: this.theme.textTertiary }
+          ),
+          cardBackgroundColor: Color.Transparent,
+          cardBorderRadius: 0,
+          cardPrefixMargin: 16,
+          cardSuffixMargin: 14,
+          onClick: () => {
+            this.pushMemories();
           }
-        },
-        suffixItem: new SuffixTextAndArrow(
-          {
-            text: `${this.companion.activeMemories.length} 条`,
-            modifier: new TextModifier().fontColor(this.theme.textTertiary)
-          },
-          { color: this.theme.textTertiary }
-        ),
-        cardBackgroundColor: this.theme.card,
-        cardBorderRadius: NuonuoRadius.LG,
-        onClick: () => {
-          this.pushMemories();
-        }
-      })
+        })
+      }
+      .width('100%')
+      .backgroundColor(this.theme.card)
+      .borderRadius(20)
+      .border({ width: 0.85, color: this.theme.hairline })
+      .shadow(this.theme.cardShadow())
+      .clip(true)
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -852,8 +886,8 @@ export struct CompanionSheet {
             .width('100%')
             .constraintSize({ maxWidth: 680 })
             .padding({
-              left: this.selectedTab === 2 ? 4 : NuonuoSpace.BASE,
-              right: this.selectedTab === 2 ? 4 : NuonuoSpace.BASE,
+              left: 18,
+              right: 18,
               top: NuonuoSpace.XS,
               bottom: 40 + this.winUtil.bottomSafeAreaVp
             })
@@ -865,7 +899,10 @@ export struct CompanionSheet {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor(this.theme.canvas)
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: this.theme.canvasGradientColors()
+        })
       }
       .mode(NavigationMode.Stack)
       .hideTitleBar(true)

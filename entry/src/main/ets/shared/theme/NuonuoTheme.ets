@@ -1,6 +1,8 @@
 // Nuonuo Harmony v2 Design Tokens — 1:1 mirror of design-system/nuonuo-harmony/tokens.json
 // Crisp Porcelain White Daylight × Muse Conversational Skeleton × Grok OLED Night Quiet
+import { text } from '@kit.ArkGraphics2D';
 import { ColorMetrics } from '@kit.ArkUI';
+import { fileIo } from '@kit.CoreFileKit';
 
 export function safeColorMetrics(color: ResourceColor): ColorMetrics {
   try {
@@ -75,8 +77,40 @@ export function findAccentPreset(key: string): AccentPresetSpec {
 
 export class NuonuoFont {
   public static readonly SANS: string = 'HarmonyOS Sans';
-  public static readonly SERIF: string = 'Newsreader, Noto Serif CJK SC, Songti SC, serif';
+  // Registered synchronously via @kit.ArkGraphics2D FontCollection.loadFontSync() at launch
+  // from HarmonyOS system serif font (/system/fonts/FZShuS-SC.ttf or NotoSerifCJK-Regular.ttc).
+  public static readonly SERIF: string = 'NuonuoSerif';
   public static readonly TABULAR_NUMS: string = '"tnum" on';
+  private static serifInitialized: boolean = false;
+
+  public static ensureSerifLoaded(): void {
+    if (NuonuoFont.serifInitialized) {
+      return;
+    }
+    NuonuoFont.serifInitialized = true;
+    const candidates: Array<string> = [
+      '/system/fonts/FZShuS-SC.ttf',
+      '/sys_prod/fonts/FZShuS-SC.ttf',
+      '/system/fonts/NotoSerifCJK-Regular.ttc',
+      '/system/fonts/NotoSerif[wdth,wght].ttf'
+    ];
+    try {
+      const collection: text.FontCollection = text.FontCollection.getGlobalInstance();
+      for (let i: number = 0; i < candidates.length; i++) {
+        const path: string = candidates[i];
+        try {
+          if (fileIo.accessSync(path)) {
+            collection.loadFontSync(NuonuoFont.SERIF, `file://${path}`);
+            return;
+          }
+        } catch (err) {
+          // try next candidate
+        }
+      }
+    } catch (err) {
+      // gracefully fall back to system default font
+    }
+  }
 }
 
 export class NuonuoSpace {
@@ -128,9 +162,12 @@ export class NuonuoPalette {
   // Surfaces
   public readonly canvas: string;
   public readonly canvasGlow: string;
+  public readonly canvasMid: string;
+  public readonly canvasEnd: string;
   public readonly card: string;
   public readonly subtle: string;
   public readonly glassTint: string;
+  public readonly topBarButtonBg: string;
 
   // Borders
   public readonly hairline: string;
@@ -152,10 +189,15 @@ export class NuonuoPalette {
   // Semantics
   public readonly success: string;
   public readonly successSoft: string;
+  public readonly onlineDot: string;
   public readonly warning: string;
   public readonly warningSoft: string;
   public readonly danger: string;
   public readonly dangerSoft: string;
+
+  // Elevation shadows (Figma v27 Porcelain Daylight soft air shadow / OLED zero shadow)
+  public readonly cardShadowColor: string;
+  public readonly floatingShadowColor: string;
 
   constructor(isDark: boolean, accentKey: string, fontScaleStep: number) {
     this.isDark = isDark;
@@ -168,9 +210,12 @@ export class NuonuoPalette {
     if (isDark) {
       this.canvas = '#000000';
       this.canvasGlow = '#000000';
+      this.canvasMid = '#000000';
+      this.canvasEnd = '#000000';
       this.card = '#111214';
       this.subtle = '#1B1C20';
       this.glassTint = '#CC121316';
+      this.topBarButtonBg = '#E615161A';
 
       this.hairline = '#27282D';
       this.borderStrong = '#3A3C44';
@@ -187,16 +232,23 @@ export class NuonuoPalette {
 
       this.success = '#5AC18E';
       this.successSoft = '#13261E';
+      this.onlineDot = '#34D399';
       this.warning = '#E8A642';
       this.warningSoft = '#291E0F';
       this.danger = '#F26D78';
       this.dangerSoft = '#2C1518';
+
+      this.cardShadowColor = '#00000000';
+      this.floatingShadowColor = '#00000000';
     } else {
       this.canvas = '#F6F7FA';
       this.canvasGlow = '#FFFFFF';
+      this.canvasMid = '#FAFBFC';
+      this.canvasEnd = '#F4F6FA';
       this.card = '#FFFFFF';
       this.subtle = '#EFF1F5';
       this.glassTint = '#E0FFFFFF';
+      this.topBarButtonBg = '#E6FFFFFF';
 
       this.hairline = '#E7E9EF';
       this.borderStrong = '#D4D8E2';
@@ -213,15 +265,45 @@ export class NuonuoPalette {
 
       this.success = '#216A55';
       this.successSoft = '#EAF5F1';
+      this.onlineDot = '#10B981';
       this.warning = '#A35208';
       this.warningSoft = '#FDF3E7';
       this.danger = '#C22A36';
       this.dangerSoft = '#FCECEE';
+
+      this.cardShadowColor = '#0D14151A';
+      this.floatingShadowColor = '#1714151A';
     }
   }
 
   public fs(baseFp: number): number {
     return Math.round(baseFp * this.fontScale * 10) / 10;
+  }
+
+  public canvasGradientColors(): Array<[ResourceColor, number]> {
+    return [
+      [this.canvasGlow, 0.0],
+      [this.canvasMid, 0.45],
+      [this.canvasEnd, 1.0]
+    ];
+  }
+
+  public cardShadow(): ShadowOptions {
+    return {
+      radius: this.isDark ? 0 : 10,
+      color: this.cardShadowColor,
+      offsetX: 0,
+      offsetY: this.isDark ? 0 : 2
+    };
+  }
+
+  public floatingShadow(): ShadowOptions {
+    return {
+      radius: this.isDark ? 0 : 22,
+      color: this.floatingShadowColor,
+      offsetX: 0,
+      offsetY: this.isDark ? 0 : 8
+    };
   }
 }
 
