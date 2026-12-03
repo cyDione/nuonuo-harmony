@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 HDS-First shell, floating HdsTabs(miniBar), HdsSideBar, Lucide SVG, theme @Provider/@Consumer rule"}
+{"file": ".trellis/spec/arkui/surface-and-safety.md", "reason": "PaymentTicketCard physical isolation, 2/3-tier approval semantics, SurfaceCard 14 components"}
+{"file": ".trellis/spec/arkui/quality-and-testing.md", "reason": "Strict ArkTS V2 rules and build checks"}
+{"file": "design-system/nuonuo-harmony/MASTER.md", "reason": "Porcelain White Daylight x Grok OLED Night Quiet visual SSOT"}
+{"file": "entry/src/main/ets/core/store/StoreHub.ets", "reason": "StoreHub voice/TTS/SSE/Surface entrypoints"}
+{"file": "entry/src/main/ets/shared/theme/NuonuoTheme.ets", "reason": "NuonuoPalette and NUONUO_THEME_KEY"}
