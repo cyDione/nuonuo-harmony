@@ -91,7 +91,7 @@ export struct ArtifactPreviewPage {
               .width(36)
               .height(36)
               .color(this.theme.brand)
-            Text('正在获取 30 秒安全预览票据…')
+            Text('正在加载…')
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textSecondary)

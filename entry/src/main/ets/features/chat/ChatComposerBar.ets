@@ -162,7 +162,7 @@ export struct ChatComposerBar {
       // Figma 03_Chat_OLED floating voice gesture hint pill while holding mic
       if (this.session.voiceRecording) {
         Row() {
-          Text(this.session.voiceCancelArmed ? '松手取消本次语音' : '↑ 上滑取消 · 松手直发')
+          Text(this.session.voiceCancelArmed ? '松手取消' : '上滑取消')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(11.5))
             .fontWeight(FontWeight.Medium)
@@ -216,7 +216,7 @@ export struct ChatComposerBar {
       Row({ space: 6 }) {
         if (this.session.voiceRecording) {
           Row({ space: 10 }) {
-            Text(`降噪收音 ${this.formatVoiceTimer()}`)
+            Text(`正在收音 ${this.formatVoiceTimer()}`)
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(13))
               .fontWeight(FontWeight.Medium)

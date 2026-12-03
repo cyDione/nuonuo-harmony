@@ -107,9 +107,9 @@ export struct MoodDetailPage {
     this.saving = true;
     try {
       await this.companion.saveInstructions(this.soulDraft);
-      this.session.showSnack('SOUL.md 长期准则已更新', 'success');
+      this.session.showSnack('长期准则已更新', 'success');
     } catch (err) {
-      this.session.showSnack('保存 SOUL.md 失败', 'danger');
+      this.session.showSnack('保存长期准则失败', 'danger');
     } finally {
       this.saving = false;
     }
@@ -171,10 +171,12 @@ export struct MoodDetailPage {
                 .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
-              Text(this.companion.mood?.summary || '糯糯会根据日常对话自然调整语气与精力。')
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontColor(this.theme.textSecondary)
-                .lineHeight(this.theme.fs(19))
+              if (this.companion.mood !== null && this.companion.mood.summary.trim().length > 0) {
+                Text(this.companion.mood.summary)
+                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                  .fontColor(this.theme.textSecondary)
+                  .lineHeight(this.theme.fs(19))
+              }
             }
             .layoutWeight(1)
             .alignItems(HorizontalAlign.Start)
@@ -341,15 +343,15 @@ export struct MoodDetailPage {
             .alignItems(HorizontalAlign.Start)
           }
 
-          // SOUL.md instructions
+          // Long-term guidelines
           Column({ space: NuonuoSpace.MD }) {
-            Text('SOUL.md 长期行为准则')
+            Text('长期准则')
               .fontFamily(NuonuoFont.SERIF)
               .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
 
-            TextArea({ text: this.soulDraft, placeholder: '写入糯糯应长期遵循的个人习惯、底线与协作原则…' })
+            TextArea({ text: this.soulDraft, placeholder: '个人习惯、边界与约定…' })
               .height(140)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
@@ -359,7 +361,7 @@ export struct MoodDetailPage {
                 this.soulDraft = v;
               })
 
-            Button('保存 SOUL.md')
+            Button('保存准则')
               .type(ButtonType.Capsule)
               .width('100%')
               .height(44)

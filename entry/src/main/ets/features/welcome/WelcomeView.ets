@@ -117,7 +117,7 @@ export struct WelcomeView {
           .border({ width: 0.85, color: this.theme.hairline })
           .shadow(this.theme.floatingShadow())
 
-          Column({ space: 12 }) {
+          Column({ space: 10 }) {
             Text('你好，我是糯糯。')
               .fontFamily(NuonuoFont.SERIF)
               .fontSize(this.theme.fs(28))
@@ -125,13 +125,11 @@ export struct WelcomeView {
               .fontColor(this.theme.textPrimary)
               .lineHeight(this.theme.fs(38))
 
-            Text('连上你自托管的糯糯服务，就能随时聊天、按住语音键直发，并第一时间点头确认重要动作。')
+            Text('连接你的糯糯服务')
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(14.5))
               .fontColor(this.theme.textSecondary)
-              .lineHeight(this.theme.fs(23))
               .textAlign(TextAlign.Center)
-              .constraintSize({ maxWidth: 294 })
           }
           .alignItems(HorizontalAlign.Center)
         }
@@ -162,7 +160,7 @@ export struct WelcomeView {
           Button() {
             Row({ space: NuonuoSpace.SM }) {
               LucideIcon({ name: 'scan_line', iconSize: 18, tintColor: this.theme.onBrand })
-              Text(this.scanning || this.session.connecting ? '正在配对连接…' : '扫码配对（推荐）')
+              Text(this.scanning || this.session.connecting ? '正在连接…' : '扫码配对')
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(15))
                 .fontWeight(FontWeight.Medium)
@@ -178,7 +176,7 @@ export struct WelcomeView {
             this.launchQrPairing();
           })
 
-          Button('手动输入地址或密码')
+          Button('手动连接')
             .type(ButtonType.Capsule)
             .width('100%')
             .height(50)
@@ -194,7 +192,7 @@ export struct WelcomeView {
             })
 
           // Subtle opt-in local visual preview entry (defaults strictly to false)
-          Text('先本地预览界面')
+          Text('本地预览')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textTertiary)

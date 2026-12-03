@@ -85,7 +85,7 @@ export struct PaymentTicketCard {
             iconSize: 13,
             tintColor: this.isHighDanger() ? this.theme.danger : this.theme.brand
           })
-          Text(this.isHighDanger() ? '安全隔离 · 待你点头' : '可撤销动作 · 待你点头')
+          Text('待你确认')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(11.5))
             .fontWeight(FontWeight.Medium)

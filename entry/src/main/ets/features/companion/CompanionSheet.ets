@@ -463,23 +463,17 @@ export struct CompanionSheet {
         Column({ space: 8 }) {
           MochiMascot({
             status: MochiStatus.IDLE,
-            orbSize: 56,
+            orbSize: 52,
             enableGlow: false,
             reduceMotion: this.session.reduceMotion
           })
-          Text('当前没有后台活动记录')
+          Text('暂无后台活动')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
             .fontColor(this.theme.textSecondary)
-          Text('糯糯在后台检索、运行命令或处理任务时，完整动态轨迹会安静收纳在这里。')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-            .fontColor(this.theme.textTertiary)
-            .textAlign(TextAlign.Center)
-            .constraintSize({ maxWidth: 280 })
         }
         .width('100%')
-        .padding({ top: 72, bottom: 24, left: NuonuoSpace.LG, right: NuonuoSpace.LG })
+        .padding({ top: 96, bottom: 24, left: NuonuoSpace.LG, right: NuonuoSpace.LG })
         .alignItems(HorizontalAlign.Center)
       } else {
         ForEach(this.companion.tickets, (ticket: TicketItem) => {
@@ -497,19 +491,13 @@ export struct CompanionSheet {
       if (!this.hasActiveBrowsers()) {
         Column({ space: 8 }) {
           LucideIcon({ name: 'globe', iconSize: 28, tintColor: this.theme.textTertiary })
-          Text('当前无活跃浏览器接管任务')
+          Text('暂无浏览器会话')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
             .fontColor(this.theme.textSecondary)
-          Text('当糯糯需要你协助扫码登录或验证网页时，这里会展示可一键接管的浏览器画面。')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-            .fontColor(this.theme.textTertiary)
-            .textAlign(TextAlign.Center)
-            .constraintSize({ maxWidth: 280 })
         }
         .width('100%')
-        .padding({ top: 72, bottom: 24, left: NuonuoSpace.LG, right: NuonuoSpace.LG })
+        .padding({ top: 96, bottom: 24, left: NuonuoSpace.LG, right: NuonuoSpace.LG })
         .alignItems(HorizontalAlign.Center)
       } else {
         ForEach(this.companion.browsers?.pages ?? [], (page: OpenPageItem) => {
@@ -599,14 +587,15 @@ export struct CompanionSheet {
   }
 
   private resolveIdentityFooterLine(): string {
-    const moodPart: string = this.companion.mood !== null && this.companion.mood.stance.name.length > 0
-      ? `当前心境：${this.companion.mood.stance.name}`
-      : '当前心境：平稳陪伴';
-    const summaryPart: string = this.companion.mood !== null && this.companion.mood.summary.trim().length > 0 &&
-      this.companion.persona?.personality && this.companion.persona.personality.trim().length > 0
-      ? this.companion.mood.summary.trim()
-      : `长期记忆 ${this.companion.activeMemories.length} 条`;
-    return `${moodPart} · ${summaryPart}`;
+    const stance: string = this.companion.mood !== null && this.companion.mood.stance.name.length > 0
+      ? this.companion.mood.stance.name
+      : '';
+    const summary: string = this.companion.mood !== null ? this.companion.mood.summary.trim() : '';
+    if (stance.length > 0 && summary.length > 0 &&
+      this.companion.persona?.personality && this.companion.persona.personality.trim().length > 0) {
+      return `${stance} · ${summary}`;
+    }
+    return stance;
   }
 
   private resolveMemoryDraft(mem: MemoryItem): string {
@@ -648,13 +637,15 @@ export struct CompanionSheet {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
 
-        Text(this.resolveIdentityFooterLine())
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(12.5))
-          .fontColor(this.theme.textSecondary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
+        if (this.resolveIdentityFooterLine().length > 0) {
+          Text(this.resolveIdentityFooterLine())
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(12.5))
+            .fontColor(this.theme.textSecondary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
@@ -667,10 +658,10 @@ export struct CompanionSheet {
         this.pushMoodDetail();
       })
 
-      // Middle: Inline fast-review for pending untrusted external memories (Figma 04 calm card + visible editable field)
+      // Middle: Inline fast-review for pending untrusted external memories
       if (this.companion.pendingMemories.length > 0) {
         Column({ space: 10 }) {
-          Text(`外部待确认记忆 · 信任隔离快审（${this.companion.pendingMemories.length}）`)
+          Text(`待确认记忆 (${this.companion.pendingMemories.length})`)
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12))
             .fontWeight(FontWeight.Medium)
@@ -680,7 +671,7 @@ export struct CompanionSheet {
 
           ForEach(this.companion.pendingMemories, (mem: MemoryItem) => {
             Column({ space: 10 }) {
-              Text(mem.createdBy ? `来源：${mem.createdBy} · 可改字后写入` : '来源：外部线索 · 可改字后写入')
+              Text(mem.createdBy ? `来自 ${mem.createdBy}` : '来自外部')
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(11.5))
                 .fontWeight(FontWeight.Medium)
@@ -705,7 +696,7 @@ export struct CompanionSheet {
                 })
 
               Row({ space: 10 }) {
-                Button('确认写入长期记忆')
+                Button('确认记住')
                   .type(ButtonType.Capsule)
                   .height(38)
                   .layoutWeight(1.85)
@@ -750,7 +741,7 @@ export struct CompanionSheet {
       // Active memory peek (grouped crisp porcelain card when memories exist)
       if (this.companion.activeMemories.length > 0) {
         Column({ space: 8 }) {
-          Text('关于你的近期印象')
+          Text('近期印象')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12))
             .fontWeight(FontWeight.Medium)
@@ -799,36 +790,34 @@ export struct CompanionSheet {
         .alignItems(HorizontalAlign.Start)
       }
 
-      // Bottom: Figma 04 iconless crisp HdsListItemCard "关于你与全部记忆 · 编年史 >"
+      // Bottom: Clean single-line "长期记忆" entry (zero redundant category explainer)
       Column() {
         HdsListItemCard({
           textItem: {
             primaryText: {
-              text: '关于你与全部记忆',
+              text: '长期记忆',
               modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-            },
-            secondaryText: {
-              text: `${this.companion.activeMemories.length} 条生效 · 关于你 / 项目 / 近期 / 经验`,
-              modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
             }
           },
           suffixItem: new SuffixTextAndArrow(
             {
-              text: '编年史',
-              modifier: new TextModifier().fontColor(this.theme.textSecondary).fontSize(this.theme.fs(12.5))
+              text: `${this.companion.activeMemories.length} 条`,
+              modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12.5))
             },
             { color: this.theme.textTertiary }
           ),
           cardBackgroundColor: Color.Transparent,
-          cardBorderRadius: 0,
-          cardPrefixMargin: 16,
-          cardSuffixMargin: 14,
+          cardBorderRadius: 16,
+          hoverBorderRadius: 16,
+          cardPrefixMargin: 4,
+          cardSuffixMargin: 4,
           onClick: () => {
             this.pushMemories();
           }
         })
       }
       .width('100%')
+      .padding({ top: 4, bottom: 4 })
       .backgroundColor(this.theme.card)
       .borderRadius(20)
       .border({ width: 0.85, color: this.theme.hairline })

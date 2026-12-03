@@ -107,14 +107,10 @@ export struct SideChatPage {
                   enableGlow: false,
                   reduceMotion: this.session.reduceMotion
                 })
-                Text('这是一个独立侧聊')
+                Text('新侧聊')
                   .fontFamily(NuonuoFont.SERIF)
                   .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
                   .fontColor(this.theme.textPrimary)
-                Text('讨论专项话题，不会打扰主聊上下文。')
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                  .fontColor(this.theme.textSecondary)
               }
               .width('100%')
               .padding({ top: 72, bottom: 32 })

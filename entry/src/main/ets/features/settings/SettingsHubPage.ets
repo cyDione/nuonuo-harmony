@@ -20,21 +20,14 @@ import {
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
-  NuonuoRadius,
-  NuonuoSpace,
   NuonuoTheme,
   NuonuoTypeScale,
   findAccentPreset
 } from '../../shared/theme/NuonuoTheme';
 
 /**
- * Two-tier Settings Hub pushed from top-right HdsNavigation titleBar menu.
- * Aligned with Figma v27 07_Settings_Layered_HdsNavDestination:
- * - Tier 1: 5 mobile-frequent items unified inside ONE 20vp porcelain card with inset hairlines
- *   and bare 18vp monochrome Lucide icons (zero bulky gray icon boxes).
- * - Tier 2: Single expandable 20vp porcelain card ("服务端高级配置") with coral sliders anchor;
- *   expanding reveals clean text rows seamlessly inside the same card.
- * - Deep opt-in preview card with bare eye icon + subtle sign-out action.
+ * Clean two-tier Settings Hub built on grouped native HdsListItemCard rows.
+ * Zero explainer subtitles or SDK jargon: only real live status values appear beside row titles.
  */
 @ComponentV2
 export struct SettingsHubPage {
@@ -49,21 +42,38 @@ export struct SettingsHubPage {
   private resolveThemeSummary(): string {
     const accentLabel: string = findAccentPreset(this.theme.accentKey).label;
     if (this.session.themeModeOverride === 'dark') {
-      return `夜间 OLED · ${accentLabel}`;
+      return `深色 · ${accentLabel}`;
     }
     if (this.session.themeModeOverride === 'light') {
-      return `瓷白日光 · ${accentLabel}`;
+      return `浅色 · ${accentLabel}`;
     }
-    return `瓷白日光 / 夜间 OLED · ${accentLabel}`;
+    return `跟随系统 · ${accentLabel}`;
   }
 
-  private resolveServerSummary(): string {
+  private resolveServerHost(): string {
     const active: ServerProfile | null = this.session.getActiveServer();
     if (active === null) {
-      return '未配对服务端';
+      return '未连接';
     }
-    const host: string = active.hostLabel || active.name;
-    return this.session.online ? `${host} · 在线` : `${host} · 离线`;
+    return active.hostLabel || active.name;
+  }
+
+  private resolveServerChipLabel(srv: ServerProfile): string {
+    const baseName: string = (srv.name || '').trim();
+    const hostLabel: string = (srv.hostLabel || '').trim();
+    if (baseName.length === 0) {
+      return hostLabel;
+    }
+    let duplicateCount: number = 0;
+    for (let i: number = 0; i < this.session.servers.length; i++) {
+      if ((this.session.servers[i].name || '').trim() === baseName) {
+        duplicateCount++;
+      }
+    }
+    if (duplicateCount > 1 && hostLabel.length > 0) {
+      return hostLabel;
+    }
+    return baseName;
   }
 
   @Builder
@@ -89,24 +99,12 @@ export struct SettingsHubPage {
   }
 
   @Builder
-  private renderInsetDivider(leftInset: number = 50) {
+  private renderInsetDivider(leftInset: number = 48) {
     Row()
       .width('100%')
       .height(0.65)
       .backgroundColor(this.theme.hairline)
       .margin({ left: leftInset, right: 16 })
-  }
-
-  @Builder
-  private renderSectionHeader(label: string) {
-    Text(label)
-      .fontFamily(NuonuoFont.SANS)
-      .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-      .fontWeight(FontWeight.Medium)
-      .fontColor(this.theme.textTertiary)
-      .width('100%')
-      .textAlign(TextAlign.Start)
-      .padding({ left: 4, top: 4, bottom: 2 })
   }
 
   @Builder
@@ -128,10 +126,8 @@ export struct SettingsHubPage {
   build() {
     HdsNavDestination() {
       Scroll(this.scroller) {
-        Column({ space: NuonuoSpace.MD }) {
-          // Tier 1: Mobile-frequent 5 core items unified inside ONE porcelain card
-          this.renderSectionHeader('常用设置');
-
+        Column({ space: 14 }) {
+          // Tier 1: Core mobile settings unified inside ONE 20vp porcelain card
           Column() {
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -139,11 +135,11 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '连接服务与多服切换',
+                  text: '服务连接',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
                 },
                 secondaryText: {
-                  text: this.resolveServerSummary(),
+                  text: this.resolveServerHost(),
                   modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
@@ -157,15 +153,16 @@ export struct SettingsHubPage {
                 { color: this.theme.textTertiary }
               ),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
-                this.router.openConnectServer('连接与多服务端');
+                this.router.openConnectServer('服务连接');
               }
             })
 
-            this.renderInsetDivider(50);
+            this.renderInsetDivider(48);
 
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -173,25 +170,28 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '外观与交互',
+                  text: '外观',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-                },
-                secondaryText: {
-                  text: this.resolveThemeSummary(),
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
-              suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
+              suffixItem: new SuffixTextAndArrow(
+                {
+                  text: this.resolveThemeSummary(),
+                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12.5))
+                },
+                { color: this.theme.textTertiary }
+              ),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
-                this.router.push(SecondaryRoutes.APPEARANCE, { conversationId: '', title: '外观与交互' });
+                this.router.push(SecondaryRoutes.APPEARANCE, { conversationId: '', title: '外观' });
               }
             })
 
-            this.renderInsetDivider(50);
+            this.renderInsetDivider(48);
 
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -199,25 +199,22 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '通知与静守',
+                  text: '通知',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-                },
-                secondaryText: {
-                  text: '系统通知半模态 · 夜间静守时段',
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
               suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
-                this.router.push(SecondaryRoutes.NOTIFICATIONS, { conversationId: '', title: '通知与静守' });
+                this.router.push(SecondaryRoutes.NOTIFICATIONS, { conversationId: '', title: '通知' });
               }
             })
 
-            this.renderInsetDivider(50);
+            this.renderInsetDivider(48);
 
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -225,12 +222,8 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '权限与安全执行',
+                  text: '权限与安全',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-                },
-                secondaryText: {
-                  text: '高危审批边界 · 执行隔离',
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
               suffixItem: this.approvals.pendingCount > 0
@@ -243,15 +236,16 @@ export struct SettingsHubPage {
                 )
                 : new SuffixArrow({ color: this.theme.textTertiary }),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
-                this.router.push(SecondaryRoutes.PERMISSIONS, { conversationId: '', title: '权限与安全执行' });
+                this.router.push(SecondaryRoutes.PERMISSIONS, { conversationId: '', title: '权限与安全' });
               }
             })
 
-            this.renderInsetDivider(50);
+            this.renderInsetDivider(48);
 
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -259,12 +253,8 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '设备与会话管理',
+                  text: '设备与会话',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-                },
-                secondaryText: {
-                  text: 'AssetStoreKit 硬件加密',
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
               suffixItem: this.session.servers.length > 0
@@ -277,15 +267,17 @@ export struct SettingsHubPage {
                 )
                 : new SuffixArrow({ color: this.theme.textTertiary }),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
-                this.router.push(SecondaryRoutes.DEVICES_SESSIONS, { conversationId: '', title: '设备与会话管理' });
+                this.router.push(SecondaryRoutes.DEVICES_SESSIONS, { conversationId: '', title: '设备与会话' });
               }
             })
           }
           .width('100%')
+          .padding({ top: 4, bottom: 4 })
           .backgroundColor(this.theme.card)
           .borderRadius(20)
           .border({ width: 0.85, color: this.theme.hairline })
@@ -294,24 +286,28 @@ export struct SettingsHubPage {
 
           // Inline quick multi-server switcher when >= 2 servers saved
           if (this.session.servers.length > 1) {
-            Row({ space: 8 }) {
+            Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
               ForEach(this.session.servers, (srv: ServerProfile) => {
-                Text(srv.name || srv.hostLabel)
+                Button(this.resolveServerChipLabel(srv))
+                  .type(ButtonType.Capsule)
+                  .stateEffect(true)
+                  .height(32)
                   .fontFamily(NuonuoFont.SANS)
                   .fontSize(this.theme.fs(12))
                   .fontWeight(srv.id === this.session.activeServerId ? FontWeight.Medium : FontWeight.Normal)
                   .fontColor(srv.id === this.session.activeServerId ? this.theme.onBrand : this.theme.textSecondary)
-                  .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 4 })
                   .backgroundColor(srv.id === this.session.activeServerId ? this.theme.brand : this.theme.card)
-                  .borderRadius(NuonuoRadius.PILL)
                   .border({
                     width: srv.id === this.session.activeServerId ? 0 : 0.75,
                     color: this.theme.hairline
                   })
                   .onClick(() => {
                     if (srv.id !== this.session.activeServerId) {
+                      const label: string = this.resolveServerChipLabel(srv);
                       StoreHub.get().switchServer(srv.id).then((ok: boolean) => {
-                        this.session.showSnack(ok ? `已切换至 ${srv.name}` : '切换服务器需要重新配对', ok ? 'success' : 'warning');
+                        this.session.showSnack(ok ? `已切换至 ${label}` : '切换服务器需要重新配对', ok ? 'success' : 'warning');
                       }).catch(() => {});
                     }
                   })
@@ -321,9 +317,7 @@ export struct SettingsHubPage {
             .padding({ left: 2, right: 2 })
           }
 
-          // Tier 2: Collapsible Server Advanced Settings unified in ONE porcelain card (Figma 07)
-          this.renderSectionHeader('低频折叠（按需展开）');
-
+          // Tier 2: Collapsible Server Configuration unified inside ONE porcelain card
           Column() {
             HdsListItemCard({
               prefixItem: new PrefixCustomBuilder(() => {
@@ -331,21 +325,18 @@ export struct SettingsHubPage {
               }),
               textItem: {
                 primaryText: {
-                  text: '服务端高级配置',
+                  text: '服务配置',
                   modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14.5))
-                },
-                secondaryText: {
-                  text: '模型路由 · 供应商 · 渠道例行 · 技能 · 主动性',
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(12))
                 }
               },
               suffixItem: new SuffixCustomBuilder(() => {
                 this.renderExpandChevron();
               }),
               cardBackgroundColor: Color.Transparent,
-              cardBorderRadius: 0,
-              cardPrefixMargin: 16,
-              cardSuffixMargin: 14,
+              cardBorderRadius: 16,
+              hoverBorderRadius: 16,
+              cardPrefixMargin: 4,
+              cardSuffixMargin: 4,
               onClick: () => {
                 this.advancedExpanded = !this.advancedExpanded;
               }
@@ -357,17 +348,18 @@ export struct SettingsHubPage {
               HdsListItemCard({
                 textItem: {
                   primaryText: {
-                    text: '12 层模型路由',
+                    text: '模型路由',
                     modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
                   }
                 },
                 suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
-                  this.router.push(SecondaryRoutes.MODEL_ROUTING, { conversationId: '', title: '12 层模型路由' });
+                  this.router.push(SecondaryRoutes.MODEL_ROUTING, { conversationId: '', title: '模型路由' });
                 }
               })
 
@@ -376,17 +368,18 @@ export struct SettingsHubPage {
               HdsListItemCard({
                 textItem: {
                   primaryText: {
-                    text: '模型供应商与用量账本',
+                    text: '供应商与用量',
                     modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
                   }
                 },
                 suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
-                  this.router.push(SecondaryRoutes.PROVIDERS, { conversationId: '', title: '供应商与用量账本' });
+                  this.router.push(SecondaryRoutes.PROVIDERS, { conversationId: '', title: '供应商与用量' });
                 }
               })
 
@@ -395,17 +388,18 @@ export struct SettingsHubPage {
               HdsListItemCard({
                 textItem: {
                   primaryText: {
-                    text: '渠道来源与例行任务',
+                    text: '来源与定时任务',
                     modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
                   }
                 },
                 suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
-                  this.router.push(SecondaryRoutes.SOURCES_ROUTINES, { conversationId: '', title: '来源与例行任务' });
+                  this.router.push(SecondaryRoutes.SOURCES_ROUTINES, { conversationId: '', title: '来源与定时任务' });
                 }
               })
 
@@ -420,9 +414,10 @@ export struct SettingsHubPage {
                 },
                 suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
                   this.router.push(SecondaryRoutes.SKILLS, { conversationId: '', title: '技能与插件' });
                 }
@@ -433,47 +428,40 @@ export struct SettingsHubPage {
               HdsListItemCard({
                 textItem: {
                   primaryText: {
-                    text: '主动性策略',
+                    text: '主动策略',
                     modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
                   }
                 },
                 suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
-                  this.router.push(SecondaryRoutes.PROACTIVE, { conversationId: '', title: '主动性策略' });
+                  this.router.push(SecondaryRoutes.PROACTIVE, { conversationId: '', title: '主动策略' });
                 }
               })
             }
           }
           .width('100%')
+          .padding({ top: 4, bottom: 4 })
           .backgroundColor(this.theme.card)
           .borderRadius(20)
           .border({ width: 0.85, color: this.theme.hairline })
           .shadow(this.theme.cardShadow())
           .clip(true)
 
-          // Local visual preview opt-in toggle card (with bare eye icon matching Figma 07)
+          // Local preview switch (clean single-line row matching 20vp card radius)
           Row({ space: 12 }) {
             LucideIcon({ name: 'eye', iconSize: 18, tintColor: this.theme.textTertiary })
 
-            Column({ space: 2 }) {
-              Text('本地视觉预览模式')
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(14))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-              Text('默认关闭 · 脱离服务端调试界面时开启')
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(11.5))
-                .fontColor(this.theme.textTertiary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
+            Text('本地预览模式')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(14.5))
+              .fontWeight(FontWeight.Normal)
+              .fontColor(this.theme.textPrimary)
+              .layoutWeight(1)
 
             Toggle({ type: ToggleType.Switch, isOn: this.session.localPreviewMode })
               .selectedColor(this.theme.brand)
@@ -486,15 +474,15 @@ export struct SettingsHubPage {
               })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+          .padding({ left: 16, right: 16, top: 13, bottom: 13 })
           .backgroundColor(this.theme.card)
-          .borderRadius(18)
+          .borderRadius(20)
           .border({ width: 0.85, color: this.theme.hairline })
           .shadow(this.theme.cardShadow())
           .alignItems(VerticalAlign.Center)
 
           if (this.session.authenticated) {
-            Button('断开当前服务端并退出登录')
+            Button('退出登录')
               .type(ButtonType.Capsule)
               .width('100%')
               .height(46)
@@ -506,7 +494,7 @@ export struct SettingsHubPage {
               .onClick(() => {
                 StoreHub.get().disconnectCurrentServer(false).then(() => {
                   this.router.clear(false);
-                  this.session.showSnack('已安全退出当前会话', 'neutral');
+                  this.session.showSnack('已退出登录', 'neutral');
                 }).catch(() => {});
               })
           }

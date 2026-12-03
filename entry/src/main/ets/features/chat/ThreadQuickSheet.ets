@@ -67,16 +67,16 @@ export struct ThreadQuickList {
   private resolveMainPreview(): string {
     const mainConv: ConversationItem | null = this.chat.getMainConversation();
     if (mainConv !== null && mainConv.lastMessage && mainConv.lastMessage.trim().length > 0) {
-      return this.normalizePreview(mainConv.lastMessage, '日常对话与提醒都在这里');
+      return this.normalizePreview(mainConv.lastMessage, '');
     }
     if (this.chat.activeConversationId === this.session.getMainConversationId() &&
       this.chat.activeMessages.length > 0) {
       const latestText: string = this.chat.activeMessages[this.chat.activeMessages.length - 1].content;
       if (latestText.trim().length > 0) {
-        return this.normalizePreview(latestText, '日常对话与提醒都在这里');
+        return this.normalizePreview(latestText, '');
       }
     }
-    return '日常对话与提醒都在这里';
+    return '';
   }
 
   private resolveMainTime(): string {
@@ -132,13 +132,15 @@ export struct ThreadQuickList {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      Text(preview)
-        .fontFamily(NuonuoFont.SANS)
-        .fontSize(this.theme.fs(12))
-        .fontColor(this.theme.textTertiary)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
+      if (preview.length > 0) {
+        Text(preview)
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(12))
+          .fontColor(this.theme.textTertiary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -224,7 +226,7 @@ export struct ThreadQuickList {
                 conv.title && conv.title.trim().length > 0 ? conv.title.trim() : '未命名侧聊',
                 this.normalizePreview(
                   conv.lastMessage || '',
-                  conv.source ? `来自 ${conv.source}` : '点击进入侧聊'
+                  conv.source ? `来自 ${conv.source}` : ''
                 ),
                 FormatUtil.shortRelativeTime(conv.updatedAt),
                 this.chat.activeConversationId === conv.id,

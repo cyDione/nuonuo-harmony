@@ -58,7 +58,7 @@ export struct AppearanceSettingsPage {
 
             Row({ space: 8 }) {
               ForEach(['auto', 'light', 'dark'], (mode: string) => {
-                Button(mode === 'auto' ? '跟随系统' : (mode === 'light' ? '清透瓷白' : 'Grok OLED 黑'))
+                Button(mode === 'auto' ? '跟随系统' : (mode === 'light' ? '浅色' : '深色'))
                   .type(ButtonType.Capsule)
                   .height(42)
                   .layoutWeight(1)
@@ -82,7 +82,7 @@ export struct AppearanceSettingsPage {
 
           // 6 WCAG AA Accent Presets (synced with /v1/settings/client-prefs)
           Column({ space: NuonuoSpace.MD }) {
-            Text('强调色（跨端同步）')
+            Text('强调色')
               .fontFamily(NuonuoFont.SERIF)
               .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
               .fontWeight(FontWeight.Medium)
@@ -90,21 +90,22 @@ export struct AppearanceSettingsPage {
 
             Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
               ForEach(ACCENT_PRESETS, (preset: AccentPresetSpec) => {
-                Row({ space: 8 }) {
-                  Column()
-                    .width(18)
-                    .height(18)
-                    .borderRadius(9)
-                    .backgroundColor(this.theme.isDark ? preset.dark.brand : preset.light.brand)
-                  Text(preset.label)
-                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                    .fontWeight(this.session.activeAccent === preset.key ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.theme.textPrimary)
+                Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                  Row({ space: 8 }) {
+                    Column()
+                      .width(18)
+                      .height(18)
+                      .borderRadius(9)
+                      .backgroundColor(this.theme.isDark ? preset.dark.brand : preset.light.brand)
+                    Text(preset.label)
+                      .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                      .fontWeight(this.session.activeAccent === preset.key ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(this.theme.textPrimary)
+                  }
+                  .padding({ left: 12, right: 14, top: 9, bottom: 9 })
                 }
-                .padding({ left: 12, right: 14, top: 9, bottom: 9 })
                 .margin({ right: 8, bottom: 8 })
                 .backgroundColor(this.session.activeAccent === preset.key ? this.theme.brandSoft : this.theme.subtle)
-                .borderRadius(NuonuoRadius.PILL)
                 .border({
                   width: this.session.activeAccent === preset.key ? 1.25 : 0.65,
                   color: this.session.activeAccent === preset.key ? this.theme.brand : this.theme.hairline
@@ -150,17 +151,11 @@ export struct AppearanceSettingsPage {
               })
 
             Row() {
-              Column({ space: 2 }) {
-                Text('减弱动效')
-                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.theme.textPrimary)
-                Text('关闭糯糯呼吸放大与辅助过渡动画')
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.textSecondary)
-              }
-              .layoutWeight(1)
-              .alignItems(HorizontalAlign.Start)
+              Text('减弱动效')
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textPrimary)
+                .layoutWeight(1)
 
               Toggle({ type: ToggleType.Switch, isOn: this.session.reduceMotion })
                 .selectedColor(this.theme.brand)
@@ -195,7 +190,7 @@ export struct AppearanceSettingsPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '外观与交互' } },
+      content: { title: { mainTitle: '外观' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -205,14 +200,14 @@ export struct AppearanceSettingsPage {
   }
 }
 
-// ── 2. 通知与静守（接入 API 26 notificationManager.openNotificationSettingsWithResult）──
+// ── 2. 通知 ──
 
 @ComponentV2
 export struct NotificationsSettingsPage {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private companion: CompanionStore = StoreHub.get().companion;
-  @Local private systemNotifySummary: string = '点击拉起鸿蒙系统通知半模态';
+  @Local private systemNotifySummary: string = '';
   private readonly scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -228,10 +223,10 @@ export struct NotificationsSettingsPage {
         await notificationManager.openNotificationSettingsWithResult(abilityCtx);
       const soundLabel: string = result.soundEnabled ? '响铃开' : '静音';
       const vibLabel: string = result.vibrationEnabled ? '振动开' : '振动关';
-      this.systemNotifySummary = `系统设置已同步：${soundLabel} · ${vibLabel}`;
-      this.session.showSnack(this.systemNotifySummary, 'success');
+      this.systemNotifySummary = `${soundLabel} · ${vibLabel}`;
+      this.session.showSnack(`系统通知：${this.systemNotifySummary}`, 'success');
     } catch (err) {
-      this.session.showSnack('无法拉起系统通知设置面板', 'warning');
+      this.session.showSnack('无法打开系统通知设置', 'warning');
     }
   }
 
@@ -239,28 +234,30 @@ export struct NotificationsSettingsPage {
     HdsNavDestination() {
       Scroll(this.scroller) {
         Column({ space: NuonuoSpace.MD }) {
-          // HarmonyOS API 26 Native Notification Settings Half-Sheet
+          // System Notification Settings
           Column({ space: 10 }) {
             Row({ space: NuonuoSpace.MD }) {
-              LucideIcon({ name: 'bell', iconSize: 20, tintColor: this.theme.brand })
+              LucideIcon({ name: 'bell', iconSize: 19, tintColor: this.theme.brand })
               Column({ space: 2 }) {
-                Text('系统通知权限与铃声')
+                Text('系统通知')
                   .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.theme.textPrimary)
-                Text(this.systemNotifySummary)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.textSecondary)
+                if (this.systemNotifySummary.length > 0) {
+                  Text(this.systemNotifySummary)
+                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                    .fontColor(this.theme.textSecondary)
+                }
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start)
             }
             .width('100%')
 
-            Button('打开系统通知半模态')
+            Button('前往系统设置')
               .type(ButtonType.Capsule)
               .width('100%')
-              .height(46)
+              .height(44)
               .fontColor(this.theme.onBrand)
               .backgroundColor(this.theme.brand)
               .onClick(() => {
@@ -276,11 +273,11 @@ export struct NotificationsSettingsPage {
           // Local Night Quiet Guard
           Row({ space: NuonuoSpace.MD }) {
             Column({ space: 2 }) {
-              Text('夜间静守（自动切 Grok OLED 纯黑）')
+              Text('夜间静守')
                 .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
-              Text(`${this.session.quietGuardFrom} – ${this.session.quietGuardTo} 期间自动静守降光`)
+              Text(`${this.session.quietGuardFrom} – ${this.session.quietGuardTo}`)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
                 .fontFeature(NuonuoFont.TABULAR_NUMS)
@@ -303,14 +300,14 @@ export struct NotificationsSettingsPage {
           // Server notification channels
           if (this.companion.notifySettings !== null) {
             Column({ space: 12 }) {
-              Text('服务端提醒类别')
+              Text('提醒类别')
                 .fontFamily(NuonuoFont.SERIF)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
 
               Row() {
-                Text('聊天新消息提醒')
+                Text('新消息')
                   .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                   .fontColor(this.theme.textPrimary)
                 Blank()
@@ -323,7 +320,7 @@ export struct NotificationsSettingsPage {
               .width('100%')
 
               Row() {
-                Text('动态与每日简报提醒')
+                Text('动态简报')
                   .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                   .fontColor(this.theme.textPrimary)
                 Blank()
@@ -336,7 +333,7 @@ export struct NotificationsSettingsPage {
               .width('100%')
 
               Row() {
-                Text('灵感点子提醒')
+                Text('点子')
                   .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                   .fontColor(this.theme.textPrimary)
                 Blank()
@@ -348,7 +345,7 @@ export struct NotificationsSettingsPage {
               }
               .width('100%')
 
-              Button('发送一条测试通知')
+              Button('测试通知')
                 .type(ButtonType.Capsule)
                 .width('100%')
                 .height(44)
@@ -356,9 +353,9 @@ export struct NotificationsSettingsPage {
                 .backgroundColor(this.theme.brandSoft)
                 .onClick(() => {
                   this.companion.sendTestNotification().then(() => {
-                    this.session.showSnack('已触发服务端测试通知', 'success');
+                    this.session.showSnack('已发送测试通知', 'success');
                   }).catch(() => {
-                    this.session.showSnack('触发测试通知失败', 'warning');
+                    this.session.showSnack('发送测试通知失败', 'warning');
                   });
                 })
             }
@@ -389,7 +386,7 @@ export struct NotificationsSettingsPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '通知与静守' } },
+      content: { title: { mainTitle: '通知' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -451,7 +448,7 @@ export struct PermissionsSettingsPage {
               .fontColor(this.theme.textPrimary)
 
             if (this.approvals.grants.length === 0) {
-              Text('当前没有任何常驻放行规则，所有高危操作都会先向你确认。')
+              Text('暂无常驻授权')
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
             } else {
@@ -498,18 +495,18 @@ export struct PermissionsSettingsPage {
           // Review & Sandbox overview
           if (this.companion.reviewSettings !== null) {
             Column({ space: 8 }) {
-              Text('安全门禁与沙箱策略')
+              Text('执行策略')
                 .fontFamily(NuonuoFont.SERIF)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
 
-              Text(`对外发送：${this.companion.reviewSettings.external} · 不可逆删改：${this.companion.reviewSettings.destructive} · 审核模式：${this.companion.reviewSettings.mode}`)
+              Text(`对外发送：${this.companion.reviewSettings.external} · 删除修改：${this.companion.reviewSettings.destructive} · 审核：${this.companion.reviewSettings.mode}`)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
 
               if (this.companion.executionSettings !== null) {
-                Text(`最大并发 Worker：${this.companion.executionSettings.maxWorkers} · 沙箱隔离：${this.companion.executionSettings.sandbox.mode}`)
+                Text(`最大并发：${this.companion.executionSettings.maxWorkers} · 隔离：${this.companion.executionSettings.sandbox.mode}`)
                   .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                   .fontColor(this.theme.textSecondary)
                   .fontFeature(NuonuoFont.TABULAR_NUMS)
@@ -542,7 +539,7 @@ export struct PermissionsSettingsPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '权限与安全执行' } },
+      content: { title: { mainTitle: '权限与安全' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -668,7 +665,7 @@ export struct DevicesSessionsPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '设备与会话管理' } },
+      content: { title: { mainTitle: '设备与会话' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -753,7 +750,7 @@ export struct ModelRoutingPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '12 层模型路由' } },
+      content: { title: { mainTitle: '模型路由' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -866,7 +863,7 @@ export struct ProvidersUsagePage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '供应商与用量账本' } },
+      content: { title: { mainTitle: '供应商与用量' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -1003,7 +1000,7 @@ export struct SourcesRoutinesPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '来源与例行任务' } },
+      content: { title: { mainTitle: '来源与定时任务' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
@@ -1189,7 +1186,7 @@ export struct ProactiveSettingsPage {
     .bindToScrollable([this.scroller])
     .titleBar({
       avoidLayoutSafeArea: true,
-      content: { title: { mainTitle: '主动性策略' } },
+      content: { title: { mainTitle: '主动策略' } },
       style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)

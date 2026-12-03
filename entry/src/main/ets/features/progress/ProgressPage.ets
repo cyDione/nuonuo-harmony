@@ -318,20 +318,13 @@ export struct ProgressPage {
       if (this.companion.goals.length === 0) {
         Column({ space: 10 }) {
           LucideIcon({ name: 'circle_check', iconSize: 28, tintColor: this.theme.textTertiary })
-          Text('还没有设定长期目标')
+          Text('暂无目标')
             .fontFamily(NuonuoFont.SERIF)
             .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
             .fontColor(this.theme.textPrimary)
-          Text('在聊天里告诉糯糯想坚持的事，或点下方新建一条长期目标，糯糯会自动帮你追踪进度。')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textSecondary)
-            .textAlign(TextAlign.Center)
-            .constraintSize({ maxWidth: 290 })
-            .lineHeight(this.theme.fs(21))
         }
         .width('100%')
-        .padding({ top: 56, bottom: 28 })
+        .padding({ top: 72, bottom: 32 })
         .alignItems(HorizontalAlign.Center)
       } else {
         // Tier 1: Featured Primary Goal Card (Figma 06_Plan)
@@ -339,7 +332,7 @@ export struct ProgressPage {
 
         // Tier 2: Other Active Goals unified inside ONE 20vp porcelain card
         if (this.companion.goals.length > 1) {
-          Text('其他活跃目标')
+          Text('其他目标')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12))
             .fontWeight(FontWeight.Medium)
@@ -355,7 +348,7 @@ export struct ProgressPage {
                     .width('100%')
                     .height(0.65)
                     .backgroundColor(this.theme.hairline)
-                    .margin({ left: 50, right: 16 })
+                    .margin({ left: 48, right: 16 })
                 }
 
                 HdsListItemCard({
@@ -384,9 +377,10 @@ export struct ProgressPage {
                     { color: this.theme.textTertiary }
                   ),
                   cardBackgroundColor: Color.Transparent,
-                  cardBorderRadius: 0,
-                  cardPrefixMargin: 16,
-                  cardSuffixMargin: 14,
+                  cardBorderRadius: 16,
+                  hoverBorderRadius: 16,
+                  cardPrefixMargin: 4,
+                  cardSuffixMargin: 4,
                   onClick: () => {
                     this.loadSuggestions(goal);
                   }
@@ -396,6 +390,7 @@ export struct ProgressPage {
             }, (goal: GoalItem) => `${goal.id}_${goal.current}_${goal.status}`)
           }
           .width('100%')
+          .padding({ top: 4, bottom: 4 })
           .backgroundColor(this.theme.card)
           .borderRadius(20)
           .border({ width: 0.85, color: this.theme.hairline })
@@ -467,12 +462,12 @@ export struct ProgressPage {
         .shadow(this.theme.cardShadow())
       }
 
-      // Figma 06_Plan soft full-width quick-capture pill
+      // Clean soft full-width capture pill
       Row({ space: 6 }) {
         LucideIcon({ name: this.showAddGoal ? 'x' : 'plus', iconSize: 16, tintColor: this.theme.textSecondary })
-        Text(this.showAddGoal ? '收起新建目标' : '随手记一条新目标，或直接和糯糯说')
+        Text(this.showAddGoal ? '收起' : '新增目标')
           .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(13))
+          .fontSize(this.theme.fs(13.5))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.theme.textSecondary)
       }
@@ -489,7 +484,7 @@ export struct ProgressPage {
 
       if (this.companion.goalLogs.length > 0) {
         Column({ space: 8 }) {
-          Text('本周进展记录')
+          Text('进展记录')
             .fontSize(this.theme.fs(12))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textTertiary)
@@ -582,19 +577,13 @@ export struct ProgressPage {
       if (this.companion.ideaBatch === null || this.companion.ideaBatch.cards.length === 0) {
         Column({ space: 10 }) {
           LucideIcon({ name: 'sparkles', iconSize: 28, tintColor: this.theme.textTertiary })
-          Text('暂无新的灵感点子')
+          Text('暂无点子')
             .fontFamily(NuonuoFont.SERIF)
             .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
             .fontColor(this.theme.textPrimary)
-          Text('点右上角「换一批」，让糯糯结合你的长期目标与记忆提出可立刻推进的小点子。')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textSecondary)
-            .textAlign(TextAlign.Center)
-            .constraintSize({ maxWidth: 290 })
         }
         .width('100%')
-        .padding({ top: 64, bottom: 48 })
+        .padding({ top: 88, bottom: 48 })
         .alignItems(HorizontalAlign.Center)
       } else {
         ForEach(this.companion.ideaBatch.cards, (idea: IdeaItem) => {

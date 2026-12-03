@@ -359,20 +359,13 @@ export struct FeedPage {
         this.companion.artifacts.length === 0) {
         Column({ space: 10 }) {
           LucideIcon({ name: 'book_open', iconSize: 28, tintColor: this.theme.textTertiary })
-          Text('暂无新的简报与动态')
+          Text('暂无动态')
             .fontFamily(NuonuoFont.SERIF)
             .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
             .fontColor(this.theme.textPrimary)
-          Text('糯糯完成定时汇总、网页追踪或后台交付后，会在这里为你留下一张清爽摘要。')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textSecondary)
-            .textAlign(TextAlign.Center)
-            .constraintSize({ maxWidth: 290 })
-            .lineHeight(this.theme.fs(21))
         }
         .width('100%')
-        .padding({ top: 72, bottom: 48 })
+        .padding({ top: 96, bottom: 48 })
         .alignItems(HorizontalAlign.Center)
       } else {
         // Tier 1: Featured Serif Briefing Card (first item)
@@ -390,7 +383,7 @@ export struct FeedPage {
                     .width('100%')
                     .height(0.65)
                     .backgroundColor(this.theme.hairline)
-                    .margin({ left: 50, right: 16 })
+                    .margin({ left: 48, right: 16 })
                 }
 
                 HdsListItemCard({
@@ -417,9 +410,10 @@ export struct FeedPage {
                     { color: this.theme.textTertiary }
                   ),
                   cardBackgroundColor: Color.Transparent,
-                  cardBorderRadius: 0,
-                  cardPrefixMargin: 16,
-                  cardSuffixMargin: 14,
+                  cardBorderRadius: 16,
+                  hoverBorderRadius: 16,
+                  cardPrefixMargin: 4,
+                  cardSuffixMargin: 4,
                   onClick: () => {
                     if (item.action !== undefined && item.action !== null && item.action.say.length > 0) {
                       this.runFeedAction(item.action.say);
@@ -436,7 +430,7 @@ export struct FeedPage {
                   .width('100%')
                   .height(0.65)
                   .backgroundColor(this.theme.hairline)
-                  .margin({ left: 50, right: 16 })
+                  .margin({ left: 48, right: 16 })
               }
               HdsListItemCard({
                 prefixItem: new PrefixCustomBuilder(() => {
@@ -444,25 +438,22 @@ export struct FeedPage {
                 }),
                 textItem: {
                   primaryText: {
-                    text: `${this.companion.pendingMemories.length} 条外部记忆待确认`,
+                    text: `${this.companion.pendingMemories.length} 条待确认记忆`,
                     modifier: new TextModifier().fontColor(this.theme.textPrimary).fontSize(this.theme.fs(14))
-                  },
-                  secondaryText: {
-                    text: '来自外部线索 · 点击去「它是谁」快审',
-                    modifier: new TextModifier().fontColor(this.theme.textTertiary).fontSize(this.theme.fs(11.5))
                   }
                 },
                 suffixItem: new SuffixTextAndArrow(
                   {
-                    text: '快审',
+                    text: '去确认',
                     modifier: new TextModifier().fontColor(this.theme.warning).fontSize(this.theme.fs(12))
                   },
                   { color: this.theme.textTertiary }
                 ),
                 cardBackgroundColor: Color.Transparent,
-                cardBorderRadius: 0,
-                cardPrefixMargin: 16,
-                cardSuffixMargin: 14,
+                cardBorderRadius: 16,
+                hoverBorderRadius: 16,
+                cardPrefixMargin: 4,
+                cardSuffixMargin: 4,
                 onClick: () => {
                   this.session.openCompanion(CompanionSheetTab.IDENTITY);
                 }
@@ -470,6 +461,7 @@ export struct FeedPage {
             }
           }
           .width('100%')
+          .padding({ top: 4, bottom: 4 })
           .backgroundColor(this.theme.card)
           .borderRadius(20)
           .border({ width: 0.85, color: this.theme.hairline })
@@ -555,19 +547,13 @@ export struct FeedPage {
   private renderArtifactsEmpty() {
     Column({ space: 10 }) {
       LucideIcon({ name: 'file_text', iconSize: 28, tintColor: this.theme.textTertiary })
-      Text('暂无已归档成果')
+      Text('暂无归档')
         .fontFamily(NuonuoFont.SERIF)
         .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
         .fontColor(this.theme.textPrimary)
-      Text('糯糯生成的报告网页、表格或文档会自动沉淀到这里，支持 30 秒安全临时票据预览。')
-        .fontFamily(NuonuoFont.SANS)
-        .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-        .fontColor(this.theme.textSecondary)
-        .textAlign(TextAlign.Center)
-        .constraintSize({ maxWidth: 290 })
     }
     .width('100%')
-    .padding({ top: 64, bottom: 48 })
+    .padding({ top: 88, bottom: 48 })
     .alignItems(HorizontalAlign.Center)
   }
 

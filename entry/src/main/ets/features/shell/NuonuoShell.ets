@@ -381,47 +381,33 @@ export struct NuonuoShell {
       .padding({ left: 18, right: 68 })
       .alignItems(VerticalAlign.Center)
     } else if (this.currentTabIndex === (RootTab.FEED as number)) {
-      // Figma 05_Feed: Serif "动态与归档" + crisp subtitle
-      Column({ space: 1 }) {
-        Text('动态与归档')
+      // Clean Serif page title only — zero redundant explainer subtitle
+      Row() {
+        Text('动态')
           .fontFamily(NuonuoFont.SERIF)
-          .fontSize(this.theme.fs(22))
+          .fontSize(this.theme.fs(24))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.theme.textPrimary)
           .maxLines(1)
-        Text('已发生的简报、通知与 ArkWeb 沙箱成果')
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(11.5))
-          .fontColor(this.theme.textSecondary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('100%')
       .height(56)
       .padding({ left: 18, right: 68 })
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Start)
+      .alignItems(VerticalAlign.Center)
     } else {
-      // Figma 06_Plan: Serif "计划" + crisp subtitle
-      Column({ space: 1 }) {
+      // Clean Serif page title only — zero redundant explainer subtitle
+      Row() {
         Text('计划')
           .fontFamily(NuonuoFont.SERIF)
-          .fontSize(this.theme.fs(22))
+          .fontSize(this.theme.fs(24))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.theme.textPrimary)
           .maxLines(1)
-        Text('长期目标与随时冒出的点子')
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(11.5))
-          .fontColor(this.theme.textSecondary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('100%')
       .height(56)
       .padding({ left: 18, right: 68 })
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Start)
+      .alignItems(VerticalAlign.Center)
     }
   }
 
@@ -443,7 +429,7 @@ export struct NuonuoShell {
         return `${title} · ${ActivityTimeline.resolveStatusLabel(latest)}`;
       }
     }
-    return '再点或上滑打开伴随';
+    return '';
   }
 
   private buildTitleBarMenus(): HdsNavigationMenuContentOptions {
@@ -509,7 +495,7 @@ export struct NuonuoShell {
             })
         }
         .width('100%')
-        .height(56)
+        .height('100%')
         .padding({ left: 10, right: 10 })
         .alignItems(VerticalAlign.Center)
       } else if (this.session.miniBarMode === MiniBarMode.APPROVAL) {
@@ -521,17 +507,12 @@ export struct NuonuoShell {
             reduceMotion: this.session.reduceMotion
           })
           Column({ space: 1 }) {
-            Text(`${this.approvals.pendingCount} 项高危待你点头`)
+            Text(`${this.approvals.pendingCount} 项待确认`)
               .fontFamily(NuonuoFont.SANS)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.danger)
               .fontFeature(NuonuoFont.TABULAR_NUMS)
-              .maxLines(1)
-            Text('轻点或上滑立即确认')
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(11)
-              .fontColor(this.theme.textTertiary)
               .maxLines(1)
           }
           .layoutWeight(1)
@@ -539,10 +520,9 @@ export struct NuonuoShell {
           LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.danger })
         }
         .width('100%')
-        .height(56)
+        .height('100%')
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
-        .borderRadius(28)
         .onClick(() => {
           this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
         })
@@ -555,7 +535,7 @@ export struct NuonuoShell {
             })
         )
       } else if (this.miniBarExpandedVisual && this.companion.getPrimaryRunningTicket() !== null) {
-        // Expanded pill showing live background task progress & dynamic task-type icon
+        // Expanded HDS miniBar showing live background task progress & dynamic task-type icon
         Row({ space: 10 }) {
           MochiMascot({
             status: this.session.mochiStatus,
@@ -598,10 +578,9 @@ export struct NuonuoShell {
           LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.textTertiary })
         }
         .width('100%')
-        .height(56)
+        .height('100%')
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
-        .borderRadius(28)
         .accessibilityText('正在执行后台任务，再点或上滑展开糯糯伴随页')
         .onClick(() => {
           this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
@@ -615,7 +594,7 @@ export struct NuonuoShell {
             })
         )
       } else if (this.miniBarExpandedVisual) {
-        // Clean idle expanded pill (no voice button): mood + latest activity + chevron_up cue
+        // Expanded HDS miniBar (idle): native HDS glass capsule + mood + latest activity + chevron_up
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.BottomEnd }) {
             MochiMascot({
@@ -629,7 +608,7 @@ export struct NuonuoShell {
                 .width(7)
                 .height(7)
                 .fill(this.session.online ? this.theme.onlineDot : this.theme.warning)
-                .stroke(this.theme.card)
+                .stroke(this.theme.isDark ? '#1D1E22' : '#F4F6FA')
                 .strokeWidth(1.5)
                 .margin({ right: 1, bottom: 2 })
             }
@@ -646,12 +625,14 @@ export struct NuonuoShell {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-            Text(this.resolveIdleExpandedSubline())
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(11)
-              .fontColor(this.theme.textTertiary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.resolveIdleExpandedSubline().length > 0) {
+              Text(this.resolveIdleExpandedSubline())
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(11)
+                .fontColor(this.theme.textTertiary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
@@ -659,10 +640,9 @@ export struct NuonuoShell {
           LucideIcon({ name: 'chevron_up', iconSize: 16, tintColor: this.theme.textTertiary })
         }
         .width('100%')
-        .height(56)
+        .height('100%')
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
-        .borderRadius(28)
         .accessibilityText('再点或上滑展开糯糯伴随页')
         .onClick(() => {
           this.openCompanionWithMorph(CompanionSheetTab.ACTIVITY);
@@ -676,7 +656,7 @@ export struct NuonuoShell {
             })
         )
       } else {
-        // Compact folded Mochi orb (< 600vp): Figma 34vp proportion + crisp online emerald dot (#10B981)
+        // Collapsed HDS miniBar orb (< 600vp): inherits native HDS glass circle seamlessly
         Stack({ alignContent: Alignment.Center }) {
           Stack({ alignContent: Alignment.BottomEnd }) {
             MochiMascot({
@@ -690,7 +670,7 @@ export struct NuonuoShell {
                 .width(7.5)
                 .height(7.5)
                 .fill(this.session.online ? this.theme.onlineDot : this.theme.warning)
-                .stroke(this.theme.card)
+                .stroke(this.theme.isDark ? '#1D1E22' : '#F4F6FA')
                 .strokeWidth(1.5)
                 .margin({ right: 0, bottom: 2 })
             }
@@ -698,9 +678,8 @@ export struct NuonuoShell {
           .width(36)
           .height(34)
         }
-        .width(56)
-        .height(56)
-        .borderRadius(28)
+        .width('100%')
+        .height('100%')
         .accessibilityText('糯糯伴随球，轻点展开查看进度，上滑进入糯糯伴随页')
         .onClick(() => {
           this.expandMiniBarFromOrb();
@@ -716,11 +695,9 @@ export struct NuonuoShell {
       }
     }
     .id('nuonuo_mochi_pill')
-    .width(this.miniBarExpandedVisual || this.session.miniBarMode !== MiniBarMode.IDLE ? '100%' : 56)
-    .height(56)
-    .borderRadius(28)
-    .clip(true)
-    .backgroundColor(this.theme.card)
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Transparent)
     .geometryTransition(COMPANION_GEOMETRY_ID, { follow: true })
     .transition(TransitionEffect.OPACITY)
   }
@@ -871,7 +848,7 @@ export struct NuonuoShell {
               }
             },
             enableMiniBarBackground: true,
-            enableMiniBarClip: false,
+            enableMiniBarClip: true,
             barLayoutMode: HdsBarLayoutMode.HORIZONTAL
           }
         })

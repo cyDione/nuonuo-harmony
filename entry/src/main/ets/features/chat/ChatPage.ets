@@ -118,22 +118,19 @@ export struct ChatPage {
       })
 
       Text(this.session.authenticated
-        ? `随时和${this.session.getAssistantName()}聊聊`
-        : '当前为本地视觉预览模式')
+        ? `和${this.session.getAssistantName()}聊聊`
+        : '本地预览模式')
         .fontFamily(NuonuoFont.SERIF)
         .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.theme.textPrimary)
 
-      Text(this.session.authenticated
-        ? '直接输入文字，或按住输入框右侧语音键说话。'
-        : '前往右上角设置连接你的自托管服务端，即可同步真实消息与记忆。')
-        .fontFamily(NuonuoFont.SANS)
-        .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-        .fontColor(this.theme.textSecondary)
-        .textAlign(TextAlign.Center)
-        .constraintSize({ maxWidth: 280 })
-        .lineHeight(this.theme.fs(21))
+      if (!this.session.authenticated) {
+        Text('前往设置连接服务端')
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+          .fontColor(this.theme.textTertiary)
+      }
     }
     .width('100%')
     .padding({ top: 72, bottom: 48, left: NuonuoSpace.XL, right: NuonuoSpace.XL })

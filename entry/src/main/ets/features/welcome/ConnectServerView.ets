@@ -211,11 +211,10 @@ export struct ConnectServerContent {
           if (this.probeInfo !== null) {
             Row({ space: 8 }) {
               LucideIcon({ name: 'check', iconSize: 15, tintColor: this.theme.success })
-              Text(`已连通 ${this.probeInfo.server.name} v${this.probeInfo.server.version} · Protocol ${this.probeInfo.protocol}`)
+              Text(`已连通 ${this.probeInfo.server.name}`)
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.success)
-                .fontFeature(NuonuoFont.TABULAR_NUMS)
                 .layoutWeight(1)
             }
             .width('100%')
@@ -249,13 +248,13 @@ export struct ConnectServerContent {
 
           if (this.authTabIndex === 0) {
             Column({ space: 6 }) {
-              Text('一次性配对码')
+              Text('配对码')
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
               TextInput({
                 text: this.pairCode,
-                placeholder: 'XXXX-XXXX（在服务端执行 nuonuo pair 获取）'
+                placeholder: 'XXXX-XXXX'
               })
                 .height(48)
                 .fontSize(this.theme.fs(16))
@@ -271,13 +270,13 @@ export struct ConnectServerContent {
             .alignItems(HorizontalAlign.Start)
           } else {
             Column({ space: 6 }) {
-              Text('Owner 密码')
+              Text('密码')
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
               TextInput({
                 text: this.password,
-                placeholder: '输入服务端设置的 Owner 密码'
+                placeholder: '输入服务端密码'
               })
                 .type(InputType.Password)
                 .height(48)
@@ -295,13 +294,13 @@ export struct ConnectServerContent {
           }
 
           Column({ space: 6 }) {
-            Text('本机设备名称（可选）')
+            Text('设备名称（可选）')
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
               .fontColor(this.theme.textSecondary)
             TextInput({
               text: this.deviceName,
-              placeholder: '留空自动使用系统机型名称'
+              placeholder: '默认使用本机型号'
             })
               .height(46)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
@@ -331,7 +330,7 @@ export struct ConnectServerContent {
             .borderRadius(NuonuoRadius.SM)
           }
 
-          Button(this.submitting ? '正在建立安全会话…' : '立即连接')
+          Button(this.submitting ? '连接中…' : '连接')
             .type(ButtonType.Capsule)
             .width('100%')
             .height(50)
@@ -349,13 +348,6 @@ export struct ConnectServerContent {
         .backgroundColor(this.theme.card)
         .borderRadius(NuonuoRadius.LG)
         .border({ width: 0.65, color: this.theme.hairline })
-
-        Text('刷新令牌由鸿蒙 Asset Store 硬件隔离加密保存，短期访问令牌仅驻留内存。')
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-          .fontColor(this.theme.textTertiary)
-          .textAlign(TextAlign.Center)
-          .width('100%')
       }
       .width('100%')
       .constraintSize({ maxWidth: 560 })

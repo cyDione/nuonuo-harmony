@@ -225,6 +225,9 @@ export class SessionStore {
     this.authenticated = true;
     this.online = true;
     this.authError = '';
+    if (this.localPreviewMode) {
+      this.setLocalPreviewMode(false).catch(() => {});
+    }
     const active: ServerProfile | null = this.getActiveServer();
     if (active !== null) {
       const updated: ServerProfile = {
