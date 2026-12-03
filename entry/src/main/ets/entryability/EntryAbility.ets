@@ -1,5 +1,5 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { StoreHub } from '../core/store/StoreHub';
@@ -52,7 +52,9 @@ export default class EntryAbility extends UIAbility {
       windowStage.getMainWindow()
         .then((mainWindow: window.Window) => {
           try {
-            WindowUtil.get().captureUiContext(mainWindow.getUIContext());
+            const uiCtx = mainWindow.getUIContext();
+            uiCtx.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+            WindowUtil.get().captureUiContext(uiCtx);
           } catch (uiErr) {
             // ignore
           }

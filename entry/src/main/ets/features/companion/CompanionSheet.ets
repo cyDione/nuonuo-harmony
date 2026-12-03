@@ -194,11 +194,22 @@ export struct CompanionSheet {
             }
             .width('100%')
 
-            if (ticket.currentStep !== undefined && ticket.currentStep !== null) {
-              Text(`当前步骤：${ticket.currentStep.label || ticket.currentStep.tool}`)
+            if (ticket.ended !== null && ticket.ended !== undefined &&
+              ticket.latestReport !== undefined && ticket.latestReport !== null &&
+              ticket.latestReport.summary.length > 0) {
+              Text(ticket.latestReport.summary)
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontColor(this.theme.textSecondary)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            } else if (ticket.currentStep !== undefined && ticket.currentStep !== null) {
+              Text(`${ticket.ended !== null && ticket.ended !== undefined ? '最后步骤：' : '当前步骤：'}${ticket.currentStep.label || ticket.currentStep.tool}`)
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                .fontColor(this.theme.textSecondary)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             } else if (ticket.latestReport !== undefined && ticket.latestReport !== null &&
               ticket.latestReport.summary.length > 0) {
               Text(ticket.latestReport.summary)
@@ -364,57 +375,61 @@ export struct CompanionSheet {
   private renderIdentityTab() {
     Column({ space: NuonuoSpace.MD }) {
       // Top: Persona & Mood light-peek summary card (pushes full-screen MOOD_DETAIL)
-      Column({ space: 10 }) {
-        Row({ space: NuonuoSpace.MD }) {
-          MochiMascot({
-            status: this.session.mochiStatus,
-            orbSize: 48,
-            enableGlow: false,
-            reduceMotion: this.session.reduceMotion
-          })
+      Column() {
+        Column({ space: 10 }) {
+          Row({ space: NuonuoSpace.MD }) {
+            MochiMascot({
+              status: this.session.mochiStatus,
+              orbSize: 48,
+              enableGlow: false,
+              reduceMotion: this.session.reduceMotion
+            })
 
-          Column({ space: 3 }) {
-            Row({ space: 8 }) {
-              Text(this.companion.persona?.name || this.session.getAssistantName())
-                .fontFamily(NuonuoFont.SERIF)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
+            Column({ space: 3 }) {
+              Row({ space: 8 }) {
+                Text(this.companion.persona?.name || this.session.getAssistantName())
+                  .fontFamily(NuonuoFont.SERIF)
+                  .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.theme.textPrimary)
 
-              if (this.companion.mood !== null && this.companion.mood.stance.name.length > 0) {
-                Text(this.companion.mood.stance.name)
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(11.5))
-                  .fontColor(this.theme.brand)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(this.theme.brandSoft)
-                  .borderRadius(NuonuoRadius.PILL)
+                if (this.companion.mood !== null && this.companion.mood.stance.name.length > 0) {
+                  Text(this.companion.mood.stance.name)
+                    .fontFamily(NuonuoFont.SANS)
+                    .fontSize(this.theme.fs(11.5))
+                    .fontColor(this.theme.brand)
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                    .backgroundColor(this.theme.brandSoft)
+                    .borderRadius(NuonuoRadius.PILL)
+                }
               }
+
+              Text(this.companion.mood?.summary || this.companion.persona?.personality || '点击查看与调整糯糯的个性、语气与心境状态')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                .fontColor(this.theme.textSecondary)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
 
-            Text(this.companion.mood?.summary || this.companion.persona?.personality || '点击查看与调整糯糯的个性、语气与心境状态')
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-              .fontColor(this.theme.textSecondary)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            LucideIcon({ name: 'chevron_right', iconSize: 18, tintColor: this.theme.textTertiary })
           }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-
-          LucideIcon({ name: 'chevron_right', iconSize: 18, tintColor: this.theme.textTertiary })
+          .width('100%')
         }
         .width('100%')
+        .padding(NuonuoSpace.BASE)
+        .backgroundColor(this.theme.card)
+        .borderRadius(NuonuoRadius.LG)
+        .border({ width: 0.65, color: this.theme.hairline })
+        .onClick(() => {
+          this.onClose();
+          AppRouter.get().openMoodDetail();
+        })
       }
       .width('100%')
-      .padding(NuonuoSpace.BASE)
-      .backgroundColor(this.theme.card)
-      .borderRadius(NuonuoRadius.LG)
-      .border({ width: 0.65, color: this.theme.hairline })
-      .onClick(() => {
-        this.onClose();
-        AppRouter.get().openMoodDetail();
-      })
+      .padding({ left: 12, right: 12 })
 
       // Middle: Inline fast-review for pending untrusted external memories (memory trust isolation)
       if (this.companion.pendingMemories.length > 0) {
@@ -550,7 +565,7 @@ export struct CompanionSheet {
           { color: this.theme.textTertiary }
         ),
         cardBackgroundColor: this.theme.card,
-        cardBorderRadius: NuonuoRadius.MD,
+        cardBorderRadius: NuonuoRadius.LG,
         onClick: () => {
           this.onClose();
           AppRouter.get().openMemories();
@@ -591,7 +606,11 @@ export struct CompanionSheet {
           }
         }
         .width('100%')
-        .padding({ left: NuonuoSpace.BASE, right: NuonuoSpace.BASE, bottom: 36 })
+        .padding({
+          left: this.selectedTab === 2 ? 4 : NuonuoSpace.BASE,
+          right: this.selectedTab === 2 ? 4 : NuonuoSpace.BASE,
+          bottom: 36
+        })
       }
       .align(Alignment.TopStart)
       .layoutWeight(1)

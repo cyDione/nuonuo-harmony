@@ -93,6 +93,46 @@ export struct ChatBubbleRow {
   }
 
   @Builder
+  private renderUserMenu() {
+    Menu() {
+      MenuItem({ content: '复制' })
+        .onClick(() => {
+          this.copyMessageText();
+        })
+      if (!this.message.id.startsWith('local_') && !this.message.sendFailed) {
+        MenuItem({ content: '撤回' })
+          .onClick(() => {
+            this.onRecall(this.message.id);
+          })
+      }
+    }
+  }
+
+  @Builder
+  private renderAssistantMenu() {
+    Menu() {
+      MenuItem({ content: '复制' })
+        .onClick(() => {
+          this.copyMessageText();
+        })
+      MenuItem({ content: this.isPlayingTts() ? '停止朗读' : '朗读' })
+        .onClick(() => {
+          this.toggleTts();
+        })
+      if (!this.message.streaming && !this.message.id.startsWith('stream_')) {
+        MenuItem({ content: '重写' })
+          .onClick(() => {
+            this.onRegenerate(this.message.id);
+          })
+        MenuItem({ content: '撤回' })
+          .onClick(() => {
+            this.onRecall(this.message.id);
+          })
+      }
+    }
+  }
+
+  @Builder
   private renderAttachments(items: Array<AttachmentItem>) {
     if (items.length > 0) {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: this.isUser() ? FlexAlign.End : FlexAlign.Start }) {
@@ -163,6 +203,7 @@ export struct ChatBubbleRow {
             bottomRight: NuonuoRadius.BUBBLE_TAIL
           })
           .clip(true)
+          .bindContextMenu(this.renderUserMenu(), ResponseType.LongPress)
         }
 
         if (this.message.sendFailed) {
@@ -224,52 +265,10 @@ export struct ChatBubbleRow {
             })
 
             this.renderAttachments(this.message.attachments);
-
-            if (!this.message.streaming && !this.message.id.startsWith('stream_')) {
-              Row({ space: 14 }) {
-                Row({ space: 4 }) {
-                  LucideIcon({ name: 'copy', iconSize: 13, tintColor: this.theme.textTertiary })
-                  Text('复制')
-                    .fontSize(this.theme.fs(11.5))
-                    .fontColor(this.theme.textTertiary)
-                }
-                .padding({ top: 4, bottom: 2 })
-                .onClick(() => {
-                  this.copyMessageText();
-                })
-
-                Row({ space: 4 }) {
-                  LucideIcon({
-                    name: this.isPlayingTts() ? 'pause' : 'volume_2',
-                    iconSize: 13,
-                    tintColor: this.isPlayingTts() ? this.theme.brand : this.theme.textTertiary
-                  })
-                  Text(this.isPlayingTts() ? '停止' : '朗读')
-                    .fontSize(this.theme.fs(11.5))
-                    .fontColor(this.isPlayingTts() ? this.theme.brand : this.theme.textTertiary)
-                }
-                .padding({ top: 4, bottom: 2 })
-                .onClick(() => {
-                  this.toggleTts();
-                })
-
-                Row({ space: 4 }) {
-                  LucideIcon({ name: 'refresh_cw', iconSize: 13, tintColor: this.theme.textTertiary })
-                  Text('重写')
-                    .fontSize(this.theme.fs(11.5))
-                    .fontColor(this.theme.textTertiary)
-                }
-                .padding({ top: 4, bottom: 2 })
-                .onClick(() => {
-                  this.onRegenerate(this.message.id);
-                })
-              }
-              .padding({ top: 2 })
-            }
           }
           .constraintSize({ maxWidth: '88%' })
           .alignItems(HorizontalAlign.Start)
-          .padding({ left: 14, right: 14, top: 11, bottom: 10 })
+          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
           .backgroundColor(this.theme.card)
           .borderRadius({
             topLeft: NuonuoRadius.BUBBLE,
@@ -278,6 +277,8 @@ export struct ChatBubbleRow {
             bottomLeft: NuonuoRadius.BUBBLE_TAIL
           })
           .border({ width: 0.65, color: this.theme.hairline })
+          .clip(true)
+          .bindContextMenu(this.renderAssistantMenu(), ResponseType.LongPress)
         }
 
         // Nuonuo Surface v1 generative card renders flat/unbubbled

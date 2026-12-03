@@ -69,3 +69,4 @@
 - **手动暗色同步系统资源**：`SessionStore.recomputeTheme()` 须同步调用 `applicationContext.setColorMode(COLOR_MODE_DARK / LIGHT / NOT_SET)`，使原生 `bindSheet` 标题/关闭钮、`HdsTabs` 材质与系统弹窗同步明暗；`HdsListItem` 在 `ForEach` 中将主题状态纳入 key 以确保手动切主题时卡片对象刷新。
 - **收缩气泡与 `Scroll` 顶对齐**：`constraintSize({ maxWidth })` 的包裹式聊天气泡内，`MarkdownTextView` 须传 `shrinkWrap: true`（不写 `.width('100%')`）避免文字向气泡外溢出；二级页 `Scroll` 统一加 `.align(Alignment.Top)` 防止内容少时垂直居中悬空。
 - **禁止跨类静态初始化循环（TDZ）**：`NuonuoTheme` 静态常量构造 `new NuonuoPalette(...)` 时，构造函数严禁回调尚未完成初始化的 `NuonuoTheme.*` 静态方法，应抽为模块顶层纯函数。
+- **防双重键盘避让**：`EntryAbility.ets` 在 `loadContent` 回调中显式设置 `uiContext.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)`；`ChatPage` / `SideChatPage` 键盘开启时底部留白仅留 `8vp`（绝不重复叠加 `winUtil.keyboardHeightVp`），并监听 `winUtil.isKeyboardOpen` 与消息数自动滚底。

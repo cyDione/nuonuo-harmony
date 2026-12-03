@@ -62,6 +62,20 @@ export struct ChatPage {
     }, 60);
   }
 
+  @Monitor('winUtil.isKeyboardOpen')
+  onKeyboardToggle(): void {
+    if (this.winUtil.isKeyboardOpen) {
+      this.scrollToBottom();
+    }
+  }
+
+  @Monitor('chat.activeMessages.length')
+  onMessagesCountChange(): void {
+    if (this.chat.activeMessages.length > 0) {
+      this.scrollToBottom();
+    }
+  }
+
   private handleApprovalDecision(item: ApprovalItem, approve: boolean, scope?: string): void {
     this.approvals.submitDecision(item.id, approve, scope, this.session.isAdmin()).then(() => {
       this.session.showSnack(approve ? '已确认执行' : '已拒绝该操作', approve ? 'success' : 'neutral');
@@ -72,8 +86,9 @@ export struct ChatPage {
   }
 
   private resolveBottomComposerMargin(): number {
+    // Window uses KeyboardAvoidMode.RESIZE so the viewport already ends at the keyboard top.
     if (this.winUtil.isKeyboardOpen) {
-      return Math.max(12, this.winUtil.keyboardHeightVp + 8);
+      return 8;
     }
     return this.bottomDockClearance;
   }

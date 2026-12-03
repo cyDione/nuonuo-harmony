@@ -17,9 +17,28 @@ export function buildHdsTitleBarStyle(
   theme: NuonuoPalette,
   materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE
 ): TitleBarStyleOptions {
-  const contentColors: HdsNavigationTitleBarStyle = {
+  const originalStyle: HdsNavigationTitleBarStyle = {
     backgroundStyle: {
       backgroundColor: '#00000000'
+    },
+    contentStyle: {
+      titleStyle: {
+        mainTitleColor: theme.textPrimary,
+        subTitleColor: theme.textSecondary
+      },
+      menuStyle: {
+        backgroundColor: theme.subtle,
+        iconColor: theme.textPrimary
+      },
+      backIconStyle: {
+        backgroundColor: theme.subtle,
+        iconColor: theme.textPrimary
+      }
+    }
+  };
+  const scrolledStyle: HdsNavigationTitleBarStyle = {
+    backgroundStyle: {
+      backgroundColor: theme.isDark ? '#E6000000' : '#E6F6F7FA'
     },
     contentStyle: {
       titleStyle: {
@@ -41,10 +60,10 @@ export function buildHdsTitleBarStyle(
       enableScrollEffect: true,
       scrollEffectType: ScrollEffectType.GRADIENT_BLUR,
       blurEffectiveStartOffset: LengthMetrics.vp(0),
-      blurEffectiveEndOffset: LengthMetrics.vp(24)
+      blurEffectiveEndOffset: LengthMetrics.vp(20)
     },
-    originalStyle: contentColors,
-    scrollEffectStyle: contentColors,
+    originalStyle: originalStyle,
+    scrollEffectStyle: scrolledStyle,
     systemMaterialEffect: {
       materialType: hdsMaterial.MaterialType.ADAPTIVE,
       materialLevel: materialLevel

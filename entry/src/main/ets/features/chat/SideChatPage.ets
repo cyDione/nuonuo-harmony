@@ -58,6 +58,20 @@ export struct SideChatPage {
     }, 60);
   }
 
+  @Monitor('winUtil.isKeyboardOpen')
+  onKeyboardToggle(): void {
+    if (this.winUtil.isKeyboardOpen) {
+      this.scrollToBottom();
+    }
+  }
+
+  @Monitor('chat.sideMessages.length')
+  onSideMessagesChange(): void {
+    if (this.chat.sideMessages.length > 0) {
+      this.scrollToBottom();
+    }
+  }
+
   private handleApprovalDecision(item: ApprovalItem, approve: boolean, scope?: string): void {
     this.approvals.submitDecision(item.id, approve, scope, this.session.isAdmin()).then(() => {
       this.session.showSnack(approve ? '已确认执行' : '已拒绝该操作', approve ? 'success' : 'neutral');
@@ -178,7 +192,7 @@ export struct SideChatPage {
           right: NuonuoSpace.BASE,
           top: 6,
           bottom: this.winUtil.isKeyboardOpen
-            ? Math.max(12, this.winUtil.keyboardHeightVp + 8)
+            ? 8
             : Math.max(16, this.winUtil.bottomSafeAreaVp + 10)
         })
       }
