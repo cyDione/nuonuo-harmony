@@ -1,10 +1,9 @@
 import { common } from '@kit.AbilityKit';
-import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   HdsAnimationMode,
   HdsBarLayoutMode,
   HdsBarStyle,
-  HdsNavDestination,
   HdsNavigation,
   HdsNavigationMenuContentOptions,
   HdsNavigationMenuItemOptions,
@@ -26,7 +25,6 @@ import {
 import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore } from '../../core/store/ChatStore';
-import { CompanionStore } from '../../core/store/CompanionStore';
 import { MiniBarMode, SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon, resolveLucideResource } from '../../shared/components/LucideIcon';
@@ -36,16 +34,31 @@ import {
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
-  NuonuoRadius,
-  NuonuoSpace,
   NuonuoTheme,
-  NuonuoTypeScale
+  safeColorMetrics
 } from '../../shared/theme/NuonuoTheme';
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 import { ChatPage } from '../chat/ChatPage';
 import { SideChatPage } from '../chat/SideChatPage';
 import { ThreadQuickList } from '../chat/ThreadQuickSheet';
 import { CompanionSheet } from '../companion/CompanionSheet';
+import { MemoriesPage } from '../companion/MemoriesPage';
+import { MoodDetailPage } from '../companion/MoodDetailPage';
+import { ArtifactPreviewPage } from '../feed/ArtifactPreviewPage';
+import { FeedPage } from '../feed/FeedPage';
+import { ProgressPage } from '../progress/ProgressPage';
+import {
+  AppearanceSettingsPage,
+  DevicesSessionsPage,
+  ModelRoutingPage,
+  NotificationsSettingsPage,
+  PermissionsSettingsPage,
+  ProactiveSettingsPage,
+  ProvidersUsagePage,
+  SkillsSettingsPage,
+  SourcesRoutinesPage
+} from '../settings/SettingsDetailPages';
+import { SettingsHubPage } from '../settings/SettingsHubPage';
 import { ConnectServerDestination } from '../welcome/ConnectServerView';
 
 /**
@@ -65,7 +78,6 @@ export struct NuonuoShell {
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
-  @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private router: AppRouter = AppRouter.get();
   @Local private winUtil: WindowUtil = WindowUtil.get();
 
@@ -134,7 +146,7 @@ export struct NuonuoShell {
         },
         {
           title: this.session.snackMessage,
-          titleColor: ColorMetrics.resourceColor(this.theme.textPrimary)
+          titleColor: safeColorMetrics(this.theme.textPrimary)
         },
         {
           operationType: SnackBarOperationType.CLOSE_BUTTON_ONLY,
@@ -144,7 +156,7 @@ export struct NuonuoShell {
         },
         {
           duration: 3000,
-          backgroundColor: ColorMetrics.resourceColor(this.theme.card),
+          backgroundColor: safeColorMetrics(this.theme.card),
           isHeightAdaptive: true
         }
       );
@@ -289,7 +301,6 @@ export struct NuonuoShell {
   @Builder
   private mochiMiniBarBuilder() {
     if (this.session.miniBarMode === MiniBarMode.RECORDING) {
-      // Native expanded miniBar: live noise-reduced voice waveform + accessible cancel button
       Row({ space: 10 }) {
         MochiMascot({
           status: this.session.mochiStatus,
@@ -410,7 +421,6 @@ export struct NuonuoShell {
         this.session.openCompanion(CompanionSheetTab.ACTIVITY);
       })
     } else {
-      // Default collapsed 56x56 Mochi orb: single tap -> CompanionSheet, long press -> noise-reduced voice send
       Stack({ alignContent: Alignment.Center }) {
         MochiMascot({
           status: this.session.mochiStatus,
@@ -421,6 +431,7 @@ export struct NuonuoShell {
       }
       .width(56)
       .height(56)
+      .accessibilityText('糯糯伴随球，轻点打开伴随面板，长按开始降噪语音输入')
       .onClick(() => {
         if (!this.orbLongPressActive) {
           this.session.openCompanion(CompanionSheetTab.ACTIVITY);
@@ -436,41 +447,6 @@ export struct NuonuoShell {
         this.handleOrbTouch(event);
       })
     }
-  }
-
-  @Builder
-  private renderTabPlaceholder(scroller: Scroller, iconName: string, title: string, desc: string) {
-    Scroll(scroller) {
-      Column({ space: NuonuoSpace.MD }) {
-        Stack({ alignContent: Alignment.Center }) {
-          LucideIcon({ name: iconName, iconSize: 28, tintColor: this.theme.brand })
-        }
-        .width(56)
-        .height(56)
-        .borderRadius(28)
-        .backgroundColor(this.theme.brandSoft)
-
-        Text(title)
-          .fontFamily(NuonuoFont.SERIF)
-          .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
-
-        Text(desc)
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-          .fontColor(this.theme.textSecondary)
-          .textAlign(TextAlign.Center)
-          .constraintSize({ maxWidth: 300 })
-          .lineHeight(this.theme.fs(22))
-      }
-      .width('100%')
-      .padding({ top: 140, bottom: 120, left: NuonuoSpace.XL, right: NuonuoSpace.XL })
-      .alignItems(HorizontalAlign.Center)
-    }
-    .scrollBar(BarState.Off)
-    .width('100%')
-    .height('100%')
   }
 
   @Builder
@@ -498,61 +474,6 @@ export struct NuonuoShell {
   }
 
   @Builder
-  private renderTask4PlaceholderDestination(title: string, desc: string) {
-    HdsNavDestination() {
-      Column({ space: NuonuoSpace.MD }) {
-        LucideIcon({ name: 'sliders', iconSize: 26, tintColor: this.theme.brand })
-        Text(title)
-          .fontFamily(NuonuoFont.SERIF)
-          .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textPrimary)
-        Text(desc)
-          .fontFamily(NuonuoFont.SANS)
-          .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-          .fontColor(this.theme.textSecondary)
-          .textAlign(TextAlign.Center)
-          .constraintSize({ maxWidth: 300 })
-
-        if (!this.session.authenticated) {
-          Button('连接服务端')
-            .type(ButtonType.Capsule)
-            .height(46)
-            .padding({ left: 24, right: 24 })
-            .fontColor(this.theme.onBrand)
-            .backgroundColor(this.theme.brand)
-            .onClick(() => {
-              this.router.openConnectServer();
-            })
-        }
-      }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
-      .padding(NuonuoSpace.XL)
-      .backgroundColor(this.theme.canvas)
-    }
-    .titleBar({
-      content: { title: { mainTitle: title } },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: this.materialLevel
-        }
-      }
-    })
-    .backgroundColor(this.theme.canvas)
-    .onDisAppear(() => {
-      this.router.syncState();
-    })
-  }
-
-  @Builder
   private routeDestinationBuilder(name: string, param: Object) {
     if (name === SecondaryRoutes.SIDE_CHAT) {
       SideChatPage({
@@ -566,14 +487,35 @@ export struct NuonuoShell {
           this.router.pop();
         }
       })
-    } else if (name === SecondaryRoutes.SETTINGS) {
-      this.renderTask4PlaceholderDestination('设置', '两层分级设置（手机高频 + 服务端高级配置）将在子任务 4 完整接入。');
+    } else if (name === SecondaryRoutes.ARTIFACT_PREVIEW) {
+      ArtifactPreviewPage({
+        artifactId: (param as NavRouteParam)?.artifactId ?? '',
+        title: (param as NavRouteParam)?.title ?? '成果预览'
+      })
     } else if (name === SecondaryRoutes.MOOD_DETAIL) {
-      this.renderTask4PlaceholderDestination('个性与心境', '糯糯人设、心境调节与日记详情将在子任务 4 完整接入。');
+      MoodDetailPage()
     } else if (name === SecondaryRoutes.MEMORIES) {
-      this.renderTask4PlaceholderDestination('长期记忆编年史', '4 大分类编年史与记忆搜索管理将在子任务 4 完整接入。');
-    } else {
-      this.renderTask4PlaceholderDestination((param as NavRouteParam)?.title ?? '详情', '该模块将在子任务 4 接入完整视图。');
+      MemoriesPage()
+    } else if (name === SecondaryRoutes.SETTINGS) {
+      SettingsHubPage()
+    } else if (name === SecondaryRoutes.APPEARANCE) {
+      AppearanceSettingsPage()
+    } else if (name === SecondaryRoutes.NOTIFICATIONS) {
+      NotificationsSettingsPage()
+    } else if (name === SecondaryRoutes.PERMISSIONS) {
+      PermissionsSettingsPage()
+    } else if (name === SecondaryRoutes.DEVICES_SESSIONS) {
+      DevicesSessionsPage()
+    } else if (name === SecondaryRoutes.MODEL_ROUTING) {
+      ModelRoutingPage()
+    } else if (name === SecondaryRoutes.PROVIDERS || name === SecondaryRoutes.USAGE) {
+      ProvidersUsagePage()
+    } else if (name === SecondaryRoutes.SOURCES_ROUTINES || name === SecondaryRoutes.ROUTINES) {
+      SourcesRoutinesPage()
+    } else if (name === SecondaryRoutes.SKILLS) {
+      SkillsSettingsPage()
+    } else if (name === SecondaryRoutes.PROACTIVE) {
+      ProactiveSettingsPage()
     }
   }
 
@@ -583,7 +525,7 @@ export struct NuonuoShell {
         controller: this.tabsController,
         index: this.currentTabIndex
       }) {
-        // Tab 0: 聊天 (Primary Main Chat)
+        // Tab 0: 聊天
         TabContent() {
           ChatPage({
             scroller: this.chatScroller,
@@ -593,27 +535,27 @@ export struct NuonuoShell {
         }
         .tabBar(this.renderTabItem(RootTab.CHAT as number, '聊天', 'message_circle'))
 
-        // Tab 1: 动态 (Feed + Artifacts Archive — completed in Child Task 4)
+        // Tab 1: 动态（动态流 + LazyVWaterFlowLayout 成果归档）
         TabContent() {
-          this.renderTabPlaceholder(
-            this.feedScroller,
-            'book_open',
-            '动态与成果归档',
-            this.companion.feedItems.length > 0
-              ? `已同步 ${this.companion.feedItems.length} 条动态，完整动态流与瀑布流成果归档将在子任务 4 接入。`
-              : '每日简报、主动提醒与瀑布流成果归档将在子任务 4 接入。'
-          );
+          FeedPage({
+            scroller: this.feedScroller,
+            topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+            bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
+            onSwitchToChat: () => {
+              this.currentTabIndex = RootTab.CHAT as number;
+              this.tabsController.changeIndex(RootTab.CHAT as number);
+            }
+          })
         }
         .tabBar(this.renderTabItem(RootTab.FEED as number, '动态', 'book_open'))
 
-        // Tab 2: 计划 (Goals + Ideas — completed in Child Task 4)
+        // Tab 2: 计划（长期目标 + 点子）
         TabContent() {
-          this.renderTabPlaceholder(
-            this.planScroller,
-            'circle_check',
-            '目标与点子',
-            '长期目标进度与每日灵感点子将在子任务 4 接入；个性与心境已归位至右下角糯糯球「它是谁」。'
-          );
+          ProgressPage({
+            scroller: this.planScroller,
+            topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+            bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
+          })
         }
         .tabBar(this.renderTabItem(RootTab.PROGRESS as number, '计划', 'circle_check'))
       }
