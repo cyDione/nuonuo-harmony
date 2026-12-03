@@ -1,7 +1,6 @@
 import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
 import { HdsSideBar } from '@kit.UIDesignKit';
 import { ApprovalItem, ConversationItem, MochiStatus } from '../../core/api/Models';
-import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
@@ -112,7 +111,7 @@ export struct ChatPage {
         .fontColor(this.theme.textPrimary)
 
       Text(this.session.authenticated
-        ? '直接输入文字，或长按右下角糯糯球语音直发。'
+        ? '直接输入文字，或按住输入框右侧语音键说话。'
         : '前往右上角设置连接你的自托管服务端，即可同步真实消息与记忆。')
         .fontFamily(NuonuoFont.SANS)
         .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
@@ -198,10 +197,10 @@ export struct ChatPage {
           }
           .space(LengthMetrics.vp(8))
           .width('100%')
-          .constraintSize({ maxWidth: 720 })
+          .constraintSize({ maxWidth: 640 })
           .padding({
-            left: NuonuoSpace.BASE,
-            right: NuonuoSpace.BASE,
+            left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
+            right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
             top: this.topContentPadding,
             bottom: 16
           })
@@ -224,10 +223,10 @@ export struct ChatPage {
           })
         }
         .width('100%')
-        .constraintSize({ maxWidth: 720 })
+        .constraintSize({ maxWidth: 640 })
         .padding({
-          left: NuonuoSpace.BASE,
-          right: NuonuoSpace.BASE,
+          left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
+          right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
           top: 6,
           bottom: this.resolveBottomComposerMargin()
         })
@@ -253,7 +252,8 @@ export struct ChatPage {
           this.chat.loadConversation(convId, false).catch(() => {});
         },
         onSelectSide: (conv: ConversationItem) => {
-          AppRouter.get().openSideChat(conv.id, conv.title);
+          // Unfolded split-view switches inline inside the right chat canvas instead of pushing full-screen
+          this.chat.loadConversation(conv.id, false).catch(() => {});
         }
       })
     }
@@ -274,9 +274,9 @@ export struct ChatPage {
           this.renderChatCanvas();
         },
         sideBarContainerType: SideBarContainerType.Embed,
-        sideBarWidth: 276,
-        minSideBarWidth: 240,
-        maxSideBarWidth: 320,
+        sideBarWidth: 304,
+        minSideBarWidth: 268,
+        maxSideBarWidth: 340,
         minContentWidth: 360,
         autoHide: false,
         isSideBarBlur: false,

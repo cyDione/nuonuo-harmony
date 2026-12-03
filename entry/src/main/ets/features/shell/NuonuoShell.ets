@@ -132,17 +132,28 @@ export struct NuonuoShell {
     }
   }
 
-  @Monitor('winUtil.isKeyboardOpen', 'router.stackDepth')
+  @Monitor('winUtil.isKeyboardOpen')
   onDockVisibilityChanged(): void {
-    const shouldHide: boolean = this.winUtil.isKeyboardOpen || this.router.stackDepth > 0;
     try {
-      if (shouldHide) {
+      if (this.winUtil.isKeyboardOpen) {
         this.tabsController.applyHideAnimation(HdsAnimationMode.CLICK_ANIMATION);
       } else {
         this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
       }
     } catch (err) {
       // ignore if controller not yet attached
+    }
+  }
+
+  @Monitor('winUtil.isUnfolded')
+  onFoldStateChanged(): void {
+    this.syncMiniBarExpansion();
+    if (!this.winUtil.isKeyboardOpen) {
+      try {
+        this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
+      } catch (err) {
+        // ignore
+      }
     }
   }
 
@@ -253,6 +264,16 @@ export struct NuonuoShell {
     }
     if (this.currentTabIndex === (RootTab.PROGRESS as number)) {
       return '计划';
+    }
+    if (this.winUtil.isUnfolded &&
+      this.chat.activeConversationId.length > 0 &&
+      this.chat.activeConversationId !== this.session.getMainConversationId()) {
+      for (let i: number = 0; i < this.chat.conversations.length; i++) {
+        const c: ConversationItem = this.chat.conversations[i];
+        if (c.id === this.chat.activeConversationId && c.title && c.title.trim().length > 0) {
+          return c.title.trim();
+        }
+      }
     }
     return this.session.getAssistantName();
   }
@@ -685,7 +706,7 @@ export struct NuonuoShell {
           barWidth: {
             smallWidth: 268,
             mediumWidth: 288,
-            largeWidth: 296
+            largeWidth: 272
           },
           barSideMargin: 16,
           barBottomMargin: Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)),
@@ -704,9 +725,9 @@ export struct NuonuoShell {
             miniBarWidth: {
               smallWidth: 268,
               mediumWidth: 288,
-              largeWidth: 296
+              largeWidth: 288
             },
-            miniBarStyle: HdsBarStyle.COLLAPSE,
+            miniBarStyle: this.winUtil.isUnfolded ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE,
             onBarStyleChange: (
               miniBarStyle: HdsBarStyle,
               _tabBarStyle: HdsBarStyle,
@@ -737,6 +758,15 @@ export struct NuonuoShell {
       .hideBackButton(true)
       .hideToolBar(true)
       .bindToScrollable([this.getActiveScroller()])
+      .onNavBarStateChange((isVisible: boolean) => {
+        if (isVisible && !this.winUtil.isKeyboardOpen) {
+          try {
+            this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
+          } catch (err) {
+            // ignore
+          }
+        }
+      })
       .titleBar({
         avoidLayoutSafeArea: true,
         content: {

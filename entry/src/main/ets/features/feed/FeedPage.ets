@@ -334,22 +334,30 @@ export struct FeedPage {
         // Scroll -> direct LazyColumnLayout -> nested LazyVWaterFlowLayout (strict API 26 rule: never under Column)
         Scroll(this.scroller) {
           LazyColumnLayout() {
-            TabSegmentButtonV2({
-              items: this.segmentItems,
-              selectedIndex: this.subTab,
-              $selectedIndex: (idx: number) => {
-                this.subTab = idx;
-                if (idx === 1 && this.session.authenticated) {
-                  this.companion.refreshArtifacts().catch(() => {});
-                }
-              },
-              buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-              itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
-              itemFontColor: safeColorMetrics(this.theme.textSecondary),
-              itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
-              buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
-              itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
-            })
+            Row() {
+              Column() {
+                TabSegmentButtonV2({
+                  items: this.segmentItems,
+                  selectedIndex: this.subTab,
+                  $selectedIndex: (idx: number) => {
+                    this.subTab = idx;
+                    if (idx === 1 && this.session.authenticated) {
+                      this.companion.refreshArtifacts().catch(() => {});
+                    }
+                  },
+                  buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
+                  itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
+                  itemFontColor: safeColorMetrics(this.theme.textSecondary),
+                  itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
+                  buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
+                  itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
+                })
+              }
+              .width('100%')
+              .constraintSize({ maxWidth: 400 })
+            }
+            .width('100%')
+            .justifyContent(FlexAlign.Center)
 
             if (this.subTab === 0) {
               this.renderFeedList();

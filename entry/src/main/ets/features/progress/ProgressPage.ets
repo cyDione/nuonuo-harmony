@@ -517,22 +517,26 @@ export struct ProgressPage {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
         Column({ space: NuonuoSpace.BASE }) {
-          TabSegmentButtonV2({
-            items: this.segmentItems,
-            selectedIndex: this.subTab,
-            $selectedIndex: (idx: number) => {
-              this.subTab = idx;
-              if (idx === 1 && this.session.authenticated) {
-                this.companion.refreshIdeas().catch(() => {});
-              }
-            },
-            buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-            itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
-            itemFontColor: safeColorMetrics(this.theme.textSecondary),
-            itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
-            buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
-            itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
-          })
+          Column() {
+            TabSegmentButtonV2({
+              items: this.segmentItems,
+              selectedIndex: this.subTab,
+              $selectedIndex: (idx: number) => {
+                this.subTab = idx;
+                if (idx === 1 && this.session.authenticated) {
+                  this.companion.refreshIdeas().catch(() => {});
+                }
+              },
+              buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
+              itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
+              itemFontColor: safeColorMetrics(this.theme.textSecondary),
+              itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
+              buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
+              itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
+            })
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 400 })
 
           if (this.subTab === 0) {
             this.renderGoalsTab();

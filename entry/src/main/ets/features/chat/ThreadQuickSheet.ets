@@ -1,9 +1,6 @@
-import { TextModifier } from '@kit.ArkUI';
 import {
   HdsListItem,
-  PrefixCustomBuilder,
-  SuffixArrow,
-  SuffixTextAndArrow
+  PrefixCustomBuilder
 } from '@kit.UIDesignKit';
 import { ConversationItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
@@ -22,8 +19,9 @@ import {
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 
 /**
- * Reusable conversation switcher list powered by native HdsListItem + HdsListItemCard.
+ * Reusable conversation switcher list powered by native HdsListItem + customBuilder text body.
  * Used both in ThreadQuickSheet (phone bindSheet) and inside HdsSideBar (unfolded >=600vp).
+ * Guarantees strict 1-line truncated titles, 1-line clean previews, and non-wrapping compact times.
  */
 @ComponentV2
 export struct ThreadQuickList {
@@ -61,33 +59,105 @@ export struct ThreadQuickList {
     });
   }
 
+  private normalizePreview(raw: string, fallback: string): string {
+    const clean: string = (raw ?? '').replace(/\s+/g, ' ').trim();
+    return clean.length > 0 ? clean : fallback;
+  }
+
+  private resolveMainPreview(): string {
+    const mainConv: ConversationItem | null = this.chat.getMainConversation();
+    if (mainConv !== null && mainConv.lastMessage && mainConv.lastMessage.trim().length > 0) {
+      return this.normalizePreview(mainConv.lastMessage, '日常对话与提醒都在这里');
+    }
+    if (this.chat.activeConversationId === this.session.getMainConversationId() &&
+      this.chat.activeMessages.length > 0) {
+      const latestText: string = this.chat.activeMessages[this.chat.activeMessages.length - 1].content;
+      if (latestText.trim().length > 0) {
+        return this.normalizePreview(latestText, '日常对话与提醒都在这里');
+      }
+    }
+    return '日常对话与提醒都在这里';
+  }
+
+  private resolveMainTime(): string {
+    const mainConv: ConversationItem | null = this.chat.getMainConversation();
+    if (mainConv !== null && mainConv.updatedAt > 0) {
+      return FormatUtil.shortRelativeTime(mainConv.updatedAt);
+    }
+    if (this.chat.activeConversationId === this.session.getMainConversationId() &&
+      this.chat.activeMessages.length > 0) {
+      const latestAt: number = this.chat.activeMessages[this.chat.activeMessages.length - 1].createdAt;
+      if (latestAt > 0) {
+        return FormatUtil.shortRelativeTime(latestAt);
+      }
+    }
+    return '';
+  }
+
   @Builder
   private renderMainIcon() {
     Stack({ alignContent: Alignment.Center }) {
       Image($r('app.media.mochi_idle'))
-        .width(24)
-        .height(24)
+        .width(22)
+        .height(22)
         .objectFit(ImageFit.Contain)
     }
-    .width(34)
-    .height(34)
-    .borderRadius(17)
+    .width(32)
+    .height(32)
+    .borderRadius(16)
     .backgroundColor(this.theme.brandSoft)
   }
 
   @Builder
   private renderSideIcon() {
     Stack({ alignContent: Alignment.Center }) {
-      LucideIcon({ name: 'message_circle', iconSize: 16, tintColor: this.theme.textSecondary })
+      LucideIcon({ name: 'message_circle', iconSize: 15, tintColor: this.theme.textSecondary })
     }
-    .width(34)
-    .height(34)
-    .borderRadius(17)
+    .width(32)
+    .height(32)
+    .borderRadius(16)
     .backgroundColor(this.theme.subtle)
   }
 
+  @Builder
+  private renderThreadTextBody(title: string, preview: string, timeLabel: string, isActive: boolean) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
+        Text(title)
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+          .fontWeight(isActive ? FontWeight.Bold : FontWeight.Medium)
+          .fontColor(this.theme.textPrimary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+
+        if (timeLabel.length > 0) {
+          Text(timeLabel)
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(11))
+            .fontColor(this.theme.textTertiary)
+            .fontFeature(NuonuoFont.TABULAR_NUMS)
+            .maxLines(1)
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(preview)
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(12.5))
+        .fontColor(this.theme.textSecondary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   build() {
-    Column({ space: NuonuoSpace.MD }) {
+    Column({ space: NuonuoSpace.SM }) {
       Row({ space: NuonuoSpace.SM }) {
         Text('会话')
           .fontFamily(NuonuoFont.SERIF)
@@ -98,18 +168,18 @@ export struct ThreadQuickList {
         Blank()
 
         Button() {
-          Row({ space: 5 }) {
-            LucideIcon({ name: 'plus', iconSize: 15, tintColor: this.theme.onBrand })
+          Row({ space: 4 }) {
+            LucideIcon({ name: 'plus', iconSize: 14, tintColor: this.theme.onBrand })
             Text(this.creating ? '创建中' : '新建侧聊')
               .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontSize(this.theme.fs(12))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.onBrand)
           }
         }
         .type(ButtonType.Capsule)
-        .height(34)
-        .padding({ left: 12, right: 14 })
+        .height(32)
+        .padding({ left: 11, right: 13 })
         .backgroundColor(this.theme.brand)
         .enabled(!this.creating)
         .onClick(() => {
@@ -121,9 +191,9 @@ export struct ThreadQuickList {
       .padding({ left: NuonuoSpace.BASE, right: NuonuoSpace.BASE, top: this.embeddedSidebar ? NuonuoSpace.SM : 4 })
 
       List({ space: 6 }) {
-        // Pinned Main Conversation (keyed by theme so HdsListItem refreshes card & text colors on dark/accent switch)
+        // Pinned Main Conversation
         ForEach(
-          [`main_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}`],
+          [`main_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}_${this.chat.activeMessages.length}`],
           (_mainKey: string) => {
             HdsListItem({
               hdsListItemCard: {
@@ -131,20 +201,21 @@ export struct ThreadQuickList {
                   this.renderMainIcon();
                 }),
                 textItem: {
-                  primaryText: {
-                    text: `${this.session.getAssistantName()} · 主聊`,
-                    modifier: new TextModifier().fontColor(this.theme.textPrimary)
-                  },
-                  secondaryText: {
-                    text: this.chat.getMainConversation()?.lastMessage || '所有日常对话与提醒都在这里',
-                    modifier: new TextModifier().fontColor(this.theme.textSecondary)
+                  customBuilder: () => {
+                    this.renderThreadTextBody(
+                      `${this.session.getAssistantName()} · 主聊`,
+                      this.resolveMainPreview(),
+                      this.resolveMainTime(),
+                      this.chat.activeConversationId === this.session.getMainConversationId()
+                    );
                   }
                 },
-                suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
                 cardBackgroundColor: this.chat.activeConversationId === this.session.getMainConversationId()
                   ? this.theme.brandSoft
                   : this.theme.card,
                 cardBorderRadius: NuonuoRadius.MD,
+                cardPrefixMargin: 12,
+                cardSuffixMargin: 12,
                 onClick: () => {
                   const mainConv: ConversationItem | null = this.chat.getMainConversation();
                   this.onSelectMain(mainConv !== null ? mainConv.id : this.session.getMainConversationId());
@@ -168,30 +239,29 @@ export struct ThreadQuickList {
                 this.renderSideIcon();
               }),
               textItem: {
-                primaryText: {
-                  text: conv.title && conv.title.trim().length > 0 ? conv.title : '未命名侧聊',
-                  modifier: new TextModifier().fontColor(this.theme.textPrimary)
-                },
-                secondaryText: {
-                  text: conv.lastMessage || (conv.source ? `来自 ${conv.source}` : '点击进入侧聊'),
-                  modifier: new TextModifier().fontColor(this.theme.textSecondary)
+                customBuilder: () => {
+                  this.renderThreadTextBody(
+                    conv.title && conv.title.trim().length > 0 ? conv.title.trim() : '未命名侧聊',
+                    this.normalizePreview(
+                      conv.lastMessage || '',
+                      conv.source ? `来自 ${conv.source}` : '点击进入侧聊'
+                    ),
+                    FormatUtil.shortRelativeTime(conv.updatedAt),
+                    this.chat.activeConversationId === conv.id
+                  );
                 }
               },
-              suffixItem: new SuffixTextAndArrow(
-                {
-                  text: FormatUtil.relativeTime(conv.updatedAt),
-                  modifier: new TextModifier().fontColor(this.theme.textTertiary)
-                },
-                { color: this.theme.textTertiary }
-              ),
               cardBackgroundColor: this.chat.activeConversationId === conv.id
                 ? this.theme.brandSoft
                 : this.theme.card,
               cardBorderRadius: NuonuoRadius.MD,
+              cardPrefixMargin: 12,
+              cardSuffixMargin: 12,
               onClick: () => {
                 this.onSelectSide(conv);
               }
             },
+            isSelected: this.chat.activeConversationId === conv.id,
             swipeActionOptions: {
               deleteIconOptions: {
                 backgroundColor: this.theme.danger,
@@ -206,11 +276,11 @@ export struct ThreadQuickList {
               normalBackgroundColor: Color.Transparent
             }
           })
-        }, (conv: ConversationItem) => `${conv.id}_${conv.updatedAt}_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}`)
+        }, (conv: ConversationItem) => `${conv.id}_${conv.updatedAt}_${this.chat.activeConversationId === conv.id ? '1' : '0'}_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}`)
       }
       .layoutWeight(1)
       .width('100%')
-      .padding({ left: NuonuoSpace.MD, right: NuonuoSpace.MD, bottom: NuonuoSpace.BASE })
+      .padding({ bottom: NuonuoSpace.SM })
       .scrollBar(BarState.Off)
     }
     .width('100%')

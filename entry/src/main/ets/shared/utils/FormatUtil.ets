@@ -31,6 +31,41 @@ export class FormatUtil {
     return `${mo}-${dy} ${hh}:${mm}`;
   }
 
+  /**
+   * Compact single-line timestamp for narrow conversation sidebars (never wraps vertically).
+   */
+  public static shortRelativeTime(ts: number): string {
+    if (!ts || ts <= 0) {
+      return '';
+    }
+    const now: number = Date.now();
+    const diffSec: number = Math.floor((now - ts) / 1000);
+    if (diffSec < 45) {
+      return '刚刚';
+    }
+    if (diffSec < 3600) {
+      return `${Math.floor(diffSec / 60)}分钟`;
+    }
+    const d: Date = new Date(ts);
+    const today: Date = new Date(now);
+    const hh: string = String(d.getHours()).padStart(2, '0');
+    const mm: string = String(d.getMinutes()).padStart(2, '0');
+    if (d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() &&
+      d.getDate() === today.getDate()) {
+      return `${hh}:${mm}`;
+    }
+    const yesterday: Date = new Date(now - 86400000);
+    if (d.getFullYear() === yesterday.getFullYear() &&
+      d.getMonth() === yesterday.getMonth() &&
+      d.getDate() === yesterday.getDate()) {
+      return '昨天';
+    }
+    const mo: string = String(d.getMonth() + 1).padStart(2, '0');
+    const dy: string = String(d.getDate()).padStart(2, '0');
+    return `${mo}-${dy}`;
+  }
+
   public static fileSize(bytes: number): string {
     if (bytes < 1024) {
       return `${bytes} B`;
