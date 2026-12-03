@@ -10,10 +10,59 @@ import {
 } from '../theme/NuonuoTheme';
 
 interface MarkdownBlock {
-  kind: string; // 'heading' | 'quote' | 'bullet' | 'code' | 'paragraph'
+  kind: string; // 'heading' | 'quote' | 'bullet' | 'code' | 'table' | 'paragraph'
   text: string;
   level: number;
   lang: string;
+  rows: Array<Array<string>>;
+}
+
+function parseTableCells(line: string): Array<string> {
+  let trimmed: string = line.trim();
+  if (trimmed.indexOf('|') < 0) {
+    return [];
+  }
+  if (trimmed.startsWith('|')) {
+    trimmed = trimmed.substring(1);
+  }
+  if (trimmed.endsWith('|')) {
+    trimmed = trimmed.substring(0, trimmed.length - 1);
+  }
+  const parts: Array<string> = trimmed.split('|');
+  const cells: Array<string> = [];
+  for (let i: number = 0; i < parts.length; i++) {
+    cells.push(stripInlineMarks(parts[i].trim()));
+  }
+  return cells;
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed: string = line.trim();
+  if (trimmed.indexOf('|') < 0 || trimmed.indexOf('-') < 0) {
+    return false;
+  }
+  const rawCells: Array<string> = parseTableCells(trimmed);
+  if (rawCells.length < 2) {
+    return false;
+  }
+  for (let i: number = 0; i < rawCells.length; i++) {
+    if (!/^:?-+:?$/.test(rawCells[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function normalizeTableRow(cells: Array<string>, colCount: number): Array<string> {
+  const row: Array<string> = [];
+  for (let i: number = 0; i < colCount; i++) {
+    if (i < cells.length) {
+      row.push(cells[i]);
+    } else {
+      row.push('');
+    }
+  }
+  return row;
 }
 
 function parseMarkdownBlocks(raw: string): Array<MarkdownBlock> {
@@ -34,7 +83,8 @@ function parseMarkdownBlocks(raw: string): Array<MarkdownBlock> {
         kind: 'paragraph',
         text: paraLines.join('\n'),
         level: 0,
-        lang: ''
+        lang: '',
+        rows: []
       });
       paraLines = [];
     }
@@ -50,7 +100,8 @@ function parseMarkdownBlocks(raw: string): Array<MarkdownBlock> {
           kind: 'code',
           text: codeLines.join('\n'),
           level: 0,
-          lang: codeLang
+          lang: codeLang,
+          rows: []
         });
         codeLines = [];
         codeLang = '';
@@ -73,36 +124,72 @@ function parseMarkdownBlocks(raw: string): Array<MarkdownBlock> {
       continue;
     }
 
+    // GFM pipe table detection (header row + separator row + body rows)
+    if (i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
+      const headerCells: Array<string> = parseTableCells(trimmed);
+      if (headerCells.length >= 2) {
+        flushParagraph();
+        const colCount: number = headerCells.length;
+        const rows: Array<Array<string>> = [headerCells];
+        let j: number = i + 2;
+        while (j < lines.length) {
+          const nextTrim: string = lines[j].trim();
+          if (nextTrim.length === 0 || nextTrim.indexOf('|') < 0) {
+            break;
+          }
+          if (isTableSeparatorLine(nextTrim)) {
+            j += 1;
+            continue;
+          }
+          const bodyCells: Array<string> = parseTableCells(nextTrim);
+          if (bodyCells.length < 2) {
+            break;
+          }
+          rows.push(normalizeTableRow(bodyCells, colCount));
+          j += 1;
+        }
+        blocks.push({
+          kind: 'table',
+          text: `table_${rows.length}x${colCount}`,
+          level: colCount,
+          lang: '',
+          rows: rows
+        });
+        i = j - 1;
+        continue;
+      }
+    }
+
     if (trimmed.startsWith('### ')) {
       flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(4)), level: 3, lang: '' });
+      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(4)), level: 3, lang: '', rows: [] });
       continue;
     }
     if (trimmed.startsWith('## ')) {
       flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(3)), level: 2, lang: '' });
+      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(3)), level: 2, lang: '', rows: [] });
       continue;
     }
     if (trimmed.startsWith('# ')) {
       flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(2)), level: 1, lang: '' });
+      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(2)), level: 1, lang: '', rows: [] });
       continue;
     }
     if (trimmed.startsWith('> ')) {
       flushParagraph();
-      blocks.push({ kind: 'quote', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '' });
+      blocks.push({ kind: 'quote', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '', rows: [] });
       continue;
     }
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
       flushParagraph();
-      blocks.push({ kind: 'bullet', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '' });
+      blocks.push({ kind: 'bullet', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '', rows: [] });
       continue;
     }
     paraLines.push(stripInlineMarks(line));
   }
 
   if (inCode && codeLines.length > 0) {
-    blocks.push({ kind: 'code', text: codeLines.join('\n'), level: 0, lang: codeLang });
+    blocks.push({ kind: 'code', text: codeLines.join('\n'), level: 0, lang: codeLang, rows: [] });
   }
   flushParagraph();
   return blocks;
@@ -165,22 +252,53 @@ export struct MarkdownTextView {
             .backgroundColor(this.theme.subtle)
             .borderRadius(NuonuoRadius.SM)
             .border({ width: 0.65, color: this.theme.hairline })
+          } else if (block.kind === 'table') {
+            Column() {
+              ForEach(block.rows, (row: Array<string>, rIdx: number) => {
+                Row() {
+                  ForEach(row, (cell: string, cIdx: number) => {
+                    Text(cell)
+                      .fontFamily(NuonuoFont.SANS)
+                      .fontSize(this.theme.fs(this.baseFontSize - 1.5))
+                      .fontWeight(rIdx === 0 ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(rIdx === 0 ? this.theme.textSecondary : this.getEffectiveTextColor())
+                      .fontFeature(NuonuoFont.TABULAR_NUMS)
+                      .lineHeight(this.theme.fs(this.baseFontSize + 5))
+                      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                      .layoutWeight(row.length === 2 ? (cIdx === 0 ? 4 : 6) : 1)
+                      .border({
+                        width: { left: cIdx > 0 ? 0.5 : 0 },
+                        color: this.theme.hairline
+                      })
+                  }, (_cell: string, cIdx: number) => `c_${rIdx}_${cIdx}`)
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Top)
+                .backgroundColor(rIdx === 0 ? this.theme.subtle : Color.Transparent)
+                .border({
+                  width: { top: rIdx > 0 ? 0.5 : 0 },
+                  color: this.theme.hairline
+                })
+              }, (_row: Array<string>, rIdx: number) => `r_${idx}_${rIdx}`)
+            }
+            .width('100%')
+            .borderRadius(NuonuoRadius.SM)
+            .border({ width: 0.65, color: this.theme.hairline })
+            .clip(true)
+            .margin({ top: 2, bottom: 2 })
           } else if (block.kind === 'quote') {
-            Row({ space: NuonuoSpace.SM }) {
-              Column()
-                .width(2.5)
-                .height('100%')
-                .backgroundColor(this.theme.brand)
-                .borderRadius(2)
+            Column() {
               Text(block.text)
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(this.baseFontSize - 0.5))
                 .fontColor(this.theme.textSecondary)
                 .lineHeight(this.theme.fs(this.baseFontSize + 7))
-                .layoutWeight(1)
+                .width('100%')
             }
             .width('100%')
-            .alignItems(VerticalAlign.Top)
+            .alignItems(HorizontalAlign.Start)
+            .padding({ left: NuonuoSpace.MD, top: 2, bottom: 2 })
+            .border({ width: { left: 2.5 }, color: this.theme.brand })
           } else if (block.kind === 'bullet') {
             Row({ space: 8 }) {
               Text('·')

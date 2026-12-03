@@ -16,6 +16,7 @@ export function resolveLucideResource(name: string): Resource {
     case 'chevron_down': return $r('app.media.ic_lucide_chevron_down');
     case 'chevron_left': return $r('app.media.ic_lucide_chevron_left');
     case 'chevron_right': return $r('app.media.ic_lucide_chevron_right');
+    case 'chevron_up': return $r('app.media.ic_lucide_chevron_up');
     case 'circle_check': return $r('app.media.ic_lucide_circle_check');
     case 'copy': return $r('app.media.ic_lucide_copy');
     case 'eye': return $r('app.media.ic_lucide_eye');
@@ -38,6 +39,7 @@ export function resolveLucideResource(name: string): Resource {
     case 'smartphone': return $r('app.media.ic_lucide_smartphone');
     case 'sparkles': return $r('app.media.ic_lucide_sparkles');
     case 'table': return $r('app.media.ic_lucide_table');
+    case 'terminal': return $r('app.media.ic_lucide_terminal');
     case 'trash_2': return $r('app.media.ic_lucide_trash_2');
     case 'volume_2': return $r('app.media.ic_lucide_volume_2');
     case 'x': return $r('app.media.ic_lucide_x');
