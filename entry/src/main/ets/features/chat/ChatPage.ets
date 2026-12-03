@@ -1,0 +1,280 @@
+import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
+import { HdsSideBar } from '@kit.UIDesignKit';
+import { ApprovalItem, ConversationItem, MochiStatus } from '../../core/api/Models';
+import { AppRouter } from '../../core/router/AppRouter';
+import { ApprovalStore } from '../../core/store/ApprovalStore';
+import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
+import { SessionStore } from '../../core/store/SessionStore';
+import { StoreHub } from '../../core/store/StoreHub';
+import { MochiMascot } from '../../shared/components/MochiMascot';
+import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
+import { WindowUtil } from '../../shared/layout/WindowUtil';
+import {
+  NUONUO_THEME_KEY,
+  NuonuoFont,
+  NuonuoPalette,
+  NuonuoRadius,
+  NuonuoSpace,
+  NuonuoTheme,
+  NuonuoTypeScale
+} from '../../shared/theme/NuonuoTheme';
+import { ChatBubbleRow } from './ChatBubbleRow';
+import { ChatComposerBar } from './ChatComposerBar';
+import { ThreadQuickList } from './ThreadQuickSheet';
+
+/**
+ * Tab 0 Main Chat view.
+ * - Unfolded (>=600vp): native HdsSideBar (Embed) with ThreadQuickList on the left.
+ * - Message stream: API 26 Scroll + LazyColumnLayout + @ReusableV2 ChatBubbleRow inside ContainerReader.
+ * - Pending high-risk approvals render via physically isolated hardcoded PaymentTicketCard.
+ * - ZERO tool-call noise inside chat (only clean typing pulse; tool steps live in Companion Activity).
+ */
+@ComponentV2
+export struct ChatPage {
+  @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
+  @Require @Param scroller: Scroller;
+  @Param topContentPadding: number = 96;
+  @Param bottomDockClearance: number = 96;
+
+  @Local private chat: ChatStore = StoreHub.get().chat;
+  @Local private approvals: ApprovalStore = StoreHub.get().approvals;
+  @Local private session: SessionStore = StoreHub.get().session;
+  @Local private winUtil: WindowUtil = WindowUtil.get();
+  @Local private showSideBar: boolean = true;
+  @Local private containerSize: Size = { width: 390, height: 0 };
+  @Local private widthBp: WidthBreakpoint = WidthBreakpoint.WIDTH_SM;
+
+  private shouldMergeHeader(index: number): boolean {
+    if (index <= 0 || index >= this.chat.activeMessages.length) {
+      return false;
+    }
+    const prev: ObservableMessage = this.chat.activeMessages[index - 1];
+    const cur: ObservableMessage = this.chat.activeMessages[index];
+    if (prev.role !== cur.role) {
+      return false;
+    }
+    return Math.abs(cur.createdAt - prev.createdAt) < 180000;
+  }
+
+  private scrollToBottom(): void {
+    setTimeout(() => {
+      this.scroller.scrollEdge(Edge.Bottom);
+    }, 60);
+  }
+
+  private handleApprovalDecision(item: ApprovalItem, approve: boolean, scope?: string): void {
+    this.approvals.submitDecision(item.id, approve, scope, this.session.isAdmin()).then(() => {
+      this.session.showSnack(approve ? '已确认执行' : '已拒绝该操作', approve ? 'success' : 'neutral');
+    }).catch((err: Object) => {
+      const msg: string = err instanceof Error ? err.message : '提交审批失败';
+      this.session.showSnack(msg, 'danger');
+    });
+  }
+
+  private resolveBottomComposerMargin(): number {
+    if (this.winUtil.isKeyboardOpen) {
+      return Math.max(12, this.winUtil.keyboardHeightVp + 8);
+    }
+    return this.bottomDockClearance;
+  }
+
+  @Builder
+  private renderEmptyState() {
+    Column({ space: NuonuoSpace.MD }) {
+      MochiMascot({
+        status: MochiStatus.IDLE,
+        orbSize: 72,
+        enableGlow: false,
+        reduceMotion: this.session.reduceMotion
+      })
+
+      Text(this.session.authenticated
+        ? `随时和${this.session.getAssistantName()}聊聊`
+        : '当前为本地视觉预览模式')
+        .fontFamily(NuonuoFont.SERIF)
+        .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.theme.textPrimary)
+
+      Text(this.session.authenticated
+        ? '直接输入文字，或长按右下角糯糯球语音直发。'
+        : '前往右上角设置连接你的自托管服务端，即可同步真实消息与记忆。')
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+        .fontColor(this.theme.textSecondary)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ maxWidth: 280 })
+        .lineHeight(this.theme.fs(21))
+    }
+    .width('100%')
+    .padding({ top: 72, bottom: 48, left: NuonuoSpace.XL, right: NuonuoSpace.XL })
+    .alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  private renderChatCanvas() {
+    ContainerReader({
+      size: this.containerSize!!,
+      widthBreakpoint: this.widthBp!!
+    }) {
+      Column() {
+        // Scrollable conversation stream (API 26 Scroll + LazyColumnLayout + @ReusableV2)
+        Scroll(this.scroller) {
+          Column({ space: NuonuoSpace.MD }) {
+            // Physically isolated pending high-risk approval tickets (never via SurfaceCard)
+            if (this.approvals.approvals.length > 0) {
+              Column({ space: NuonuoSpace.MD }) {
+                ForEach(this.approvals.approvals, (item: ApprovalItem) => {
+                  PaymentTicketCard({
+                    approval: item,
+                    isAdmin: this.session.isAdmin(),
+                    submitting: this.approvals.submittingId === item.id,
+                    onDecision: (approve: boolean, scope?: string) => {
+                      this.handleApprovalDecision(item, approve, scope);
+                    }
+                  })
+                }, (item: ApprovalItem) => item.id)
+              }
+              .width('100%')
+            }
+
+            if (this.chat.activeMessages.length === 0 && !this.chat.loadingMessages) {
+              this.renderEmptyState();
+            } else {
+              LazyColumnLayout() {
+                ForEach(this.chat.activeMessages, (msg: ObservableMessage, index: number) => {
+                  ChatBubbleRow({
+                    message: msg,
+                    mergeHeader: this.shouldMergeHeader(index),
+                    assistantName: this.session.getAssistantName(),
+                    onRetryFailed: (localId: string) => {
+                      this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
+                    },
+                    onRegenerate: (msgId: string) => {
+                      this.chat.regenerateMessage(this.chat.activeConversationId, msgId).catch(() => {});
+                    },
+                    onRecall: (msgId: string) => {
+                      this.chat.recallMessage(this.chat.activeConversationId, msgId).catch(() => {});
+                    }
+                  })
+                }, (msg: ObservableMessage) => msg.id)
+              }
+              .space(LengthMetrics.vp(6))
+              .width('100%')
+            }
+
+            // Clean minimal typing pulse — ZERO tool-call log noise
+            if (this.chat.isAssistantTyping) {
+              Row({ space: 8 }) {
+                MochiMascot({
+                  status: MochiStatus.THINKING,
+                  orbSize: 22,
+                  enableGlow: false,
+                  reduceMotion: this.session.reduceMotion
+                })
+                Text(`${this.session.getAssistantName()}正在回复…`)
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                  .fontColor(this.theme.textSecondary)
+              }
+              .padding({ left: 12, right: 14, top: 8, bottom: 8 })
+              .backgroundColor(this.theme.card)
+              .borderRadius(NuonuoRadius.PILL)
+              .border({ width: 0.65, color: this.theme.hairline })
+              .alignSelf(ItemAlign.Start)
+            }
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: 720 })
+          .padding({
+            left: NuonuoSpace.BASE,
+            right: NuonuoSpace.BASE,
+            top: this.topContentPadding,
+            bottom: 16
+          })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+
+        // Floating composer deck above the 3-tab HdsTabs dock
+        Column() {
+          ChatComposerBar({
+            conversationId: this.chat.activeConversationId.length > 0
+              ? this.chat.activeConversationId
+              : this.session.getMainConversationId(),
+            placeholder: `和${this.session.getAssistantName()}说说…`,
+            onSent: () => {
+              this.scrollToBottom();
+            }
+          })
+        }
+        .width('100%')
+        .constraintSize({ maxWidth: 720 })
+        .padding({
+          left: NuonuoSpace.BASE,
+          right: NuonuoSpace.BASE,
+          top: 6,
+          bottom: this.resolveBottomComposerMargin()
+        })
+        .animation({
+          duration: this.winUtil.keyboardDurationMs,
+          curve: Curve.EaseOut
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .alignItems(HorizontalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  private renderEmbeddedSidebar() {
+    Column() {
+      ThreadQuickList({
+        embeddedSidebar: true,
+        onSelectMain: (convId: string) => {
+          this.chat.loadConversation(convId, false).catch(() => {});
+        },
+        onSelectSide: (conv: ConversationItem) => {
+          AppRouter.get().openSideChat(conv.id, conv.title);
+        }
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ top: this.topContentPadding - 8, bottom: this.bottomDockClearance })
+    .backgroundColor(this.theme.canvas)
+    .border({ width: { right: 0.65 }, color: this.theme.hairline })
+  }
+
+  build() {
+    if (this.winUtil.isUnfolded) {
+      HdsSideBar({
+        sideBarPanelBuilder: () => {
+          this.renderEmbeddedSidebar();
+        },
+        contentPanelBuilder: () => {
+          this.renderChatCanvas();
+        },
+        sideBarContainerType: SideBarContainerType.Embed,
+        sideBarWidth: 276,
+        minSideBarWidth: 240,
+        maxSideBarWidth: 320,
+        minContentWidth: 360,
+        autoHide: false,
+        isSideBarBlur: false,
+        contentAreaMask: false,
+        isShowSideBar: this.showSideBar,
+        $isShowSideBar: (val: boolean) => {
+          this.showSideBar = val;
+        }
+      })
+    } else {
+      this.renderChatCanvas();
+    }
+  }
+}
