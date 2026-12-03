@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 LazyVWaterFlowLayout, HdsListItem/HdsListItemCard, ContainerReader, NotificationKit rules"}
+{"file": ".trellis/spec/arkui/surface-and-safety.md", "reason": "30s resource-ticket ArkWeb redline and PaymentTicketCard isolation"}
+{"file": ".trellis/spec/arkui/quality-and-testing.md", "reason": "Strict ArkTS V2 and final verification checklist"}
+{"file": "design-system/nuonuo-harmony/MASTER.md", "reason": "Porcelain White Daylight x Grok OLED Night Quiet + 6 WCAG AA accents"}
+{"file": "entry/src/main/ets/core/store/CompanionStore.ets", "reason": "Feed, Artifacts, Goals, Ideas, Mood, Memories, Settings store APIs"}
+{"file": "entry/src/main/ets/features/shell/NuonuoShell.ets", "reason": "Route registry and root tabs integration"}
