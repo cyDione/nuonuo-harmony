@@ -6,7 +6,7 @@ import {
   SegmentButtonV2Items,
   TabSegmentButtonV2
 } from '@kit.ArkUI';
-import { HdsNavDestination, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { AuthMethodsResponse } from '../../core/api/Models';
 import { PairUriParser, ParsedPairUri } from '../../core/auth/PairUriParser';
 import { AppRouter } from '../../core/router/AppRouter';
@@ -14,6 +14,7 @@ import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -365,6 +366,7 @@ export struct ConnectServerContent {
         bottom: 40 + WindowUtil.get().bottomSafeAreaVp
       })
     }
+    .align(Alignment.Top)
     .scrollBar(BarState.Off)
     .width('100%')
     .height('100%')
@@ -392,21 +394,13 @@ export struct ConnectServerDestination {
       })
     }
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: {
         title: {
           mainTitle: this.title
         }
       },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
   }

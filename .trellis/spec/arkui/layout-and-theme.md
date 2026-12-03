@@ -56,5 +56,16 @@
 
 - **白天（清透瓷白）**：`#FFFFFF → #F6F7FA` 渐透瓷白底面、`#FFFFFF` 纯白浮卡、`#EFF1F5` 次表面、`#E7E9EF` 细线、`#14151A` 墨黑主字、`#C83B4E` 默认绯珊瑚（支持 6 组 WCAG AA ≥ 4.5:1 强调色与 `/v1/settings/client-prefs` 双向同步）。
 - **夜间静守（Grok OLED）**：100% 纯黑 `#000000` 底面、`#111214` 炭黑卡片、`#27282D` 细线、`#F4F4F5` 纯白主字与**纯白底栏激活态**（绝不用红光污染底栏）；`hdsEffect` 点光源发光强度减半，`IDLE` 态 0 节点挂载（emitter 仅传 `pointLight({ options })`，严禁传 `sourceType`；receiver 仅传 `illuminatedType: BORDER_CONTENT`）。
-- **Lucide 图标与 API 26 SVG 着色**：全站功能图标 100% 使用 [Lucide](https://lucide.dev/) 单文件 SVG（`resources/base/media/ic_lucide_<name>.svg`，`stroke="#000000"`、`stroke-width="1.75"`），ArkUI 统一通过 `.supportSvg2(false).fillColor(token)` 动态着色；严禁 `Canvas` 手绘常规 UI 图标或 Emoji 替代图标。
+- **Lucide 图标与 API 26 SVG 着色**：全站功能图标 100% 使用 [Lucide](https://lucide.dev/) 单文件 SVG（`resources/base/media/ic_lucide_<name>.svg`，由原版 `1.75px` 圆角描边 20× 超采样轮廓化为纯 `fill="#000000" fill-rule="evenodd"` 单路径矢量，严禁保留未轮廓化的 `stroke` + `fill="none"` 闭合图形，因为 ArkUI `Image.fillColor()` 及 HDS 原生标题栏菜单图标仅改 `fill` 不改 `stroke`，会将 `<rect>`/`<circle>` 填成实心块），ArkUI 统一通过 `.supportSvg2(false).fillColor(token)` 动态着色；严禁 `Canvas` 手绘常规 UI 图标或 Emoji 替代图标。
 - **等宽数字**：价格、时长、计数、用量统一启用 `fontFeatureSettings: '"tnum" on'`。
+
+---
+
+## 5. API 26 模拟器实测运行时护栏（2026-12 联调沉淀）
+
+- **`LazyColumnLayout` / `LazyVWaterFlowLayout` 严禁嵌套在 `Column` 下**：ArkUI API 26 C++ 引擎会直接 `SIGABRT`（`LazyColumnLayout cannot be used under the Column`）。必须作为 `Scroll` / `List` / `WaterFlow` 的直接子组件；混合页面使用 `Scroll -> LazyColumnLayout -> LazyVWaterFlowLayout`。
+- **全屏沉浸下标题栏避让与双色高对比**：启用 `setWindowLayoutFullScreen(true)` 后，`HdsNavigation` 与所有 `HdsNavDestination` 的 `.titleBar` 必须显式配置 `avoidLayoutSafeArea: true`（默认 `false`，否则会叠在状态栏下并导致菜单点击被状态栏吞掉），且通过 `buildHdsTitleBarStyle` 同步设置 `originalStyle` 与 `scrollEffectStyle` 的 `contentStyle` 颜色，防止 `GRADIENT_BLUR` 滚动后默认切白导致白底白字。
+- **`HdsTabs` 宽屏 `miniBar` 展开行为**：`>= 600vp` 时系统自动将 `miniBar` 切至 `HdsBarStyle.EXPAND`（忽略 `COLLAPSE` 初值），须监听 `onBarStyleChange` 在展开态渲染紧凑伴随胶囊，`< 600vp` 折叠态保持 56×56 纯大福球。
+- **手动暗色同步系统资源**：`SessionStore.recomputeTheme()` 须同步调用 `applicationContext.setColorMode(COLOR_MODE_DARK / LIGHT / NOT_SET)`，使原生 `bindSheet` 标题/关闭钮、`HdsTabs` 材质与系统弹窗同步明暗；`HdsListItem` 在 `ForEach` 中将主题状态纳入 key 以确保手动切主题时卡片对象刷新。
+- **收缩气泡与 `Scroll` 顶对齐**：`constraintSize({ maxWidth })` 的包裹式聊天气泡内，`MarkdownTextView` 须传 `shrinkWrap: true`（不写 `.width('100%')`）避免文字向气泡外溢出；二级页 `Scroll` 统一加 `.align(Alignment.Top)` 防止内容少时垂直居中悬空。
+- **禁止跨类静态初始化循环（TDZ）**：`NuonuoTheme` 静态常量构造 `new NuonuoPalette(...)` 时，构造函数严禁回调尚未完成初始化的 `NuonuoTheme.*` 静态方法，应抽为模块顶层纯函数。

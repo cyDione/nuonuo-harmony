@@ -1,5 +1,4 @@
 import { common } from '@kit.AbilityKit';
-import { LengthMetrics } from '@kit.ArkUI';
 import {
   HdsAnimationMode,
   HdsBarLayoutMode,
@@ -10,8 +9,8 @@ import {
   HdsNavigationTitleMode,
   HdsSnackBar,
   HdsTabs,
+  HdsTabsBarChangeMode,
   HdsTabsController,
-  ScrollEffectType,
   SnackBarOperationType,
   hdsMaterial
 } from '@kit.UIDesignKit';
@@ -30,6 +29,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon, resolveLucideResource } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -84,6 +84,7 @@ export struct NuonuoShell {
   @Local private currentTabIndex: number = RootTab.CHAT as number;
   @Local private threadSheetOpen: boolean = false;
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
+  @Local private miniBarExpandedVisual: boolean = WindowUtil.get().isUnfolded;
 
   private readonly tabsController: HdsTabsController = new HdsTabsController();
   private readonly chatScroller: Scroller = new Scroller();
@@ -115,6 +116,15 @@ export struct NuonuoShell {
   @Monitor('session.miniBarMode')
   onMiniBarModeChanged(): void {
     this.syncMiniBarExpansion();
+  }
+
+  @Monitor('session.pendingPairUri')
+  onIncomingPairUri(): void {
+    if (this.session.pendingPairUri.trim().length > 0 && this.router.currentRoute !== SecondaryRoutes.CONNECT) {
+      this.session.closeCompanion();
+      this.threadSheetOpen = false;
+      this.router.openConnectServer('扫码配对');
+    }
   }
 
   @Monitor('winUtil.isKeyboardOpen', 'router.stackDepth')
@@ -420,6 +430,60 @@ export struct NuonuoShell {
       .onClick(() => {
         this.session.openCompanion(CompanionSheetTab.ACTIVITY);
       })
+    } else if (this.miniBarExpandedVisual) {
+      Row({ space: 10 }) {
+        MochiMascot({
+          status: this.session.mochiStatus,
+          orbSize: 38,
+          enableGlow: true,
+          reduceMotion: this.session.reduceMotion
+        })
+
+        Column({ space: 2 }) {
+          Row({ space: 5 }) {
+            Text(this.session.getAssistantName())
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textPrimary)
+              .maxLines(1)
+            Circle()
+              .width(6)
+              .height(6)
+              .fill(this.session.online ? this.theme.success : this.theme.brand)
+          }
+          .alignItems(VerticalAlign.Center)
+
+          Text('轻点伴随 · 长按说话')
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(11)
+            .fontColor(this.theme.textTertiary)
+            .maxLines(1)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        LucideIcon({ name: 'mic', iconSize: 16, tintColor: this.theme.textSecondary })
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: 10, right: 14 })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityText('糯糯伴随胶囊，轻点打开伴随面板，长按开始降噪语音输入')
+      .onClick(() => {
+        if (!this.orbLongPressActive) {
+          this.session.openCompanion(CompanionSheetTab.ACTIVITY);
+        }
+      })
+      .gesture(
+        LongPressGesture({ repeat: false, duration: 280 })
+          .onAction(() => {
+            this.startOrbVoice();
+          })
+      )
+      .onTouch((event: TouchEvent) => {
+        this.handleOrbTouch(event);
+      })
     } else {
       Stack({ alignContent: Alignment.Center }) {
         MochiMascot({
@@ -578,11 +642,20 @@ export struct NuonuoShell {
             this.mochiMiniBarBuilder();
           },
           miniBarWidth: {
-            smallWidth: 268,
-            mediumWidth: 288,
-            largeWidth: 288
+            smallWidth: 264,
+            mediumWidth: 224,
+            largeWidth: 236
           },
           miniBarStyle: HdsBarStyle.COLLAPSE,
+          onBarStyleChange: (
+            miniBarStyle: HdsBarStyle,
+            _tabBarStyle: HdsBarStyle,
+            _miniBarWidth: number,
+            _tabBarWidth: number,
+            _mode: HdsTabsBarChangeMode
+          ) => {
+            this.miniBarExpandedVisual = miniBarStyle === HdsBarStyle.EXPAND;
+          },
           enableMiniBarBackground: true,
           enableMiniBarClip: false,
           barLayoutMode: HdsBarLayoutMode.HORIZONTAL
@@ -595,6 +668,7 @@ export struct NuonuoShell {
       .width('100%')
       .height('100%')
       .bindSheet(this.session.companionSheetOpen, this.companionSheetBuilder(), {
+        title: { title: `${this.session.getAssistantName()}伴随` },
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,
         dragBar: true,
@@ -610,6 +684,7 @@ export struct NuonuoShell {
     .hideToolBar(true)
     .bindToScrollable([this.getActiveScroller()])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: {
         title: {
           mainTitle: this.getHeaderTitle(),
@@ -617,24 +692,14 @@ export struct NuonuoShell {
         },
         menu: this.buildTitleBarMenus()
       },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR,
-          blurEffectiveStartOffset: LengthMetrics.vp(0),
-          blurEffectiveEndOffset: LengthMetrics.vp(24)
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: this.materialLevel
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme, this.materialLevel)
     })
     .navDestination(this.routeDestinationBuilder)
     .width('100%')
     .height('100%')
     .backgroundColor(this.theme.canvas)
     .bindSheet(this.threadSheetOpen, this.threadSheetBuilder(), {
+      showClose: false,
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       preferType: SheetType.CENTER,
       dragBar: true,

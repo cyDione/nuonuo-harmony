@@ -593,6 +593,7 @@ export struct CompanionSheet {
         .width('100%')
         .padding({ left: NuonuoSpace.BASE, right: NuonuoSpace.BASE, bottom: 36 })
       }
+      .align(Alignment.TopStart)
       .layoutWeight(1)
       .width('100%')
       .scrollBar(BarState.Off)

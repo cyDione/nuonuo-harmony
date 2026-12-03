@@ -1,5 +1,5 @@
 import { webview } from '@kit.ArkWeb';
-import { HdsNavDestination, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { ArtifactItem } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
 import { CompanionStore } from '../../core/store/CompanionStore';
@@ -7,6 +7,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MarkdownTextView } from '../../shared/components/MarkdownTextView';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -163,21 +164,13 @@ export struct ArtifactPreviewPage {
       .backgroundColor(this.theme.canvas)
     }
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: {
         title: {
           mainTitle: this.title
         }
       },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {

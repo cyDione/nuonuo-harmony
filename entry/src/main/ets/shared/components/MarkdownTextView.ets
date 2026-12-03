@@ -126,6 +126,7 @@ export struct MarkdownTextView {
   @Param textColor: string = '';
   @Param baseFontSize: number = NuonuoTypeScale.BODY;
   @Param useSerifHeadings: boolean = false;
+  @Param shrinkWrap: boolean = false;
 
   private getEffectiveTextColor(): string {
     return this.textColor.length > 0 ? this.textColor : this.theme.textPrimary;
@@ -142,7 +143,7 @@ export struct MarkdownTextView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.getEffectiveTextColor())
               .lineHeight(this.theme.fs(this.baseFontSize + 9))
-              .width('100%')
+              .width(this.shrinkWrap ? undefined : '100%')
           } else if (block.kind === 'code') {
             Column({ space: 4 }) {
               if (block.lang.length > 0) {
@@ -201,16 +202,16 @@ export struct MarkdownTextView {
               .fontSize(this.theme.fs(this.baseFontSize))
               .fontColor(this.getEffectiveTextColor())
               .lineHeight(this.theme.fs(this.baseFontSize + 8))
-              .width('100%')
+              .width(this.shrinkWrap ? undefined : '100%')
           }
         }, (block: MarkdownBlock, idx: number) => `${idx}_${block.kind}_${block.text.length}`)
       }
-      .width('100%')
+      .width(this.shrinkWrap ? undefined : '100%')
       .alignItems(HorizontalAlign.Start)
     }
     .copyOption(CopyOptions.LocalDevice)
     .caretColor(this.theme.brand)
     .selectedBackgroundColor(this.theme.brandSoft)
-    .width('100%')
+    .width(this.shrinkWrap ? undefined : '100%')
   }
 }

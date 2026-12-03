@@ -148,9 +148,11 @@ export struct ChatBubbleRow {
           Column() {
             MarkdownTextView({
               content: this.message.content,
-              textColor: this.theme.textPrimary
+              textColor: this.theme.textPrimary,
+              shrinkWrap: true
             })
           }
+          .alignItems(HorizontalAlign.Start)
           .constraintSize({ maxWidth: '82%' })
           .padding({ left: 14, right: 14, top: 10, bottom: 10 })
           .backgroundColor(this.theme.subtle)
@@ -160,6 +162,7 @@ export struct ChatBubbleRow {
             bottomLeft: NuonuoRadius.BUBBLE,
             bottomRight: NuonuoRadius.BUBBLE_TAIL
           })
+          .clip(true)
         }
 
         if (this.message.sendFailed) {
@@ -216,7 +219,8 @@ export struct ChatBubbleRow {
           Column({ space: 6 }) {
             MarkdownTextView({
               content: this.message.content,
-              textColor: this.theme.textPrimary
+              textColor: this.theme.textPrimary,
+              shrinkWrap: true
             })
 
             this.renderAttachments(this.message.attachments);

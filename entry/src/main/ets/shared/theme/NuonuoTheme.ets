@@ -63,6 +63,16 @@ export const ACCENT_PRESETS: Array<AccentPresetSpec> = [
   }
 ];
 
+export function findAccentPreset(key: string): AccentPresetSpec {
+  const normalized: string = key.trim().toLowerCase();
+  for (let i: number = 0; i < ACCENT_PRESETS.length; i++) {
+    if (ACCENT_PRESETS[i].key === normalized) {
+      return ACCENT_PRESETS[i];
+    }
+  }
+  return ACCENT_PRESETS[0];
+}
+
 export class NuonuoFont {
   public static readonly SANS: string = 'HarmonyOS Sans';
   public static readonly SERIF: string = 'Newsreader, Noto Serif CJK SC, Songti SC, serif';
@@ -149,7 +159,7 @@ export class NuonuoPalette {
 
   constructor(isDark: boolean, accentKey: string, fontScaleStep: number) {
     this.isDark = isDark;
-    const preset: AccentPresetSpec = NuonuoTheme.findPreset(accentKey);
+    const preset: AccentPresetSpec = findAccentPreset(accentKey);
     this.accentKey = preset.key;
     const clampedStep: number = Math.min(FONT_SCALE_FACTORS.length - 1, Math.max(0, Math.round(fontScaleStep)));
     this.fontScale = FONT_SCALE_FACTORS[clampedStep];
@@ -220,13 +230,7 @@ export class NuonuoTheme {
   public static readonly DEFAULT_DARK: NuonuoPalette = new NuonuoPalette(true, 'berry', 1);
 
   public static findPreset(key: string): AccentPresetSpec {
-    const normalized: string = key.trim().toLowerCase();
-    for (let i: number = 0; i < ACCENT_PRESETS.length; i++) {
-      if (ACCENT_PRESETS[i].key === normalized) {
-        return ACCENT_PRESETS[i];
-      }
-    }
-    return ACCENT_PRESETS[0];
+    return findAccentPreset(key);
   }
 
   public static isValidAccent(key: string): boolean {

@@ -121,36 +121,44 @@ export struct ThreadQuickList {
       .padding({ left: NuonuoSpace.BASE, right: NuonuoSpace.BASE, top: this.embeddedSidebar ? NuonuoSpace.SM : 4 })
 
       List({ space: 6 }) {
-        // Pinned Main Conversation
-        HdsListItem({
-          hdsListItemCard: {
-            prefixItem: new PrefixCustomBuilder(() => {
-              this.renderMainIcon();
-            }),
-            textItem: {
-              primaryText: {
-                text: `${this.session.getAssistantName()} · 主聊`,
-                modifier: new TextModifier().fontColor(this.theme.textPrimary)
+        // Pinned Main Conversation (keyed by theme so HdsListItem refreshes card & text colors on dark/accent switch)
+        ForEach(
+          [`main_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}`],
+          (_mainKey: string) => {
+            HdsListItem({
+              hdsListItemCard: {
+                prefixItem: new PrefixCustomBuilder(() => {
+                  this.renderMainIcon();
+                }),
+                textItem: {
+                  primaryText: {
+                    text: `${this.session.getAssistantName()} · 主聊`,
+                    modifier: new TextModifier().fontColor(this.theme.textPrimary)
+                  },
+                  secondaryText: {
+                    text: this.chat.getMainConversation()?.lastMessage || '所有日常对话与提醒都在这里',
+                    modifier: new TextModifier().fontColor(this.theme.textSecondary)
+                  }
+                },
+                suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
+                cardBackgroundColor: this.chat.activeConversationId === this.session.getMainConversationId()
+                  ? this.theme.brandSoft
+                  : this.theme.card,
+                cardBorderRadius: NuonuoRadius.MD,
+                onClick: () => {
+                  const mainConv: ConversationItem | null = this.chat.getMainConversation();
+                  this.onSelectMain(mainConv !== null ? mainConv.id : this.session.getMainConversationId());
+                }
               },
-              secondaryText: {
-                text: this.chat.getMainConversation()?.lastMessage || '所有日常对话与提醒都在这里',
-                modifier: new TextModifier().fontColor(this.theme.textSecondary)
+              isSelected: this.chat.activeConversationId === this.session.getMainConversationId(),
+              listItemStateStyles: {
+                selectedBackgroundColor: Color.Transparent,
+                normalBackgroundColor: Color.Transparent
               }
-            },
-            suffixItem: new SuffixArrow({ color: this.theme.textTertiary }),
-            cardBackgroundColor: this.theme.card,
-            cardBorderRadius: NuonuoRadius.MD,
-            onClick: () => {
-              const mainConv: ConversationItem | null = this.chat.getMainConversation();
-              this.onSelectMain(mainConv !== null ? mainConv.id : this.session.getMainConversationId());
-            }
+            })
           },
-          isSelected: this.chat.activeConversationId === this.session.getMainConversationId(),
-          listItemStateStyles: {
-            selectedBackgroundColor: this.theme.brandSoft,
-            normalBackgroundColor: Color.Transparent
-          }
-        })
+          (mainKey: string) => mainKey
+        )
 
         // Side Conversations & External Channels
         ForEach(this.chat.getSideConversations(), (conv: ConversationItem) => {
@@ -176,7 +184,9 @@ export struct ThreadQuickList {
                 },
                 { color: this.theme.textTertiary }
               ),
-              cardBackgroundColor: this.theme.card,
+              cardBackgroundColor: this.chat.activeConversationId === conv.id
+                ? this.theme.brandSoft
+                : this.theme.card,
               cardBorderRadius: NuonuoRadius.MD,
               onClick: () => {
                 this.onSelectSide(conv);
@@ -192,11 +202,11 @@ export struct ThreadQuickList {
               }
             },
             listItemStateStyles: {
-              selectedBackgroundColor: this.theme.brandSoft,
+              selectedBackgroundColor: Color.Transparent,
               normalBackgroundColor: Color.Transparent
             }
           })
-        }, (conv: ConversationItem) => `${conv.id}_${conv.updatedAt}`)
+        }, (conv: ConversationItem) => `${conv.id}_${conv.updatedAt}_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}`)
       }
       .layoutWeight(1)
       .width('100%')

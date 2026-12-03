@@ -1,5 +1,5 @@
 import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics } from '@kit.ArkUI';
-import { HdsNavDestination, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { ApprovalItem, MochiStatus } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
@@ -8,6 +8,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -70,7 +71,7 @@ export struct SideChatPage {
     HdsNavDestination() {
       Column() {
         Scroll(this.sideScroller) {
-          Column({ space: NuonuoSpace.MD }) {
+          LazyColumnLayout() {
             if (this.approvals.approvals.length > 0) {
               ForEach(this.approvals.approvals, (item: ApprovalItem) => {
                 PaymentTicketCard({
@@ -105,48 +106,48 @@ export struct SideChatPage {
               .padding({ top: 72, bottom: 32 })
               .alignItems(HorizontalAlign.Center)
             } else {
-              LazyColumnLayout() {
-                ForEach(this.chat.sideMessages, (msg: ObservableMessage, index: number) => {
-                  ChatBubbleRow({
-                    message: msg,
-                    mergeHeader: this.shouldMergeHeader(index),
-                    assistantName: this.session.getAssistantName(),
-                    onRetryFailed: (localId: string) => {
-                      this.chat.retryFailedMessage(this.conversationId, localId).catch(() => {});
-                    },
-                    onRegenerate: (msgId: string) => {
-                      this.chat.regenerateMessage(this.conversationId, msgId).catch(() => {});
-                    },
-                    onRecall: (msgId: string) => {
-                      this.chat.recallMessage(this.conversationId, msgId).catch(() => {});
-                    }
-                  })
-                }, (msg: ObservableMessage) => msg.id)
-              }
-              .space(LengthMetrics.vp(6))
-              .width('100%')
+              ForEach(this.chat.sideMessages, (msg: ObservableMessage, index: number) => {
+                ChatBubbleRow({
+                  message: msg,
+                  mergeHeader: this.shouldMergeHeader(index),
+                  assistantName: this.session.getAssistantName(),
+                  onRetryFailed: (localId: string) => {
+                    this.chat.retryFailedMessage(this.conversationId, localId).catch(() => {});
+                  },
+                  onRegenerate: (msgId: string) => {
+                    this.chat.regenerateMessage(this.conversationId, msgId).catch(() => {});
+                  },
+                  onRecall: (msgId: string) => {
+                    this.chat.recallMessage(this.conversationId, msgId).catch(() => {});
+                  }
+                })
+              }, (msg: ObservableMessage) => msg.id)
             }
 
             if (this.chat.isAssistantTyping && this.chat.typingConversationId === this.conversationId) {
-              Row({ space: 8 }) {
-                MochiMascot({
-                  status: MochiStatus.THINKING,
-                  orbSize: 22,
-                  enableGlow: false,
-                  reduceMotion: this.session.reduceMotion
-                })
-                Text(`${this.session.getAssistantName()}正在回复…`)
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.textSecondary)
+              Row() {
+                Row({ space: 8 }) {
+                  MochiMascot({
+                    status: MochiStatus.THINKING,
+                    orbSize: 22,
+                    enableGlow: false,
+                    reduceMotion: this.session.reduceMotion
+                  })
+                  Text(`${this.session.getAssistantName()}正在回复…`)
+                    .fontFamily(NuonuoFont.SANS)
+                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                    .fontColor(this.theme.textSecondary)
+                }
+                .padding({ left: 12, right: 14, top: 8, bottom: 8 })
+                .backgroundColor(this.theme.card)
+                .borderRadius(NuonuoRadius.PILL)
+                .border({ width: 0.65, color: this.theme.hairline })
               }
-              .padding({ left: 12, right: 14, top: 8, bottom: 8 })
-              .backgroundColor(this.theme.card)
-              .borderRadius(NuonuoRadius.PILL)
-              .border({ width: 0.65, color: this.theme.hairline })
-              .alignSelf(ItemAlign.Start)
+              .width('100%')
+              .justifyContent(FlexAlign.Start)
             }
           }
+          .space(LengthMetrics.vp(8))
           .width('100%')
           .constraintSize({ maxWidth: 720 })
           .padding({
@@ -188,21 +189,13 @@ export struct SideChatPage {
     }
     .bindToScrollable([this.sideScroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: {
         title: {
           mainTitle: this.title
         }
       },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
   }

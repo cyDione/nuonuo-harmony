@@ -118,72 +118,70 @@ export struct ChatPage {
       widthBreakpoint: this.widthBp!!
     }) {
       Column() {
-        // Scrollable conversation stream (API 26 Scroll + LazyColumnLayout + @ReusableV2)
+        // Scrollable conversation stream (API 26 Scroll -> direct LazyColumnLayout + @ReusableV2;
+        // NEVER wrap LazyColumnLayout inside a Column — ArkUI API 26 aborts if parent is Column)
         Scroll(this.scroller) {
-          Column({ space: NuonuoSpace.MD }) {
+          LazyColumnLayout() {
             // Physically isolated pending high-risk approval tickets (never via SurfaceCard)
             if (this.approvals.approvals.length > 0) {
-              Column({ space: NuonuoSpace.MD }) {
-                ForEach(this.approvals.approvals, (item: ApprovalItem) => {
-                  PaymentTicketCard({
-                    approval: item,
-                    isAdmin: this.session.isAdmin(),
-                    submitting: this.approvals.submittingId === item.id,
-                    onDecision: (approve: boolean, scope?: string) => {
-                      this.handleApprovalDecision(item, approve, scope);
-                    }
-                  })
-                }, (item: ApprovalItem) => item.id)
-              }
-              .width('100%')
+              ForEach(this.approvals.approvals, (item: ApprovalItem) => {
+                PaymentTicketCard({
+                  approval: item,
+                  isAdmin: this.session.isAdmin(),
+                  submitting: this.approvals.submittingId === item.id,
+                  onDecision: (approve: boolean, scope?: string) => {
+                    this.handleApprovalDecision(item, approve, scope);
+                  }
+                })
+              }, (item: ApprovalItem) => item.id)
             }
 
             if (this.chat.activeMessages.length === 0 && !this.chat.loadingMessages) {
               this.renderEmptyState();
             } else {
-              LazyColumnLayout() {
-                ForEach(this.chat.activeMessages, (msg: ObservableMessage, index: number) => {
-                  ChatBubbleRow({
-                    message: msg,
-                    mergeHeader: this.shouldMergeHeader(index),
-                    assistantName: this.session.getAssistantName(),
-                    onRetryFailed: (localId: string) => {
-                      this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
-                    },
-                    onRegenerate: (msgId: string) => {
-                      this.chat.regenerateMessage(this.chat.activeConversationId, msgId).catch(() => {});
-                    },
-                    onRecall: (msgId: string) => {
-                      this.chat.recallMessage(this.chat.activeConversationId, msgId).catch(() => {});
-                    }
-                  })
-                }, (msg: ObservableMessage) => msg.id)
-              }
-              .space(LengthMetrics.vp(6))
-              .width('100%')
+              ForEach(this.chat.activeMessages, (msg: ObservableMessage, index: number) => {
+                ChatBubbleRow({
+                  message: msg,
+                  mergeHeader: this.shouldMergeHeader(index),
+                  assistantName: this.session.getAssistantName(),
+                  onRetryFailed: (localId: string) => {
+                    this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
+                  },
+                  onRegenerate: (msgId: string) => {
+                    this.chat.regenerateMessage(this.chat.activeConversationId, msgId).catch(() => {});
+                  },
+                  onRecall: (msgId: string) => {
+                    this.chat.recallMessage(this.chat.activeConversationId, msgId).catch(() => {});
+                  }
+                })
+              }, (msg: ObservableMessage) => msg.id)
             }
 
             // Clean minimal typing pulse — ZERO tool-call log noise
             if (this.chat.isAssistantTyping) {
-              Row({ space: 8 }) {
-                MochiMascot({
-                  status: MochiStatus.THINKING,
-                  orbSize: 22,
-                  enableGlow: false,
-                  reduceMotion: this.session.reduceMotion
-                })
-                Text(`${this.session.getAssistantName()}正在回复…`)
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.textSecondary)
+              Row() {
+                Row({ space: 8 }) {
+                  MochiMascot({
+                    status: MochiStatus.THINKING,
+                    orbSize: 22,
+                    enableGlow: false,
+                    reduceMotion: this.session.reduceMotion
+                  })
+                  Text(`${this.session.getAssistantName()}正在回复…`)
+                    .fontFamily(NuonuoFont.SANS)
+                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                    .fontColor(this.theme.textSecondary)
+                }
+                .padding({ left: 12, right: 14, top: 8, bottom: 8 })
+                .backgroundColor(this.theme.card)
+                .borderRadius(NuonuoRadius.PILL)
+                .border({ width: 0.65, color: this.theme.hairline })
               }
-              .padding({ left: 12, right: 14, top: 8, bottom: 8 })
-              .backgroundColor(this.theme.card)
-              .borderRadius(NuonuoRadius.PILL)
-              .border({ width: 0.65, color: this.theme.hairline })
-              .alignSelf(ItemAlign.Start)
+              .width('100%')
+              .justifyContent(FlexAlign.Start)
             }
           }
+          .space(LengthMetrics.vp(8))
           .width('100%')
           .constraintSize({ maxWidth: 720 })
           .padding({

@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { HdsNavDestination, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import {
   ApprovalItem,
   DeviceSummary,
@@ -21,6 +21,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   ACCENT_PRESETS,
   AccentPresetSpec,
@@ -176,6 +177,7 @@ export struct AppearanceSettingsPage {
           .border({ width: 0.65, color: this.theme.hairline })
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -186,19 +188,15 @@ export struct AppearanceSettingsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '外观与交互' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -373,6 +371,7 @@ export struct NotificationsSettingsPage {
           }
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -383,19 +382,15 @@ export struct NotificationsSettingsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '通知与静守' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -529,6 +524,7 @@ export struct PermissionsSettingsPage {
           }
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -539,19 +535,15 @@ export struct PermissionsSettingsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '权限与安全执行' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -658,6 +650,7 @@ export struct DevicesSessionsPage {
           }, (sess: SessionSummary) => sess.id)
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -668,19 +661,15 @@ export struct DevicesSessionsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '设备与会话管理' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -746,6 +735,7 @@ export struct ModelRoutingPage {
           }, (role: RoleSpec) => role.id)
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -756,19 +746,15 @@ export struct ModelRoutingPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '12 层模型路由' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -862,6 +848,7 @@ export struct ProvidersUsagePage {
           }, (row: UsageRow, idx: number) => `${idx}_${row.role}_${row.model}`)
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -872,19 +859,15 @@ export struct ProvidersUsagePage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '供应商与用量账本' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -1002,6 +985,7 @@ export struct SourcesRoutinesPage {
           }, (rt: RoutineItem) => `${rt.id}_${rt.enabled}`)
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -1012,19 +996,15 @@ export struct SourcesRoutinesPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '来源与例行任务' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -1089,6 +1069,7 @@ export struct SkillsSettingsPage {
           }
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -1099,19 +1080,15 @@ export struct SkillsSettingsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '技能与插件' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
@@ -1194,6 +1171,7 @@ export struct ProactiveSettingsPage {
           }
         }
         .width('100%')
+        .alignItems(HorizontalAlign.Start)
         .constraintSize({ maxWidth: 680 })
         .padding({
           left: NuonuoSpace.BASE,
@@ -1204,19 +1182,15 @@ export struct ProactiveSettingsPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '主动性策略' } },
-      style: {
-        scrollEffectOpts: { enableScrollEffect: true, scrollEffectType: ScrollEffectType.GRADIENT_BLUR },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {

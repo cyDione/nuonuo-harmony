@@ -3,10 +3,8 @@ import {
   HdsListItemCard,
   HdsNavDestination,
   PrefixCustomBuilder,
-  ScrollEffectType,
   SuffixArrow,
-  SuffixTextAndArrow,
-  hdsMaterial
+  SuffixTextAndArrow
 } from '@kit.UIDesignKit';
 import { SecondaryRoutes, ServerProfile } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
@@ -15,6 +13,7 @@ import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -82,6 +81,8 @@ export struct SettingsHubPage {
       .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
       .fontWeight(FontWeight.Medium)
       .fontColor(this.theme.textTertiary)
+      .width('100%')
+      .textAlign(TextAlign.Start)
       .padding({ left: 6, top: 6 })
   }
 
@@ -453,22 +454,15 @@ export struct SettingsHubPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '设置' } },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {

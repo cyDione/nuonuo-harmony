@@ -1,4 +1,4 @@
-import { common } from '@kit.AbilityKit';
+import { ConfigurationConstant, common } from '@kit.AbilityKit';
 import {
   ClientPrefsInfo,
   ClientPrefsPatchPayload,
@@ -77,6 +77,8 @@ export class SessionStore {
 
   private readonly registry: ServerRegistry;
   private readonly client: NuonuoClient;
+  private appContext: common.ApplicationContext | null = null;
+  private lastAppliedColorMode: number = -999;
   private dirtyClientPrefs: Array<string> = [];
   private handMode: string = 'auto';
   private userSplitWidthVp: number = 320;
@@ -90,6 +92,11 @@ export class SessionStore {
   }
 
   public async loadPersistedState(context: common.Context): Promise<void> {
+    try {
+      this.appContext = context.getApplicationContext();
+    } catch (err) {
+      this.appContext = null;
+    }
     await this.registry.init(context);
     const loadedServers: Array<ServerProfile> = await this.registry.loadServers();
     const loadedActiveId: string = await this.registry.loadActiveServerId();
@@ -251,6 +258,22 @@ export class SessionStore {
     this.isDarkQuietMode = dark;
     this.palette = NuonuoTheme.resolve(dark, this.activeAccent, this.fontScaleStep);
     WindowUtil.get().syncSystemBarStyle(dark);
+    if (this.appContext !== null) {
+      let targetMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+      if (this.themeModeOverride === 'dark' || (this.themeModeOverride === 'auto' && this.isInsideQuietGuardWindow())) {
+        targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      } else if (this.themeModeOverride === 'light') {
+        targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+      }
+      if (this.lastAppliedColorMode !== (targetMode as number)) {
+        this.lastAppliedColorMode = targetMode as number;
+        try {
+          this.appContext.setColorMode(targetMode);
+        } catch (err) {
+          // ignore if colorMode unavailable
+        }
+      }
+    }
   }
 
   public async setThemeMode(mode: string, syncServer: boolean = true): Promise<void> {

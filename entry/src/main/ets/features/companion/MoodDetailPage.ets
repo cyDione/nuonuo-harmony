@@ -1,4 +1,4 @@
-import { HdsNavDestination, ScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
+import { HdsNavDestination } from '@kit.UIDesignKit';
 import { MoodDiaryEntry, MochiStatus } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
 import { CompanionStore } from '../../core/store/CompanionStore';
@@ -6,6 +6,7 @@ import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -387,22 +388,15 @@ export struct MoodDetailPage {
       }
       .width('100%')
       .height('100%')
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .backgroundColor(this.theme.canvas)
     }
     .bindToScrollable([this.scroller])
     .titleBar({
+      avoidLayoutSafeArea: true,
       content: { title: { mainTitle: '个性与心境' } },
-      style: {
-        scrollEffectOpts: {
-          enableScrollEffect: true,
-          scrollEffectType: ScrollEffectType.GRADIENT_BLUR
-        },
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.ADAPTIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
-        }
-      }
+      style: buildHdsTitleBarStyle(this.theme)
     })
     .backgroundColor(this.theme.canvas)
     .onDisAppear(() => {
