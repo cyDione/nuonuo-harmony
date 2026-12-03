@@ -1,5 +1,14 @@
 // Nuonuo Harmony v2 Design Tokens — 1:1 mirror of design-system/nuonuo-harmony/tokens.json
 // Crisp Porcelain White Daylight × Muse Conversational Skeleton × Grok OLED Night Quiet
+import { ColorMetrics } from '@kit.ArkUI';
+
+export function safeColorMetrics(color: ResourceColor): ColorMetrics {
+  try {
+    return ColorMetrics.resourceColor(color);
+  } catch (err) {
+    return ColorMetrics.rgba(0, 0, 0, 0);
+  }
+}
 
 export interface AccentSwatch {
   brand: string;
