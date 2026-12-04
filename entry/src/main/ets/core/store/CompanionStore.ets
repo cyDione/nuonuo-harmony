@@ -1,4 +1,9 @@
 import {
+  ActivityTimeline,
+  ParsedActivityDetail,
+  TimelineStepItem
+} from '../api/ActivityTimeline';
+import {
   AccessSettings,
   ActivityEnvelope,
   ActivityEvent,
@@ -53,6 +58,14 @@ import {
   PatchSkillPayload
 } from '../api/NuonuoClient';
 
+export interface WorkerStreamPart {
+  kind?: string;
+  id?: string;
+  tool?: string;
+  delta?: string;
+  message?: string;
+}
+
 /**
  * Pure ArkUI V2 store for Feed, Artifacts Archive, Plan (Goals & Ideas),
  * Companion (Activity / Browser / Identity: Persona, Mood, Memories, Skills),
@@ -76,7 +89,11 @@ export class CompanionStore {
   @Trace public activeTicketCount: number = 0;
   @Trace public activeTicketDetailId: string = '';
   @Trace public activeTicketDetail: TicketDetail | null = null;
+  @Trace public activeTicketParsed: ParsedActivityDetail | null = null;
+  @Trace public activeTicketSteps: Array<TimelineStepItem> = [];
   @Trace public loadingTicketDetail: boolean = false;
+  @Trace public workerStateSeq: number = 0;
+  @Trace public workerTextSeq: number = 0;
   @Trace public activityEvents: Array<ActivityEvent> = [];
   @Trace public proactiveModeLabel: string = 'off';
   @Trace public browsers: BrowsersOverview | null = null;
@@ -112,6 +129,19 @@ export class CompanionStore {
 
   private readonly client: NuonuoClient;
   private onActiveWorkersChangeCb: ((count: number) => void) | null = null;
+  private serverTimelineSupported: boolean = true;
+  private readonly workerStateMap: Map<string, string> = new Map<string, string>();
+  private readonly workerTextMap: Map<string, string> = new Map<string, string>();
+  private readonly workerPendingToolMap: Map<string, string> = new Map<string, string>();
+  private workerTextFlushTimer: number = -1;
+  private ticketsRefreshTimer: number = -1;
+  private ticketsRefreshInFlight: boolean = false;
+  private ticketsRefreshPending: boolean = false;
+  private ticketsRefreshSeq: number = 0;
+  private detailRefreshTimer: number = -1;
+  private detailRefreshInFlight: boolean = false;
+  private detailRefreshPending: boolean = false;
+  private detailRefreshSeq: number = 0;
 
   constructor(client: NuonuoClient) {
     this.client = client;
@@ -121,7 +151,26 @@ export class CompanionStore {
     this.onActiveWorkersChangeCb = cb;
   }
 
+  public setServerTimelineSupported(supported: boolean): void {
+    this.serverTimelineSupported = supported;
+    if (this.activeTicketDetail !== null) {
+      this.syncParsedActiveTicket(this.activeTicketDetail);
+    }
+  }
+
   public clear(): void {
+    this.clearActivityTimers();
+    this.workerStateMap.clear();
+    this.workerTextMap.clear();
+    this.workerPendingToolMap.clear();
+    this.workerStateSeq += 1;
+    this.workerTextSeq += 1;
+    this.ticketsRefreshInFlight = false;
+    this.ticketsRefreshPending = false;
+    this.ticketsRefreshSeq += 1;
+    this.detailRefreshInFlight = false;
+    this.detailRefreshPending = false;
+    this.detailRefreshSeq += 1;
     this.feedItems = [];
     this.feedUnseen = 0;
     this.artifacts = [];
@@ -133,6 +182,8 @@ export class CompanionStore {
     this.activeTicketCount = 0;
     this.activeTicketDetailId = '';
     this.activeTicketDetail = null;
+    this.activeTicketParsed = null;
+    this.activeTicketSteps = [];
     this.loadingTicketDetail = false;
     this.activityEvents = [];
     this.proactiveModeLabel = 'off';
@@ -284,28 +335,373 @@ export class CompanionStore {
 
   // ── Companion: Activity & Browsers ─────────────────────────────────────────
 
-  public async refreshTickets(): Promise<void> {
-    const list: Array<TicketItem> = await this.client.fetchTickets();
-    this.tickets = list;
-    let active: number = 0;
+  private clearActivityTimers(): void {
+    if (this.workerTextFlushTimer >= 0) {
+      clearTimeout(this.workerTextFlushTimer);
+      this.workerTextFlushTimer = -1;
+    }
+    if (this.ticketsRefreshTimer >= 0) {
+      clearTimeout(this.ticketsRefreshTimer);
+      this.ticketsRefreshTimer = -1;
+    }
+    if (this.detailRefreshTimer >= 0) {
+      clearTimeout(this.detailRefreshTimer);
+      this.detailRefreshTimer = -1;
+    }
+  }
+
+  private scheduleWorkerTextFlush(): void {
+    if (this.workerTextFlushTimer >= 0) {
+      return;
+    }
+    // Coalesce high-frequency token deltas (~8 UI updates/sec) to keep cards & animations 120fps smooth.
+    this.workerTextFlushTimer = setTimeout(() => {
+      this.workerTextFlushTimer = -1;
+      this.workerTextSeq += 1;
+    }, 120);
+  }
+
+  private flushWorkerTextImmediately(): void {
+    if (this.workerTextFlushTimer >= 0) {
+      clearTimeout(this.workerTextFlushTimer);
+      this.workerTextFlushTimer = -1;
+    }
+    this.workerTextSeq += 1;
+  }
+
+  public static resolveStepStableKey(step: TimelineStepItem): string {
+    return step.callId.length > 0 ? step.callId : step.id;
+  }
+
+  private static humanizePendingTool(toolName: string): string {
+    const t: string = toolName.trim().toLowerCase();
+    if (t.length === 0) {
+      return '';
+    }
+    if (t === 'report' || t === 'finish' || t === 'complete') {
+      return '正在整理执行结果…';
+    }
+    if (t.indexOf('shell') >= 0 || t.indexOf('exec') >= 0 || t.indexOf('bash') >= 0) {
+      return '正在准备执行命令…';
+    }
+    if (t.indexOf('job') >= 0) {
+      return '正在检查后台进程…';
+    }
+    if (t.indexOf('web') >= 0 || t.indexOf('browser') >= 0 || t.indexOf('fetch') >= 0 || t.indexOf('search') >= 0) {
+      return '正在准备访问网页…';
+    }
+    if (t.indexOf('read') >= 0 || t.indexOf('write') >= 0 || t.indexOf('edit') >= 0 || t.indexOf('file') >= 0) {
+      return '正在准备处理文件…';
+    }
+    return `正在准备调用 ${toolName}…`;
+  }
+
+  private syncParsedActiveTicket(detail: TicketDetail): void {
+    const parsed: ParsedActivityDetail = ActivityTimeline.parseTicketDetail(detail, this.serverTimelineSupported);
+    this.activeTicketParsed = parsed;
+    this.activeTicketSteps = parsed.steps;
+  }
+
+  public findTicket(ticketId: string): TicketItem | null {
+    const list: Array<TicketItem> = this.tickets;
     for (let i: number = 0; i < list.length; i++) {
-      if (list[i].ended === null || list[i].ended === undefined) {
-        active += 1;
+      if (list[i].id === ticketId) {
+        return list[i];
       }
     }
-    this.activeTicketCount = active;
-    if (this.onActiveWorkersChangeCb !== null) {
-      this.onActiveWorkersChangeCb(active);
+    return null;
+  }
+
+  public findActiveTicketStep(stepKey: string): TimelineStepItem | null {
+    const steps: Array<TimelineStepItem> = this.activeTicketSteps;
+    for (let i: number = 0; i < steps.length; i++) {
+      if (steps[i].callId === stepKey || steps[i].id === stepKey) {
+        return steps[i];
+      }
     }
-    if (this.activeTicketDetailId.length > 0) {
+    return null;
+  }
+
+  public getWorkerState(ticketId: string): string {
+    // Touch @Trace sequence so ArkUI V2 observers re-evaluate when state changes.
+    if (this.workerStateSeq < 0) {
+      return '';
+    }
+    return this.workerStateMap.get(ticketId) ?? '';
+  }
+
+  public isTicketWorkerRunning(ticketId: string): boolean {
+    return this.getWorkerState(ticketId) === 'running';
+  }
+
+  public isTicketLiveRunning(ticket: TicketItem | null): boolean {
+    if (ticket === null) {
+      return false;
+    }
+    if ((ticket.ended !== null && ticket.ended !== undefined) || ticket.stage === 'ended') {
+      return false;
+    }
+    return true;
+  }
+
+  public getWorkerLiveText(ticketId: string): string {
+    // Touch @Trace sequence so ArkUI V2 observers re-evaluate when streaming text arrives.
+    if (this.workerTextSeq < 0) {
+      return '';
+    }
+    return this.workerTextMap.get(ticketId) ?? '';
+  }
+
+  public getWorkerPendingToolLabel(ticketId: string): string {
+    if (this.workerStateSeq < 0) {
+      return '';
+    }
+    const raw: string = this.workerPendingToolMap.get(ticketId) ?? '';
+    return CompanionStore.humanizePendingTool(raw);
+  }
+
+  private static firstCompactLine(raw: string): string {
+    const lines: Array<string> = raw.replace(/\r\n/g, '\n').split('\n');
+    for (let i: number = 0; i < lines.length; i++) {
+      const s: string = lines[i].trim();
+      if (s.length > 0 && !s.startsWith('#')) {
+        return s.replace(/\s+/g, ' ');
+      }
+    }
+    return '';
+  }
+
+  private static isShellLikeTool(toolName: string): boolean {
+    const t: string = toolName.trim().toLowerCase();
+    return t === 'shell' || t === 'local_shell' || t === 'computer' || t === 'exec' || t === 'bash';
+  }
+
+  public resolveTicketLiveIconName(ticketId: string, ticket: TicketItem | null): string {
+    const pendingTool: string = this.workerStateSeq >= 0 ? (this.workerPendingToolMap.get(ticketId) ?? '') : '';
+    if (pendingTool.length > 0) {
+      return ActivityTimeline.resolveToolIcon(pendingTool);
+    }
+    if (ticket !== null && ticket.currentStep !== undefined && ticket.currentStep !== null) {
+      return ActivityTimeline.resolveToolIcon(ticket.currentStep.tool);
+    }
+    if (ticket !== null) {
+      const mapped: string = ActivityTimeline.resolveTicketIcon(ticket);
+      if (mapped !== 'circle_check' && mapped !== 'shield_alert') {
+        return mapped;
+      }
+    }
+    return 'activity';
+  }
+
+  /**
+   * Resolves the single-line vertical-reel tool string (`执行命令 · <command>`) shown while a ticket is executing.
+   */
+  public resolveRunningToolReelLine(
+    ticketId: string,
+    ticket: TicketItem | null,
+    detail: TicketDetail | null
+  ): string {
+    if (detail !== null && detail.ticket.id === ticketId) {
+      const steps: Array<TimelineStepItem> = this.activeTicketSteps;
+      let runningCount: number = 0;
+      let latestRunning: TimelineStepItem | null = null;
+      for (let i: number = 0; i < steps.length; i++) {
+        if (steps[i].status === 'running') {
+          runningCount += 1;
+          latestRunning = steps[i];
+        }
+      }
+      if (latestRunning !== null) {
+        if (runningCount > 1) {
+          return latestRunning.targetLine.length > 0
+            ? `并行执行 ${runningCount} 项 · ${latestRunning.targetLine}`
+            : `并行执行 ${runningCount} 项 · ${latestRunning.title}`;
+        }
+        return ActivityTimeline.formatToolReelLine(latestRunning);
+      }
+    }
+    if (detail !== null && detail.jobs.length > 0) {
+      const jobCmd: string = CompanionStore.firstCompactLine(detail.jobs[0].command);
+      if (jobCmd.length > 0) {
+        return `执行命令 · ${jobCmd}`;
+      }
+    }
+    if (ticket !== null && ticket.currentStep !== undefined && ticket.currentStep !== null) {
+      const toolTitle: string = ActivityTimeline.resolveToolDisplayTitle(ticket.currentStep.tool);
+      if (ticket.currentStep.command !== undefined && ticket.currentStep.command.trim().length > 0) {
+        const line: string = CompanionStore.firstCompactLine(ticket.currentStep.command);
+        if (line.length > 0) {
+          return `${toolTitle} · ${line}`;
+        }
+      }
+      return toolTitle;
+    }
+    const pending: string = this.getWorkerPendingToolLabel(ticketId);
+    if (pending.length > 0) {
+      return pending;
+    }
+    return '准备执行工具…';
+  }
+
+  public handleWorkerSessionState(ticketId: string, state: string): void {
+    if (ticketId.length === 0) {
+      return;
+    }
+    this.workerStateMap.set(ticketId, state);
+    if (state !== 'running') {
+      this.workerPendingToolMap.delete(ticketId);
+      if (this.workerTextMap.has(ticketId)) {
+        this.workerTextMap.delete(ticketId);
+        this.flushWorkerTextImmediately();
+      }
+    }
+    this.workerStateSeq += 1;
+    if (this.activeTicketDetailId === ticketId) {
+      this.scheduleTicketDetailRefresh(ticketId, 80);
+    }
+  }
+
+  public handleWorkerPart(ticketId: string, part: WorkerStreamPart): void {
+    if (ticketId.length === 0) {
+      return;
+    }
+    const partKind: string = part.kind ?? '';
+    if (partKind === 'text' || partKind === 'reasoning') {
+      const delta: string = typeof part.delta === 'string' ? part.delta : '';
+      if (delta.length > 0) {
+        const prev: string = this.workerTextMap.get(ticketId) ?? '';
+        let combined: string = prev + delta;
+        if (combined.length > 4000) {
+          combined = combined.substring(combined.length - 4000);
+        }
+        this.workerTextMap.set(ticketId, combined);
+        this.scheduleWorkerTextFlush();
+      }
+      if (this.workerStateMap.get(ticketId) !== 'running') {
+        this.workerStateMap.set(ticketId, 'running');
+        this.workerStateSeq += 1;
+      }
+      return;
+    }
+    if (partKind === 'step-start') {
+      this.workerTextMap.set(ticketId, '');
+      this.workerPendingToolMap.delete(ticketId);
+      this.flushWorkerTextImmediately();
+      if (this.workerStateMap.get(ticketId) !== 'running') {
+        this.workerStateMap.set(ticketId, 'running');
+        this.workerStateSeq += 1;
+      }
+      this.scheduleTicketDetailRefresh(ticketId, 160);
+      return;
+    }
+    if (partKind === 'tool-input-start') {
+      const toolName: string = typeof part.tool === 'string' ? part.tool : '';
+      if (toolName.length > 0) {
+        this.workerPendingToolMap.set(ticketId, toolName);
+      }
+      this.workerStateMap.set(ticketId, 'running');
+      this.workerStateSeq += 1;
+      return;
+    }
+    if (partKind === 'tool-call' || partKind === 'tool-result') {
+      if (this.workerPendingToolMap.has(ticketId)) {
+        this.workerPendingToolMap.delete(ticketId);
+        this.workerStateSeq += 1;
+      }
+      this.scheduleTicketsRefresh(80);
+      this.scheduleTicketDetailRefresh(ticketId, 80);
+      return;
+    }
+    if (partKind === 'error') {
+      this.workerPendingToolMap.delete(ticketId);
+      this.workerStateSeq += 1;
+      this.scheduleTicketsRefresh(60);
+      this.scheduleTicketDetailRefresh(ticketId, 60);
+    }
+  }
+
+  public scheduleTicketsRefresh(delayMs: number = 140): void {
+    if (this.ticketsRefreshTimer >= 0) {
+      return;
+    }
+    this.ticketsRefreshTimer = setTimeout(() => {
+      this.ticketsRefreshTimer = -1;
+      this.refreshTickets().catch(() => {});
+    }, Math.max(0, delayMs));
+  }
+
+  public scheduleTicketDetailRefresh(ticketId: string, delayMs: number = 140): void {
+    if (ticketId.length === 0 || this.activeTicketDetailId !== ticketId) {
+      return;
+    }
+    if (this.detailRefreshTimer >= 0) {
+      return;
+    }
+    this.detailRefreshTimer = setTimeout(() => {
+      this.detailRefreshTimer = -1;
       this.refreshActiveTicketDetail().catch(() => {});
+    }, Math.max(0, delayMs));
+  }
+
+  public async refreshTickets(): Promise<void> {
+    if (this.ticketsRefreshInFlight) {
+      this.ticketsRefreshPending = true;
+      return;
+    }
+    this.ticketsRefreshInFlight = true;
+    const seq: number = ++this.ticketsRefreshSeq;
+    try {
+      const list: Array<TicketItem> = await this.client.fetchTickets();
+      if (seq !== this.ticketsRefreshSeq) {
+        return;
+      }
+      this.tickets = list;
+      let active: number = 0;
+      let stateCleaned: boolean = false;
+      let textCleaned: boolean = false;
+      for (let i: number = 0; i < list.length; i++) {
+        const item: TicketItem = list[i];
+        const isDone: boolean = (item.ended !== null && item.ended !== undefined) || item.stage === 'ended';
+        if (!isDone) {
+          active += 1;
+        } else {
+          if (this.workerStateMap.has(item.id) || this.workerPendingToolMap.has(item.id)) {
+            this.workerStateMap.delete(item.id);
+            this.workerPendingToolMap.delete(item.id);
+            stateCleaned = true;
+          }
+          if (this.workerTextMap.has(item.id)) {
+            this.workerTextMap.delete(item.id);
+            textCleaned = true;
+          }
+        }
+      }
+      if (stateCleaned) {
+        this.workerStateSeq += 1;
+      }
+      if (textCleaned) {
+        this.workerTextSeq += 1;
+      }
+      this.activeTicketCount = active;
+      if (this.onActiveWorkersChangeCb !== null) {
+        this.onActiveWorkersChangeCb(active);
+      }
+      if (this.activeTicketDetailId.length > 0) {
+        this.scheduleTicketDetailRefresh(this.activeTicketDetailId, 60);
+      }
+    } finally {
+      this.ticketsRefreshInFlight = false;
+      if (this.ticketsRefreshPending) {
+        this.ticketsRefreshPending = false;
+        this.scheduleTicketsRefresh(100);
+      }
     }
   }
 
   public getPrimaryRunningTicket(): TicketItem | null {
     for (let i: number = 0; i < this.tickets.length; i++) {
       const item: TicketItem = this.tickets[i];
-      if (item.ended === null || item.ended === undefined) {
+      if ((item.ended === null || item.ended === undefined) && item.stage !== 'ended') {
         return item;
       }
     }
@@ -324,18 +720,25 @@ export class CompanionStore {
 
   public async loadTicketDetail(ticketId: string): Promise<TicketDetail | null> {
     this.activeTicketDetailId = ticketId;
+    if (this.detailRefreshTimer >= 0) {
+      clearTimeout(this.detailRefreshTimer);
+      this.detailRefreshTimer = -1;
+    }
     if (this.activeTicketDetail !== null && this.activeTicketDetail.ticket.id !== ticketId) {
       this.activeTicketDetail = null;
+      this.activeTicketParsed = null;
+      this.activeTicketSteps = [];
     }
     this.loadingTicketDetail = true;
+    const seq: number = ++this.detailRefreshSeq;
     try {
       const detail: TicketDetail = await this.client.fetchTicketDetail(ticketId);
-      if (this.activeTicketDetailId === ticketId) {
-        this.activeTicketDetail = detail;
+      if (this.activeTicketDetailId === ticketId && seq === this.detailRefreshSeq) {
+        this.applyActiveTicketDetail(detail);
       }
       return detail;
     } finally {
-      if (this.activeTicketDetailId === ticketId) {
+      if (this.activeTicketDetailId === ticketId && seq === this.detailRefreshSeq) {
         this.loadingTicketDetail = false;
       }
     }
@@ -346,19 +749,58 @@ export class CompanionStore {
     if (targetId.length === 0) {
       return;
     }
+    if (this.detailRefreshInFlight) {
+      this.detailRefreshPending = true;
+      return;
+    }
+    this.detailRefreshInFlight = true;
+    const seq: number = ++this.detailRefreshSeq;
     try {
       const detail: TicketDetail = await this.client.fetchTicketDetail(targetId);
-      if (this.activeTicketDetailId === targetId) {
-        this.activeTicketDetail = detail;
+      if (this.activeTicketDetailId === targetId && seq === this.detailRefreshSeq) {
+        this.applyActiveTicketDetail(detail);
       }
     } catch (err) {
       // ignore transient refresh failure
+    } finally {
+      this.detailRefreshInFlight = false;
+      if (this.detailRefreshPending && this.activeTicketDetailId === targetId) {
+        this.detailRefreshPending = false;
+        this.scheduleTicketDetailRefresh(targetId, 120);
+      }
+    }
+  }
+
+  private applyActiveTicketDetail(detail: TicketDetail): void {
+    this.activeTicketDetail = detail;
+    this.syncParsedActiveTicket(detail);
+    const tid: string = detail.ticket.id;
+    const ended: boolean = (detail.ticket.ended !== null && detail.ticket.ended !== undefined) ||
+      detail.ticket.stage === 'ended';
+    if (ended) {
+      if (this.workerStateMap.has(tid) || this.workerPendingToolMap.has(tid)) {
+        this.workerStateMap.delete(tid);
+        this.workerPendingToolMap.delete(tid);
+        this.workerStateSeq += 1;
+      }
+      if (this.workerTextMap.has(tid)) {
+        this.workerTextMap.delete(tid);
+        this.flushWorkerTextImmediately();
+      }
     }
   }
 
   public clearActiveTicketDetail(): void {
+    if (this.detailRefreshTimer >= 0) {
+      clearTimeout(this.detailRefreshTimer);
+      this.detailRefreshTimer = -1;
+    }
+    this.detailRefreshPending = false;
+    this.detailRefreshSeq += 1;
     this.activeTicketDetailId = '';
     this.activeTicketDetail = null;
+    this.activeTicketParsed = null;
+    this.activeTicketSteps = [];
     this.loadingTicketDetail = false;
   }
 

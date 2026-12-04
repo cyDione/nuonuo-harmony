@@ -1,4 +1,5 @@
 import { ApprovalCardRow, ApprovalItem } from '../../core/api/Models';
+import { NuonuoMotion } from '../theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -22,6 +23,7 @@ export struct PaymentTicketCard {
   @Require @Param approval: ApprovalItem;
   @Param isAdmin: boolean = false;
   @Param submitting: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Event onDecision: (approve: boolean, scope?: string) => void = () => {};
 
   private isStandingSupported(): boolean {
@@ -177,7 +179,9 @@ export struct PaymentTicketCard {
             .fontColor(this.theme.onBrand)
             .backgroundColor(this.theme.brand)
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('confirm', this.reduceMotion);
               this.onDecision(true, 'once');
             })
 
@@ -191,7 +195,9 @@ export struct PaymentTicketCard {
             .backgroundColor(this.theme.subtle)
             .border({ width: 0.85, color: this.theme.hairline })
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('confirm', this.reduceMotion);
               this.onDecision(true, this.isAdmin ? 'always' : 'task');
             })
 
@@ -205,7 +211,9 @@ export struct PaymentTicketCard {
             .backgroundColor(Color.Transparent)
             .border({ width: 0.85, color: this.theme.hairline })
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('warning', this.reduceMotion);
               this.onDecision(false, undefined);
             })
         }
@@ -221,7 +229,9 @@ export struct PaymentTicketCard {
             .fontColor(this.theme.onBrand)
             .backgroundColor(this.isHighDanger() ? this.theme.danger : this.theme.brand)
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('confirm', this.reduceMotion);
               this.onDecision(true, 'once');
             })
 
@@ -235,7 +245,9 @@ export struct PaymentTicketCard {
             .backgroundColor(this.theme.card)
             .border({ width: 0.85, color: this.theme.hairline })
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('warning', this.reduceMotion);
               this.onDecision(false, undefined);
             })
         }

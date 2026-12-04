@@ -109,3 +109,11 @@ const yVp = Number(mochiPos.y) - Number(rootPos.y);
 - **标题栏按钮防闪烁**：`HdsNavigation.titleBar.content.stackBuilderComponent` 必须复用单一持久化 `ComponentContent`（`NuonuoTitleBarHost` + `@ObservedV2 TitleBarState`），按钮按压态采用原生 `.stateStyles({ normal, pressed })`，半模态采用双向绑定 `.bindSheet(this.threadSheetOpen!!, ...)`，禁止在 `NuonuoShell` 每次状态更新时重建 `titleBar` 组件树导致左上角 `ThreadCapsule` 点击闪烁或丢失。
 - **切会话瞬时定位最新消息**：`ChatPage` / `SideChatPage` 切换会话时，须使用 `scrollTo({ xOffset: 0, yOffset: 999999, animation: false })` 配合短促透明度遮罩渐显，禁止 `animation: true` 从消息顶部滚到底部。
 - **浮动操作钮防点击闪烁**：回到底部 `↓` 按钮的进出场 `.transition(...)` 必须挂在外层包装容器，内层 `Button` 仅承载 `.stateStyles({ pressed })` 与自动滚底锁（`scrollingToBottomAuto`），避免点击收起瞬间过渡动画与按压态互相打架。
+
+### 6.4 统一动效令牌、原生 `.clickEffect` 与触觉反馈契约（`NuonuoMotion.ets`）
+
+- **单一动效令牌源**：所有弹簧曲线、方向感知切换、抽屉展开、实时新消息轻入场与减弱动效降级统一经 `shared/theme/NuonuoMotion.ets` 下发；**严禁在退场动效使用 `Curve.EaseIn`**，退场时长固定短于进场（`110ms` vs `200ms`），`reduceMotion = true` 折叠位移与缩放为 `120ms Curve.EaseOut` 纯淡变。
+- **原生按压回弹边界**：静态尺寸卡片/按钮/图标统一使用 `NuonuoMotion.clickCard` / `clickButton` / `clickIcon`（API 18+ `.clickEffect()`），**严禁**挂在动态变尺寸容器上，且**严禁**与自定义 `.stateStyles({ pressed: scale })` 重复叠加。
+- **高频零 stagger 铁律**：聊天历史消息、切会话、动态/归档/计划/活动/设置列表首屏绝不加逐条 stagger；实时新气泡动效仅对 `local_` / `stream_` / 会话揭幕后新到达单条消息生效。
+- **原生持续呼吸与打字脉动**：`MochiMascot` 与 `TypingPulseBubble` 统一采用 `animateTo({ iterations: -1, playMode: PlayMode.Alternate })` + `@ComponentActive` / `@ComponentInactive` 自动挂起，严禁使用 JS `setInterval` 轮询驱动缩放动画；退出活跃态或开启 `reduceMotion` 时须显式 `iterations: 1` 复位。
+- **克制触觉预算**：`NuonuoMotion.haptic()`（`@kit.SensorServiceKit` `vibrator` + `isSupportEffectSync` + `usage: 'touch'` + `try/catch`）仅限语音启停/取消、高危审批确认/拒绝、发送消息、扫码成功等高价值确认动作，严禁普通浏览点击震动。

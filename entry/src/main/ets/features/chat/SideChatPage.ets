@@ -1,4 +1,4 @@
-import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, curves } from '@kit.ArkUI';
+import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics } from '@kit.ArkUI';
 import { HdsNavDestination } from '@kit.UIDesignKit';
 import { ApprovalItem, MochiStatus } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
@@ -8,8 +8,10 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
+import { TypingPulseBubble } from '../../shared/components/TypingPulseBubble';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -48,9 +50,11 @@ export struct SideChatPage {
   private revealTimerId: number = -1;
   private safetyTimerId: number = -1;
   private autoScrollResetTimerId: number = -1;
+  private liveBubbleCutoffTs: number = Date.now();
 
   aboutToAppear(): void {
     this.pendingInstantBottom = true;
+    this.liveBubbleCutoffTs = Date.now();
     this.streamOpacity = 0;
     if (this.conversationId.length > 0) {
       this.chat.loadConversation(this.conversationId, true).catch(() => {});
@@ -119,6 +123,7 @@ export struct SideChatPage {
 
   private revealStream(): void {
     this.pendingInstantBottom = false;
+    this.liveBubbleCutoffTs = Date.now();
     this.userScrolledUp = false;
     this.showScrollToBottom = false;
     if (this.streamOpacity >= 1) {
@@ -256,6 +261,16 @@ export struct SideChatPage {
     });
   }
 
+  private shouldAnimateLiveMessage(msg: ObservableMessage): boolean {
+    if (this.pendingInstantBottom) {
+      return false;
+    }
+    return msg.id.startsWith('local_') ||
+      msg.id.startsWith('stream_') ||
+      msg.streaming ||
+      msg.createdAt > this.liveBubbleCutoffTs;
+  }
+
   build() {
     HdsNavDestination() {
       Column() {
@@ -264,14 +279,19 @@ export struct SideChatPage {
             LazyColumnLayout() {
             if (this.approvals.approvals.length > 0) {
               ForEach(this.approvals.approvals, (item: ApprovalItem) => {
-                PaymentTicketCard({
-                  approval: item,
-                  isAdmin: this.session.isAdmin(),
-                  submitting: this.approvals.submittingId === item.id,
-                  onDecision: (approve: boolean, scope?: string) => {
-                    this.handleApprovalDecision(item, approve, scope);
-                  }
-                })
+                Column() {
+                  PaymentTicketCard({
+                    approval: item,
+                    isAdmin: this.session.isAdmin(),
+                    submitting: this.approvals.submittingId === item.id,
+                    reduceMotion: this.session.reduceMotion,
+                    onDecision: (approve: boolean, scope?: string) => {
+                      this.handleApprovalDecision(item, approve, scope);
+                    }
+                  })
+                }
+                .width('100%')
+                .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
               }, (item: ApprovalItem) => item.id)
             }
 
@@ -297,6 +317,7 @@ export struct SideChatPage {
                   message: msg,
                   mergeHeader: this.shouldMergeHeader(index),
                   assistantName: this.session.getAssistantName(),
+                  animateEntrance: this.shouldAnimateLiveMessage(msg),
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.conversationId, localId).catch(() => {});
                   },
@@ -312,25 +333,12 @@ export struct SideChatPage {
 
             if (this.chat.isAssistantTyping && this.chat.typingConversationId === this.conversationId) {
               Row() {
-                Row({ space: 8 }) {
-                  MochiMascot({
-                    status: MochiStatus.THINKING,
-                    orbSize: 22,
-                    enableGlow: false,
-                    reduceMotion: this.session.reduceMotion
-                  })
-                  Text(`${this.session.getAssistantName()}正在回复…`)
-                    .fontFamily(NuonuoFont.SANS)
-                    .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                    .fontColor(this.theme.textSecondary)
-                }
-                .padding({ left: 12, right: 14, top: 8, bottom: 8 })
-                .backgroundColor(this.theme.card)
-                .borderRadius(NuonuoRadius.PILL)
-                .border({ width: 0.65, color: this.theme.hairline })
+                TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
               .justifyContent(FlexAlign.Start)
+              .padding({ top: 4 })
+              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 6))
             }
           }
             .space(LengthMetrics.vp(8))
@@ -392,10 +400,10 @@ export struct SideChatPage {
                   .scale({ x: 1.0, y: 1.0 })
                 },
                 pressed: {
-                  .scale({ x: 0.90, y: 0.90 })
+                  .scale(this.session.reduceMotion ? { x: 1.0, y: 1.0 } : { x: 0.90, y: 0.90 })
                 }
               })
-              .animation({ curve: curves.springMotion(0.28, 0.80) })
+              .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
               .accessibilityText('回到底部')
               .onClick(() => {
                 this.userScrolledUp = false;
@@ -404,12 +412,7 @@ export struct SideChatPage {
               })
             }
             .margin({ bottom: 10 })
-            .transition(
-              TransitionEffect.OPACITY
-                .combine(TransitionEffect.scale({ x: 0.82, y: 0.82 }))
-                .combine(TransitionEffect.translate({ y: 8 }))
-                .animation({ duration: 180, curve: Curve.FastOutSlowIn })
-            )
+            .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 8))
           }
         }
         .layoutWeight(1)

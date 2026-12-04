@@ -493,6 +493,7 @@ export interface CurrentStep {
   tool: string;
   label: string;
   status: string; // 'running' | 'done' | 'failed'
+  command?: string;
 }
 
 export interface TicketHumanAction {

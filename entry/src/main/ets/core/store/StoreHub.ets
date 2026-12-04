@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { ActivityTimeline } from '../api/ActivityTimeline';
 import {
   ApprovalItem,
   AuthMethodsResponse,
@@ -19,7 +20,7 @@ import { TtsPlayer } from '../audio/TtsPlayer';
 import { VoiceRecorder, VoiceRecordingResult } from '../audio/VoiceRecorder';
 import { ApprovalStore } from './ApprovalStore';
 import { ChatStore } from './ChatStore';
-import { CompanionStore } from './CompanionStore';
+import { CompanionStore, WorkerStreamPart } from './CompanionStore';
 import { SessionStore } from './SessionStore';
 
 const DOMAIN: number = 0x0000;
@@ -41,6 +42,7 @@ interface SseMessagePayload {
   ticketId?: string;
   role?: string;
   state?: string;
+  part?: WorkerStreamPart;
   keys?: Array<string>;
   patch?: ClientPrefsInfo;
   title?: string;
@@ -67,6 +69,7 @@ export class StoreHub {
   private bootstrapped: boolean = false;
   private bootstrapPromise: Promise<void> | null = null;
   private inForeground: boolean = true;
+  private sseHasConnectedOnce: boolean = false;
 
   private constructor() {
     this.session = new SessionStore(this.registry, this.client);
@@ -174,6 +177,7 @@ export class StoreHub {
   }
 
   public async switchServer(serverId: string): Promise<boolean> {
+    this.sseHasConnectedOnce = false;
     this.client.stopEventsStream();
     this.client.clearInMemoryToken();
     this.resetDomainStores();
@@ -195,6 +199,7 @@ export class StoreHub {
 
   public async disconnectCurrentServer(removeProfile: boolean = false): Promise<void> {
     const currentId: string = this.session.activeServerId;
+    this.sseHasConnectedOnce = false;
     await this.stopTts();
     await this.cancelVoiceRecording();
     await this.client.logout();
@@ -388,6 +393,9 @@ export class StoreHub {
     try {
       const hello: HelloResponse = await this.client.fetchHello();
       this.session.applyHello(hello);
+      this.companion.setServerTimelineSupported(
+        this.session.hasFeature(ActivityTimeline.SERVER_TIMELINE_FEATURE)
+      );
       await this.hydrateInitialData(hello);
       if (this.inForeground) {
         this.startSse();
@@ -431,8 +439,13 @@ export class StoreHub {
   private startSse(): void {
     const callbacks: SseEventCallbacks = {
       onReady: () => {
+        const isReconnect: boolean = this.sseHasConnectedOnce;
+        this.sseHasConnectedOnce = true;
         this.session.online = true;
         this.session.recomputeMochiState();
+        if (isReconnect && this.session.authenticated) {
+          this.reconcileLiveStoresAfterReconnect();
+        }
       },
       onFrame: (frame: SseFrame) => {
         this.dispatchSseFrame(frame);
@@ -448,6 +461,27 @@ export class StoreHub {
     this.client.startEventsStream(callbacks);
   }
 
+  private reconcileLiveStoresAfterReconnect(): void {
+    const activeConvId: string = this.chat.activeConversationId.length > 0
+      ? this.chat.activeConversationId
+      : this.session.getMainConversationId();
+    if (this.session.hasScope('chat')) {
+      this.chat.catchUpConversation(activeConvId).catch(() => {});
+      if (this.chat.sideConversationId.length > 0) {
+        this.chat.catchUpConversation(this.chat.sideConversationId).catch(() => {});
+      }
+    }
+    if (this.session.hasScope('approvals')) {
+      this.approvals.refreshApprovals().catch(() => {});
+    }
+    if (this.session.hasScope('tasks:read')) {
+      this.companion.scheduleTicketsRefresh(60);
+      if (this.companion.activeTicketDetailId.length > 0) {
+        this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 60);
+      }
+    }
+  }
+
   private dispatchSseFrame(frame: SseFrame): void {
     const evt: string = frame.eventType;
     if (evt === 'ready' || evt === 'ping') {
@@ -458,6 +492,9 @@ export class StoreHub {
         const parsed: SseApprovalPayload = JSON.parse(frame.data) as SseApprovalPayload;
         if (typeof parsed.op === 'string') {
           this.approvals.handleSseApproval(parsed.op, parsed.approval, parsed.id);
+          if (this.session.hasScope('tasks:read')) {
+            this.companion.scheduleTicketsRefresh(140);
+          }
         }
       } catch (err) {
         // Ignore malformed approval payload without tearing down SSE
@@ -496,15 +533,29 @@ export class StoreHub {
         if (typeof payload.role === 'string' && typeof payload.state === 'string') {
           this.chat.handleSseSessionState(payload.role, payload.state);
           if (payload.role !== 'router') {
-            this.companion.refreshTickets().catch(() => {});
+            if (typeof payload.ticketId === 'string' && payload.ticketId.length > 0) {
+              this.companion.handleWorkerSessionState(payload.ticketId, payload.state);
+            }
+            this.companion.scheduleTicketsRefresh(80);
           }
+        }
+        break;
+      case 'worker.part':
+        if (typeof payload.ticketId === 'string' && payload.ticketId.length > 0 &&
+          payload.part !== undefined && payload.part !== null) {
+          this.companion.handleWorkerPart(payload.ticketId, payload.part);
         }
         break;
       case 'ticket.updated':
       case 'ticket.step':
       case 'agent.step':
       case 'agent.tool':
-        this.companion.refreshTickets().catch(() => {});
+        this.companion.scheduleTicketsRefresh(80);
+        if (typeof payload.ticketId === 'string' && payload.ticketId.length > 0) {
+          this.companion.scheduleTicketDetailRefresh(payload.ticketId, 80);
+        } else if (this.companion.activeTicketDetailId.length > 0) {
+          this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 80);
+        }
         break;
       case 'activity.updated':
         this.companion.refreshActivityEvents().catch(() => {});
@@ -581,6 +632,7 @@ export class StoreHub {
   }
 
   private handleAuthLost(message: string): void {
+    this.sseHasConnectedOnce = false;
     this.client.stopEventsStream();
     this.resetDomainStores();
     this.session.markAuthLost(message);

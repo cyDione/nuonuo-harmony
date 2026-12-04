@@ -6,16 +6,23 @@ import {
   TranscriptItem
 } from './Models';
 
+/**
+ * Single chronological tool-call step in L2/L3 Activity trace.
+ * Preserves 1:1 fidelity with actual tool invocations (including parallel concurrent calls)
+ * and uses lightweight generic Chinese tool-category labels (zero extra AI calls, zero regex guessing).
+ */
 export interface TimelineStepItem {
   id: string;
   callId: string;
   tool: string;
   iconName: string;
   title: string;
+  targetLine: string;
   brief: string;
   status: string; // 'done' | 'running' | 'failed'
   commandOrInput: string;
   outputText: string;
+  durationMs: number;
   durationLabel: string;
   startedAt: number;
   finishedAt: number;
@@ -31,9 +38,11 @@ export interface ParsedActivityDetail {
 }
 
 /**
- * Thin view-model mapper for Companion Activity L1/L2/L3 views.
- * Consumes server-computed structured timeline fields (`tickets.timeline` feature on `/v1/tickets*`)
- * as the single source of truth, with minimal graceful degradation for older daemons.
+ * Thin chronological view-model mapper for Companion Activity L1/L2/L3 views.
+ * - Maps common tools to simple, universal Chinese action names (`执行命令`, `搜索`, `访问网页`, `读取文件`, `调用 xxx`)
+ *   purely locally (0 AI calls, 0 over-specific heuristics).
+ * - Preserves exact chronological execution order (earliest at top, extending downward;
+ *   parallel concurrent tool calls each render as their own live running row).
  */
 export class ActivityTimeline {
   public static readonly SERVER_TIMELINE_FEATURE: string = 'tickets.timeline';
@@ -65,6 +74,10 @@ export class ActivityTimeline {
   }
 
   public static resolveTicketIcon(ticket: TicketItem): string {
+    if (ticket.currentStep !== undefined && ticket.currentStep !== null &&
+      (ticket.ended === undefined || ticket.ended === null)) {
+      return ActivityTimeline.resolveToolIcon(ticket.currentStep.tool);
+    }
     const mapped: string = ActivityTimeline.resolveIconFromKind(ticket.iconKind);
     if (mapped.length > 0) {
       return mapped;
@@ -78,27 +91,130 @@ export class ActivityTimeline {
     return 'activity';
   }
 
+  /**
+   * Maps a raw tool identifier to its clean semantic Lucide icon name.
+   */
   public static resolveToolIcon(toolName: string): string {
-    const t: string = toolName.trim().toLowerCase();
-    if (t.indexOf('shell') >= 0 || t.indexOf('exec') >= 0 || t.indexOf('job') >= 0 || t.indexOf('bash') >= 0) {
+    const t: string = (toolName ?? '').trim().toLowerCase();
+    if (t.indexOf('search') >= 0 || t.indexOf('find') >= 0 || t.indexOf('grep') >= 0) {
+      return 'search';
+    }
+    if (t === 'shell' || t === 'local_shell' || t === 'computer' ||
+      t.indexOf('exec') >= 0 || t.indexOf('bash') >= 0 || t.indexOf('job') >= 0) {
       return 'terminal';
     }
-    if (t.indexOf('file') >= 0 || t.indexOf('read') >= 0 || t.indexOf('write') >= 0 || t.indexOf('edit') >= 0) {
-      return 'file_text';
-    }
-    if (t.indexOf('web') >= 0 || t.indexOf('browser') >= 0 || t.indexOf('fetch') >= 0 || t.indexOf('search') >= 0) {
+    if (t.indexOf('web') >= 0 || t.indexOf('browser') >= 0 || t.indexOf('fetch') >= 0 || t.indexOf('http') >= 0) {
       return 'globe';
     }
-    if (t.indexOf('remember') >= 0 || t.indexOf('memory') >= 0) {
+    if (t.indexOf('file') >= 0 || t.indexOf('read') >= 0 || t.indexOf('write') >= 0 ||
+      t.indexOf('edit') >= 0 || t.indexOf('dir') >= 0 || t.indexOf('path') >= 0) {
+      return 'file_text';
+    }
+    if (t.indexOf('remember') >= 0 || t.indexOf('memory') >= 0 || t === 'recall') {
       return 'book_open';
     }
-    if (t.indexOf('setting') >= 0 || t.indexOf('routine') >= 0 || t.indexOf('proactive') >= 0 || t.indexOf('instruction') >= 0) {
+    if (t.indexOf('setting') >= 0 || t.indexOf('routine') >= 0 || t.indexOf('proactive') >= 0 ||
+      t.indexOf('instruction') >= 0 || t.indexOf('skill') >= 0) {
       return 'settings';
     }
     if (t === 'report' || t === 'finish' || t === 'complete') {
-      return 'circle_check';
+      return 'sparkles';
     }
     return 'activity';
+  }
+
+  /**
+   * Maps common tool names to simple, generic Chinese action names (zero AI, zero over-specific guessing).
+   * Unrecognized / plugin / MCP tools display transparently as `调用 <toolName>`.
+   */
+  public static resolveToolDisplayTitle(toolName: string): string {
+    const raw: string = (toolName ?? '').trim();
+    const t: string = raw.toLowerCase();
+    if (t.length === 0) {
+      return '执行工具';
+    }
+    if (t === 'shell' || t === 'local_shell' || t === 'exec' || t === 'bash' || t === 'computer') {
+      return '执行命令';
+    }
+    if (t.indexOf('search') >= 0 || t.indexOf('grep') >= 0 || t === 'find_files' || t === 'find_by_name') {
+      return '搜索';
+    }
+    if (t === 'web_fetch' || t === 'fetch' || t.indexOf('browser') >= 0 || t.indexOf('web') >= 0) {
+      return '访问网页';
+    }
+    if (t === 'read_file' || t === 'view_file') {
+      return '读取文件';
+    }
+    if (t === 'write_file' || t === 'create_file') {
+      return '写入文件';
+    }
+    if (t === 'edit_file' || t === 'patch_file' || t === 'replace_file') {
+      return '编辑文件';
+    }
+    if (t === 'list_dir') {
+      return '查看目录';
+    }
+    if (t === 'remember' || t === 'save_memory') {
+      return '写入记忆';
+    }
+    if (t.indexOf('memory') >= 0 || t === 'recall') {
+      return '检索记忆';
+    }
+    if (t === 'update_my_settings' || t === 'get_my_settings' ||
+      t === 'update_instructions' || t === 'update_proactive') {
+      return '调整设置';
+    }
+    if (t === 'schedule_routine' || t === 'update_routine') {
+      return '定时任务';
+    }
+    if (t === 'propose_skill' || t.indexOf('skill') >= 0) {
+      return '配置技能';
+    }
+    if (t === 'report' || t === 'finish' || t === 'complete') {
+      return '汇报结果';
+    }
+    if (t === 'start_task' || t === 'subagent' || t === 'spawn') {
+      return '派发任务';
+    }
+    if (t.indexOf('job') >= 0) {
+      return '查询进程';
+    }
+    return `调用 ${raw}`;
+  }
+
+  /**
+   * Extracts a clean single-line target/command subtitle from a tool's input (e.g. shell command, URL, file path).
+   */
+  public static formatCompactTargetLine(toolName: string, commandOrInput: string): string {
+    const t: string = (toolName ?? '').trim().toLowerCase();
+    if (t === 'report' || t === 'finish' || t === 'complete') {
+      return '';
+    }
+    const raw: string = (commandOrInput ?? '').trim();
+    if (raw.length === 0) {
+      return '';
+    }
+    const lines: Array<string> = raw.replace(/\r\n/g, '\n').split('\n');
+    let first: string = '';
+    for (let i: number = 0; i < lines.length; i++) {
+      const candidate: string = lines[i].trim();
+      if (candidate.length > 0 && !candidate.startsWith('#')) {
+        first = candidate.replace(/\s+/g, ' ');
+        break;
+      }
+    }
+    if (first.length === 0) {
+      return '';
+    }
+    return first.length > 76 ? `${first.substring(0, 76)}…` : first;
+  }
+
+  public static formatToolReelLine(step: TimelineStepItem): string {
+    const label: string = ActivityTimeline.resolveToolDisplayTitle(step.tool);
+    if (step.targetLine.length > 0) {
+      return `${label} · ${step.targetLine}`;
+    }
+    return label;
   }
 
   public static resolveStatusKind(ticket: TicketItem): string {
@@ -125,19 +241,13 @@ export class ActivityTimeline {
     return '进行中';
   }
 
-  /**
-   * Resolves the L1 activity card subtitle:
-   * - Prefers server-cleaned `ticket.cardSummary` when available.
-   * - Falls back to a lightweight first-line preview for legacy daemons without `tickets.timeline`.
-   */
   public static resolveCardSubtitle(ticket: TicketItem, serverTimelineSupported: boolean = true): string {
     if (ticket.cardSummary !== undefined) {
       return ticket.cardSummary.trim();
     }
     if (serverTimelineSupported) {
-      // Modern server intentionally omits or leaves cardSummary empty when there is no clean line
       if (ticket.currentStep !== undefined && ticket.currentStep !== null && ticket.ended === null) {
-        return ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34);
+        return ActivityTimeline.resolveToolDisplayTitle(ticket.currentStep.tool);
       }
     }
     if (ticket.ended !== undefined && ticket.ended !== null) {
@@ -150,7 +260,7 @@ export class ActivityTimeline {
       return '';
     }
     if (ticket.currentStep !== undefined && ticket.currentStep !== null) {
-      return ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34);
+      return ActivityTimeline.resolveToolDisplayTitle(ticket.currentStep.tool);
     }
     if (ticket.latestReport !== undefined && ticket.latestReport !== null) {
       return ActivityTimeline.firstCleanLine(ticket.latestReport.summary, 44);
@@ -160,11 +270,9 @@ export class ActivityTimeline {
 
   public static resolveRunningProgressLine(ticket: TicketItem): string {
     const count: number = ticket.stepCount !== undefined && ticket.stepCount > 0 ? ticket.stepCount : 1;
-    const stepText: string = ticket.cardSummary !== undefined && ticket.cardSummary.trim().length > 0
-      ? ticket.cardSummary.trim()
-      : (ticket.currentStep !== undefined && ticket.currentStep !== null
-        ? ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34)
-        : '');
+    const stepText: string = ticket.currentStep !== undefined && ticket.currentStep !== null
+      ? ActivityTimeline.resolveToolDisplayTitle(ticket.currentStep.tool)
+      : (ticket.cardSummary !== undefined ? ticket.cardSummary.trim() : '');
     if (stepText.length > 0) {
       return `第 ${count} 步 · ${stepText}`;
     }
@@ -172,25 +280,27 @@ export class ActivityTimeline {
   }
 
   /**
-   * Maps `GET /v1/tickets/:id` into L2/L3 view state.
-   * Directly consumes server-computed `steps` / `thoughts` / `summaryHeadline` / `fullSummary`
-   * whenever present, falling back to minimal transcript pairing only for legacy servers.
+   * Maps `GET /v1/tickets/:id` into chronological L2/L3 view state.
    */
   public static parseTicketDetail(detail: TicketDetail, serverTimelineSupported: boolean = true): ParsedActivityDetail {
     const ticket: TicketItem = detail.ticket;
     const statusKind: string = ActivityTimeline.resolveStatusKind(ticket);
     const statusLabel: string = ActivityTimeline.resolveStatusLabel(ticket);
 
-    // Primary path: consume server-structured timeline (`tickets.timeline`)
     if (detail.steps !== undefined && (serverTimelineSupported || detail.steps.length > 0)) {
       const fullSummary: string = ActivityTimeline.resolveFullSummary(detail);
       const headline: string = detail.summaryHeadline !== undefined
         ? detail.summaryHeadline.trim()
         : (ticket.cardSummary !== undefined ? ticket.cardSummary.trim() : ActivityTimeline.firstCleanLine(fullSummary, 44));
 
+      const activeJobIds: Set<string> = ActivityTimeline.collectActiveJobIds(detail);
       const steps: Array<TimelineStepItem> = [];
       for (let i: number = 0; i < detail.steps.length; i++) {
-        steps.push(ActivityTimeline.mapServerStep(detail.steps[i]));
+        const rawStep: TicketTimelineStep = detail.steps[i];
+        if (ActivityTimeline.isHiddenInternalTool(rawStep.tool) && rawStep.status !== 'failed') {
+          continue;
+        }
+        steps.push(ActivityTimeline.mapServerStep(rawStep, activeJobIds));
       }
 
       const thoughts: Array<string> = [];
@@ -214,26 +324,76 @@ export class ActivityTimeline {
       };
     }
 
-    // Legacy fallback path: minimal O(1) transcript pairing when connected to an older daemon
     return ActivityTimeline.parseLegacyTranscript(detail, statusKind, statusLabel);
   }
 
-  private static mapServerStep(step: TicketTimelineStep): TimelineStepItem {
-    const mappedIcon: string = ActivityTimeline.resolveIconFromKind(step.iconKind);
-    const iconName: string = mappedIcon.length > 0 ? mappedIcon : ActivityTimeline.resolveToolIcon(step.tool);
-    const durationLabel: string = step.durationMs >= 50
-      ? ActivityTimeline.formatDuration(step.durationMs)
+  public static isHiddenInternalTool(toolName: string): boolean {
+    const t: string = (toolName ?? '').trim().toLowerCase();
+    return t === 'report' ||
+      t === 'handback' ||
+      t === 'finish' ||
+      t === 'complete' ||
+      t === 'job_status' ||
+      t === 'local_job_status';
+  }
+
+  private static collectActiveJobIds(detail: TicketDetail): Set<string> {
+    const ids: Set<string> = new Set<string>();
+    if (detail.jobs !== undefined && detail.jobs.length > 0) {
+      for (let i: number = 0; i < detail.jobs.length; i++) {
+        const jid: string = (detail.jobs[i].jobId ?? '').trim();
+        if (jid.length > 0) {
+          ids.add(jid);
+        }
+      }
+    }
+    return ids;
+  }
+
+  private static isDetachedJobStillRunning(outputText: string, activeJobIds: Set<string>): boolean {
+    if (activeJobIds.size === 0 || outputText.length === 0) {
+      return false;
+    }
+    const match: RegExpExecArray | null = /\[(job_[a-zA-Z0-9_-]+)/.exec(outputText);
+    if (match !== null && match.length > 1) {
+      return activeJobIds.has(match[1]);
+    }
+    return false;
+  }
+
+  private static resolveReportTitle(serverTitle: string): string {
+    const s: string = (serverTitle ?? '').trim();
+    if (s.indexOf('同步') >= 0 || s.indexOf('进展') >= 0) {
+      return '同步进展';
+    }
+    return '汇报结果';
+  }
+
+  private static mapServerStep(step: TicketTimelineStep, activeJobIds: Set<string>): TimelineStepItem {
+    const iconName: string = ActivityTimeline.resolveToolIcon(step.tool);
+    const detachedRunning: boolean = step.status === 'done' &&
+      ActivityTimeline.isDetachedJobStillRunning(step.outputText, activeJobIds);
+    const resolvedStatus: string = detachedRunning ? 'running' : step.status;
+    const durationMs: number = !detachedRunning && step.durationMs > 0 ? step.durationMs : 0;
+    const durationLabel: string = durationMs >= 50
+      ? ActivityTimeline.formatDuration(durationMs)
       : '';
+    const lowerTool: string = (step.tool ?? '').trim().toLowerCase();
+    const displayTitle: string = (lowerTool === 'report' || lowerTool === 'finish' || lowerTool === 'complete')
+      ? ActivityTimeline.resolveReportTitle(step.title)
+      : ActivityTimeline.resolveToolDisplayTitle(step.tool);
     return {
       id: step.id,
       callId: step.callId,
       tool: step.tool,
       iconName: iconName,
-      title: step.title.length > 0 ? step.title : step.tool,
+      title: displayTitle,
+      targetLine: ActivityTimeline.formatCompactTargetLine(step.tool, step.commandOrInput),
       brief: step.brief,
-      status: step.status,
+      status: resolvedStatus,
       commandOrInput: step.commandOrInput,
       outputText: step.outputText,
+      durationMs: durationMs,
       durationLabel: durationLabel,
       startedAt: step.startedAt,
       finishedAt: step.finishedAt
@@ -276,6 +436,9 @@ export class ActivityTimeline {
         const stepStatus: string = matchedResult === undefined
           ? (detail.running ? 'running' : 'done')
           : 'done';
+        if (ActivityTimeline.isHiddenInternalTool(toolName) && stepStatus !== 'failed') {
+          continue;
+        }
         const elapsedMs: number = finishedAt > 0 && it.at > 0 ? finishedAt - it.at : 0;
 
         steps.push({
@@ -283,13 +446,15 @@ export class ActivityTimeline {
           callId: callId,
           tool: toolName,
           iconName: ActivityTimeline.resolveToolIcon(toolName),
-          title: toolName,
+          title: ActivityTimeline.resolveToolDisplayTitle(toolName),
+          targetLine: ActivityTimeline.formatCompactTargetLine(toolName, inputText),
           brief: stepStatus === 'running'
             ? '正在等待执行结果'
             : ActivityTimeline.firstCleanLine(rawOut || inputText, 44),
           status: stepStatus,
           commandOrInput: inputText,
           outputText: rawOut,
+          durationMs: elapsedMs > 0 ? elapsedMs : 0,
           durationLabel: elapsedMs >= 50 ? ActivityTimeline.formatDuration(elapsedMs) : '',
           startedAt: it.at,
           finishedAt: finishedAt
@@ -306,16 +471,20 @@ export class ActivityTimeline {
       const st: string = ticket.currentStep.status === 'failed'
         ? 'failed'
         : (ticket.currentStep.status === 'running' ? 'running' : 'done');
+      const fallbackTool: string = ticket.currentStep.tool || 'worker';
+      const fallbackCmd: string = ticket.currentStep.command || ticket.currentStep.label || '';
       steps.push({
         id: 'current_step_fallback',
         callId: 'current',
-        tool: ticket.currentStep.tool || 'worker',
-        iconName: ActivityTimeline.resolveToolIcon(ticket.currentStep.tool || ''),
-        title: ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool || '执行步骤', 34),
+        tool: fallbackTool,
+        iconName: ActivityTimeline.resolveToolIcon(fallbackTool),
+        title: ActivityTimeline.resolveToolDisplayTitle(fallbackTool),
+        targetLine: ActivityTimeline.formatCompactTargetLine(fallbackTool, fallbackCmd),
         brief: headline,
         status: st,
-        commandOrInput: ticket.currentStep.label || '',
+        commandOrInput: fallbackCmd,
         outputText: fullSummary,
+        durationMs: 0,
         durationLabel: '',
         startedAt: ticket.createdAt,
         finishedAt: ticket.updatedAt

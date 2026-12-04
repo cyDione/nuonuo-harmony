@@ -316,6 +316,8 @@ export class NuonuoClient {
   private sseRunning: boolean = false;
   private sseBackoffMs: number = 1000;
   private sseTimerId: number = -1;
+  private sseHeartbeatTimerId: number = -1;
+  private sseLastActivityAt: number = 0;
   private onAuthLostCb: (() => void) | null = null;
 
   public configure(serverId: string, rawBaseUrl: string): void {
@@ -1404,6 +1406,7 @@ export class NuonuoClient {
     this.sseRunning = false;
     this.sseGen += 1;
     this.clearProactiveRefresh();
+    this.clearSseHeartbeat();
     if (this.sseTimerId >= 0) {
       clearTimeout(this.sseTimerId);
       this.sseTimerId = -1;
@@ -1416,6 +1419,32 @@ export class NuonuoClient {
       }
       this.sseRequest = null;
     }
+  }
+
+  private clearSseHeartbeat(): void {
+    if (this.sseHeartbeatTimerId >= 0) {
+      clearInterval(this.sseHeartbeatTimerId);
+      this.sseHeartbeatTimerId = -1;
+    }
+  }
+
+  private startSseHeartbeat(callbacks: SseEventCallbacks, expectedGen: number, req: http.HttpRequest): void {
+    this.clearSseHeartbeat();
+    this.sseLastActivityAt = Date.now();
+    // Daemon emits SSE `ping` every 20s; reconnect automatically if silent for >45s (half-open socket recovery).
+    this.sseHeartbeatTimerId = setInterval(() => {
+      if (!this.sseRunning || expectedGen !== this.sseGen) {
+        this.clearSseHeartbeat();
+        return;
+      }
+      if (Date.now() - this.sseLastActivityAt > 45000) {
+        hilog.warn(DOMAIN, TAG, 'SSE heartbeat timeout, reconnecting stream');
+        this.clearSseHeartbeat();
+        this.cleanupSseRequest(req);
+        this.sseBackoffMs = 1000;
+        this.scheduleSseReconnect(callbacks, expectedGen);
+      }
+    }, 10000);
   }
 
   private openSseConnection(callbacks: SseEventCallbacks): void {
@@ -1433,6 +1462,7 @@ export class NuonuoClient {
         return;
       }
       closedOnce = true;
+      this.clearSseHeartbeat();
       this.cleanupSseRequest(req);
       if (!this.sseRunning) {
         return;
@@ -1463,6 +1493,7 @@ export class NuonuoClient {
       if (myGen !== this.sseGen) {
         return;
       }
+      this.sseLastActivityAt = Date.now();
       parser.feed(chunk, (frame: SseFrame) => {
         if (frame.eventType === 'ready') {
           this.sseBackoffMs = 1000;
@@ -1496,6 +1527,7 @@ export class NuonuoClient {
         usingCache: false
       };
 
+      this.startSseHeartbeat(callbacks, myGen, req);
       req.requestInStream(`${this.baseUrl}/v1/events`, options)
         .then((code: number) => {
           if (code >= 200 && code < 300) {

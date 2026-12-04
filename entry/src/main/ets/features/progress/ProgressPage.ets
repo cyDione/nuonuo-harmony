@@ -20,6 +20,7 @@ import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -50,6 +51,7 @@ export struct ProgressPage {
   @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private subTab: number = 0; // 0 = 长期目标, 1 = 点子
+  @Local private subTabDir: number = 1;
   @Local private refreshing: boolean = false;
   @Local private newGoalTitle: string = '';
   @Local private newGoalTarget: string = '10';
@@ -554,6 +556,8 @@ export struct ProgressPage {
               width: this.companion.ideaSettings?.cadence === cadence ? 0 : 0.75,
               color: this.theme.hairline
             })
+            .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.companion.updateIdeaCadence(cadence).catch(() => {});
             })
@@ -568,6 +572,7 @@ export struct ProgressPage {
           .fontColor(this.theme.brand)
           .backgroundColor(this.theme.brandSoft)
           .enabled(this.companion.loadingSection !== 'ideas')
+          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
           .onClick(() => {
             this.companion.triggerRefreshIdeas().catch(() => {});
           })
@@ -616,6 +621,7 @@ export struct ProgressPage {
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.theme.onBrand)
                   .backgroundColor(this.theme.brand)
+                  .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                   .onClick(() => {
                     this.openIdeaInSideChat(idea);
                   })
@@ -629,6 +635,7 @@ export struct ProgressPage {
                   .fontColor(this.theme.textSecondary)
                   .backgroundColor(this.theme.card)
                   .border({ width: 0.85, color: this.theme.hairline })
+                  .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                   .onClick(() => {
                     this.companion.dismissIdea(idea.id).catch(() => {});
                   })
@@ -642,6 +649,7 @@ export struct ProgressPage {
             .borderRadius(20)
             .border({ width: 0.85, color: this.theme.hairline })
             .shadow(this.theme.cardShadow())
+            .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
           }
         }, (idea: IdeaItem) => idea.id)
       }
@@ -658,6 +666,9 @@ export struct ProgressPage {
               items: this.segmentItems,
               selectedIndex: this.subTab,
               $selectedIndex: (idx: number) => {
+                if (idx !== this.subTab) {
+                  this.subTabDir = idx > this.subTab ? 1 : -1;
+                }
                 this.subTab = idx;
                 if (idx === 1 && this.session.authenticated) {
                   this.companion.refreshIdeas().catch(() => {});
@@ -675,9 +686,17 @@ export struct ProgressPage {
           .constraintSize({ maxWidth: 400 })
 
           if (this.subTab === 0) {
-            this.renderGoalsTab();
+            Column() {
+              this.renderGoalsTab();
+            }
+            .width('100%')
+            .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
           } else {
-            this.renderIdeasTab();
+            Column() {
+              this.renderIdeasTab();
+            }
+            .width('100%')
+            .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
           }
         }
         .width('100%')

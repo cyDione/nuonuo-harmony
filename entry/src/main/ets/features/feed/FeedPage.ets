@@ -22,6 +22,7 @@ import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -57,6 +58,7 @@ export struct FeedPage {
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private subTab: number = 0; // 0 = 动态流, 1 = 成果归档
+  @Local private subTabDir: number = 1;
   @Local private selectedCategory: string = '全部';
   @Local private refreshing: boolean = false;
   @Local private containerSize: Size = { width: 390, height: 0 };
@@ -274,6 +276,7 @@ export struct FeedPage {
           LucideIcon({ name: 'chevron_right', iconSize: 13, tintColor: this.theme.brand })
         }
         .padding({ top: 2 })
+        .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
         .onClick(() => {
           this.runFeedAction(item.action?.say ?? '');
         })
@@ -322,6 +325,7 @@ export struct FeedPage {
     .borderRadius(18)
     .border({ width: 0.85, color: this.theme.hairline })
     .shadow(this.theme.cardShadow())
+    .clickEffect(NuonuoMotion.clickCard(this.session.reduceMotion))
     .onClick(() => {
       AppRouter.get().openArtifactPreview(art.id, art.title || art.name);
     })
@@ -347,6 +351,7 @@ export struct FeedPage {
             .backgroundColor(this.theme.card)
             .borderRadius(NuonuoRadius.PILL)
             .border({ width: 0.75, color: this.theme.hairline })
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.companion.markFeedSeen().catch(() => {});
             })
@@ -513,6 +518,7 @@ export struct FeedPage {
       }
     }
     .width('100%')
+    .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
   }
 
   @Builder
@@ -532,6 +538,8 @@ export struct FeedPage {
               width: this.selectedCategory === cat ? 0 : 0.75,
               color: this.theme.hairline
             })
+            .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.selectedCategory = cat;
             })
@@ -541,6 +549,7 @@ export struct FeedPage {
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
     .width('100%')
+    .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
   }
 
   @Builder
@@ -572,6 +581,9 @@ export struct FeedPage {
                   items: this.segmentItems,
                   selectedIndex: this.subTab,
                   $selectedIndex: (idx: number) => {
+                    if (idx !== this.subTab) {
+                      this.subTabDir = idx > this.subTab ? 1 : -1;
+                    }
                     this.subTab = idx;
                     if (idx === 1 && this.session.authenticated) {
                       this.companion.refreshArtifacts().catch(() => {});
@@ -607,6 +619,7 @@ export struct FeedPage {
                 .columnsGap(LengthMetrics.vp(10))
                 .rowsGap(LengthMetrics.vp(10))
                 .width('100%')
+                .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
               }
             }
           }

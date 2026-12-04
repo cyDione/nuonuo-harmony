@@ -1,4 +1,3 @@
-import { curves } from '@kit.ArkUI';
 import { ActivityTimeline } from '../../core/api/ActivityTimeline';
 import { CompanionSheetTab, ConversationItem, RootTab, TicketItem } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
@@ -9,6 +8,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import { NuonuoFont, NuonuoPalette, NuonuoTheme } from '../../shared/theme/NuonuoTheme';
 import { MochiNodeBridge, MochiSlotController } from './MochiNodeBridge';
 
@@ -70,18 +70,7 @@ export struct NuonuoTitleBarHost {
   }
 
   private buildTitleTransition(): TransitionEffect {
-    if (this.session.reduceMotion) {
-      return TransitionEffect.OPACITY.animation({ duration: 140, curve: Curve.EaseOut });
-    }
-    const dir: number = this.state.tabTransitionDir;
-    return TransitionEffect.asymmetric(
-      TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ x: dir * 16 }))
-        .animation({ duration: 210, delay: 45, curve: Curve.FastOutSlowIn }),
-      TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ x: -dir * 10 }))
-        .animation({ duration: 95, curve: Curve.EaseIn })
-    );
+    return NuonuoMotion.horizontalSwitchTransition(this.state.tabTransitionDir, this.session.reduceMotion);
   }
 
   build() {
@@ -113,7 +102,7 @@ export struct NuonuoTitleBarHost {
                 .scale({ x: 0.88, y: 0.88 })
               }
             })
-            .animation({ curve: curves.springMotion(0.28, 0.80) })
+            .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
             .enabled(!this.state.creatingSideChat)
             .accessibilityText('新建侧聊')
             .onClick(() => {
@@ -183,7 +172,7 @@ export struct NuonuoTitleBarHost {
               .scale({ x: 0.94, y: 0.94 })
             }
           })
-          .animation({ curve: curves.springMotion(0.28, 0.80) })
+          .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
           .accessibilityText('切换会话')
           .onClick(() => {
             this.state.onOpenThreadSheet();
@@ -271,6 +260,7 @@ export struct NuonuoTabItem {
   @Param @Require label: string;
   @Param @Require iconName: string;
   @Param @Require theme: NuonuoPalette;
+  @Local private session: SessionStore = StoreHub.get().session;
 
   private isSelected(): boolean {
     return this.selectedIndex === this.index;
@@ -290,13 +280,13 @@ export struct NuonuoTabItem {
           .fontSize(10.5)
           .fontWeight(this.isSelected() ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(this.isSelected() ? this.theme.dockActive : this.theme.textTertiary)
-          .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+          .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
       }
       .justifyContent(FlexAlign.Center)
       .alignItems(HorizontalAlign.Center)
       .opacity(this.isSelected() ? 1 : 0.56)
-      .scale(this.isSelected() ? { x: 1.04, y: 1.04 } : { x: 1.0, y: 1.0 })
-      .animation({ curve: curves.springMotion(0.28, 0.78) })
+      .scale(this.isSelected() && !this.session.reduceMotion ? { x: 1.04, y: 1.04 } : { x: 1.0, y: 1.0 })
+      .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
     }
     .height(52)
     .width('100%')
@@ -305,10 +295,10 @@ export struct NuonuoTabItem {
         .scale({ x: 1.0, y: 1.0 })
       },
       pressed: {
-        .scale({ x: 0.90, y: 0.90 })
+        .scale(this.session.reduceMotion ? { x: 1.0, y: 1.0 } : { x: 0.90, y: 0.90 })
       }
     })
-    .animation({ curve: curves.springMotion(0.26, 0.78) })
+    .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
   }
 }
 
@@ -532,16 +522,7 @@ export struct MochiMiniBarHost {
   }
 
   private buildRowCrossfade(): TransitionEffect {
-    if (this.session.reduceMotion) {
-      return TransitionEffect.OPACITY.animation({ duration: 140, curve: Curve.EaseOut });
-    }
-    return TransitionEffect.asymmetric(
-      TransitionEffect.OPACITY
-        .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
-        .animation({ duration: 220, curve: Curve.FastOutSlowIn }),
-      TransitionEffect.OPACITY
-        .animation({ duration: 110, curve: Curve.EaseIn })
-    );
+    return NuonuoMotion.rowCrossfadeTransition(this.session.reduceMotion);
   }
 
   @Builder
@@ -627,6 +608,7 @@ export struct MochiMiniBarHost {
             .fontSize(12)
             .fontColor(this.dock.theme.brand)
             .backgroundColor(this.dock.theme.brandSoft)
+            .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
             .onClick(() => {
               this.dock.onStopTts();
             })
@@ -661,7 +643,7 @@ export struct MochiMiniBarHost {
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
         .scale(this.pressedKey === 'dock_approval' ? { x: 0.96, y: 0.96 } : { x: 1, y: 1 })
-        .animation({ curve: curves.springMotion(0.28, 0.80) })
+        .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .opacity(this.resolveSourceMochiOpacity())
         .transition(this.buildRowCrossfade())
         .onAreaChange((_oldVal: Area, newVal: Area) => {
@@ -703,7 +685,7 @@ export struct MochiMiniBarHost {
           .height(36)
           .backgroundColor(Color.Transparent)
           .scale(this.pressedKey === 'dock_plus' ? { x: 0.86, y: 0.86 } : { x: 1, y: 1 })
-          .animation({ curve: curves.springMotion(0.28, 0.80) })
+          .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
           .accessibilityText('添加附件')
           .onTouch((event: TouchEvent) => {
             this.setPressed('dock_plus', event);
@@ -761,7 +743,7 @@ export struct MochiMiniBarHost {
               .height(38)
               .backgroundColor(this.dock.theme.brand)
               .scale(this.pressedKey === 'dock_send' ? { x: 0.88, y: 0.88 } : { x: 1, y: 1 })
-              .animation({ curve: curves.springMotion(0.28, 0.80) })
+              .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
               .accessibilityText('发送消息')
               .onTouch((event: TouchEvent) => {
                 this.setPressed('dock_send', event);
@@ -769,11 +751,7 @@ export struct MochiMiniBarHost {
               .onClick(() => {
                 this.dock.onSend();
               })
-              .transition(
-                TransitionEffect.OPACITY
-                  .combine(TransitionEffect.scale({ x: 0.72, y: 0.72 }))
-                  .animation({ curve: curves.springMotion(0.28, 0.82) })
-              )
+              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 0))
             } else {
               Stack({ alignContent: Alignment.Center }) {
                 Stack({ alignContent: Alignment.Center }) {
@@ -803,7 +781,7 @@ export struct MochiMiniBarHost {
                 .borderRadius(20)
                 .backgroundColor(this.dock.theme.isDark ? '#12FFFFFF' : '#0A14151A')
                 .scale(this.pressedKey === 'dock_mochi' ? { x: 0.92, y: 0.92 } : { x: 1, y: 1 })
-                .animation({ curve: curves.springMotion(0.26, 0.82) })
+                .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
                 .onAreaChange((_oldVal: Area, newVal: Area) => {
                   this.reportAnchorFromArea(newVal, 20);
                 })
@@ -820,11 +798,7 @@ export struct MochiMiniBarHost {
                 }
                 this.dock.onOpenCompanion(CompanionSheetTab.ACTIVITY);
               })
-              .transition(
-                TransitionEffect.OPACITY
-                  .combine(TransitionEffect.scale({ x: 0.72, y: 0.72 }))
-                  .animation({ curve: curves.springMotion(0.28, 0.82) })
-              )
+              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 0))
             }
           }
           .width(46)
@@ -882,7 +856,7 @@ export struct MochiMiniBarHost {
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
         .scale(this.pressedKey === 'dock_task' ? { x: 0.96, y: 0.96 } : { x: 1, y: 1 })
-        .animation({ curve: curves.springMotion(0.28, 0.80) })
+        .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .opacity(this.resolveSourceMochiOpacity())
         .transition(this.buildRowCrossfade())
         .accessibilityText('正在执行后台任务，再点或上滑展开糯糯伴随页')
@@ -949,7 +923,7 @@ export struct MochiMiniBarHost {
         .padding({ left: 10, right: 14 })
         .alignItems(VerticalAlign.Center)
         .scale(this.pressedKey === 'dock_idle' ? { x: 0.96, y: 0.96 } : { x: 1, y: 1 })
-        .animation({ curve: curves.springMotion(0.28, 0.80) })
+        .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .opacity(this.resolveSourceMochiOpacity())
         .transition(this.buildRowCrossfade())
         .accessibilityText('再点或上滑展开糯糯伴随页')
@@ -991,7 +965,7 @@ export struct MochiMiniBarHost {
         .width('100%')
         .height('100%')
         .scale(this.pressedKey === 'dock_orb' ? { x: 0.92, y: 0.92 } : { x: 1, y: 1 })
-        .animation({ curve: curves.springMotion(0.26, 0.82) })
+        .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .accessibilityText('糯糯伴随球，轻点展开，上滑进入糯糯伴随页')
         .onAreaChange((_oldVal: Area, newVal: Area) => {
           this.reportAnchorFromArea(newVal, 28);

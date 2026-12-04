@@ -4,9 +4,10 @@ import { MochiStatus } from '../../core/api/Models';
 import { NUONUO_THEME_KEY, NuonuoPalette, NuonuoTheme } from '../theme/NuonuoTheme';
 
 /**
- * Official Nuonuo Figma Mochi Mascot with API 26 HDS PointLight halo and lifecycle-aware breath.
+ * Official Nuonuo Figma Mochi Mascot with API 26 HDS PointLight halo and native GPU breathing.
  * - IDLE / SLEEP mount ZERO glow nodes (pure stillness, OLED power-friendly).
  * - Night Quiet mode halves pointLight intensity; emitter strictly omits sourceType.
+ * - Uses native PlayMode.Alternate breathing (zero JS setInterval timers) with subtle squash-and-stretch.
  */
 @ComponentV2
 export struct MochiMascot {
@@ -19,15 +20,16 @@ export struct MochiMascot {
   @Param themeOverride: NuonuoPalette | null = null;
 
   @Local private componentActive: boolean = true;
-  @Local private breathUp: boolean = false;
-  private breathTimerId: number = -1;
+  @Local private breathPhase: boolean = false;
+  private breathToken: number = 0;
 
   aboutToAppear(): void {
     this.syncBreathLoop();
   }
 
   aboutToDisappear(): void {
-    this.stopBreathLoop();
+    this.breathToken += 1;
+    this.breathPhase = false;
   }
 
   @ComponentActive
@@ -39,7 +41,7 @@ export struct MochiMascot {
   @ComponentInactive
   onBecomeInactive(): void {
     this.componentActive = false;
-    this.stopBreathLoop();
+    this.resetBreathSmoothly();
   }
 
   @Monitor('status', 'reduceMotion')
@@ -56,22 +58,45 @@ export struct MochiMascot {
       this.status === MochiStatus.LISTENING;
   }
 
-  private syncBreathLoop(): void {
-    this.stopBreathLoop();
-    if (!this.componentActive || this.reduceMotion || !this.isAnimatedStatus()) {
-      this.breathUp = false;
-      return;
+  private resetBreathSmoothly(): void {
+    this.breathToken += 1;
+    try {
+      this.getUIContext().animateTo(
+        { duration: 180, curve: Curve.EaseOut, iterations: 1 },
+        () => {
+          this.breathPhase = false;
+        }
+      );
+    } catch (err) {
+      this.breathPhase = false;
     }
-    const intervalMs: number = this.status === MochiStatus.RECORDING ? 520 : 1200;
-    this.breathTimerId = setInterval(() => {
-      this.breathUp = !this.breathUp;
-    }, intervalMs);
   }
 
-  private stopBreathLoop(): void {
-    if (this.breathTimerId >= 0) {
-      clearInterval(this.breathTimerId);
-      this.breathTimerId = -1;
+  private syncBreathLoop(): void {
+    if (!this.componentActive || this.reduceMotion || !this.isAnimatedStatus()) {
+      this.resetBreathSmoothly();
+      return;
+    }
+    const token: number = ++this.breathToken;
+    const durationMs: number = this.status === MochiStatus.RECORDING ? 480 : 1080;
+    this.breathPhase = false;
+    try {
+      this.getUIContext().animateTo(
+        {
+          duration: durationMs,
+          curve: Curve.EaseInOut,
+          iterations: -1,
+          playMode: PlayMode.Alternate
+        },
+        () => {
+          if (token !== this.breathToken) {
+            return;
+          }
+          this.breathPhase = true;
+        }
+      );
+    } catch (err) {
+      // ignore if UIContext not yet ready
     }
   }
 
@@ -120,6 +145,20 @@ export struct MochiMascot {
     return this.activeTheme().isDark ? base * 0.5 : base;
   }
 
+  private resolveScaleX(): number {
+    if (!this.breathPhase) {
+      return 1.0;
+    }
+    return this.status === MochiStatus.RECORDING ? 1.06 : 1.035;
+  }
+
+  private resolveScaleY(): number {
+    if (!this.breathPhase) {
+      return 1.0;
+    }
+    return this.status === MochiStatus.RECORDING ? 1.04 : 0.985;
+  }
+
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.shouldMountGlow()) {
@@ -146,12 +185,8 @@ export struct MochiMascot {
         .syncLoad(true)
         .draggable(false)
         .scale({
-          x: this.breathUp ? 1.05 : 1.0,
-          y: this.breathUp ? 1.05 : 1.0
-        })
-        .animation({
-          duration: this.status === MochiStatus.RECORDING ? 480 : 1050,
-          curve: Curve.EaseInOut
+          x: this.resolveScaleX(),
+          y: this.resolveScaleY()
         })
     }
     .width(this.fillContainer ? '100%' : this.orbSize)

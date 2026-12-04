@@ -31,6 +31,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { resolveLucideResource } from '../../shared/components/LucideIcon';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -536,6 +537,7 @@ export struct NuonuoShell {
     const attachCopy: Array<AttachmentItem> = this.chat.pendingAttachments.slice();
     this.chat.draftText = '';
     this.chat.clearPendingAttachments();
+    NuonuoMotion.haptic('soft', this.session.reduceMotion);
     try {
       await this.chat.sendMessage(this.getActiveConversationId(), textToSend, attachCopy);
       setTimeout(() => {
@@ -575,6 +577,7 @@ export struct NuonuoShell {
       // ignore
     }
     const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    NuonuoMotion.haptic('soft', this.session.reduceMotion);
     StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
   }
 
@@ -589,7 +592,12 @@ export struct NuonuoShell {
     if (event.type === TouchType.Move) {
       const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.dockVoiceTouchStartY;
       const slideUpPx: number = this.dockVoiceTouchStartY - curY;
-      StoreHub.get().setVoiceCancelArmed(slideUpPx > 56);
+      const wasArmed: boolean = this.session.voiceCancelArmed;
+      const nextArmed: boolean = slideUpPx > 56;
+      if (!wasArmed && nextArmed) {
+        NuonuoMotion.haptic('warning', this.session.reduceMotion);
+      }
+      StoreHub.get().setVoiceCancelArmed(nextArmed);
       return;
     }
     if (event.type === TouchType.Up) {
@@ -1156,7 +1164,7 @@ export struct NuonuoShell {
             .height('100%')
             .opacity(this.currentTabIndex === (RootTab.CHAT as number) ? 1 : 0)
             .translate({ x: this.resolveTabPageOffsetX(RootTab.CHAT as number) })
-            .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
           }
           .tabBar(this.renderTabItem(RootTab.CHAT as number, '聊天', 'message_circle'))
 
@@ -1177,7 +1185,7 @@ export struct NuonuoShell {
             .height('100%')
             .opacity(this.currentTabIndex === (RootTab.FEED as number) ? 1 : 0)
             .translate({ x: this.resolveTabPageOffsetX(RootTab.FEED as number) })
-            .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
           }
           .tabBar(this.renderTabItem(RootTab.FEED as number, '动态', 'book_open'))
 
@@ -1194,7 +1202,7 @@ export struct NuonuoShell {
             .height('100%')
             .opacity(this.currentTabIndex === (RootTab.PROGRESS as number) ? 1 : 0)
             .translate({ x: this.resolveTabPageOffsetX(RootTab.PROGRESS as number) })
-            .animation({ duration: 240, curve: Curve.FastOutSlowIn })
+            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
           }
           .tabBar(this.renderTabItem(RootTab.PROGRESS as number, '计划', 'circle_check'))
         }
@@ -1340,6 +1348,7 @@ export struct NuonuoShell {
                 color: this.session.voiceCancelArmed ? this.theme.danger : this.theme.hairline
               })
               .shadow(this.theme.cardShadow())
+              .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
           }
           .width(this.winUtil.isUnfolded ? this.resolveUnfoldedChatMiniBarWidth() : '100%')
           .justifyContent(FlexAlign.Center)
@@ -1348,6 +1357,7 @@ export struct NuonuoShell {
         .padding(this.winUtil.isUnfolded ? { right: 14 } : {})
         .justifyContent(this.winUtil.isUnfolded ? FlexAlign.End : FlexAlign.Center)
         .hitTestBehavior(HitTestMode.None)
+        .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 8))
         .position({
           x: 0,
           y: Math.max(80, this.winUtil.windowHeightVp - (94 + Math.max(14, this.winUtil.bottomSafeAreaVp)))

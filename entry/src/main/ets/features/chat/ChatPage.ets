@@ -1,4 +1,4 @@
-import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size, curves } from '@kit.ArkUI';
+import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
 import { HdsSideBar } from '@kit.UIDesignKit';
 import { ApprovalItem, AttachmentItem, ConversationItem, MochiStatus } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
@@ -8,7 +8,9 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
+import { TypingPulseBubble } from '../../shared/components/TypingPulseBubble';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -53,8 +55,10 @@ export struct ChatPage {
   private revealTimerId: number = -1;
   private safetyRevealTimerId: number = -1;
   private autoScrollResetTimerId: number = -1;
+  private liveBubbleCutoffTs: number = Date.now();
 
   aboutToAppear(): void {
+    this.liveBubbleCutoffTs = Date.now();
     if (this.chat.activeMessages.length > 0) {
       this.pendingInstantBottom = true;
       this.scheduleInstantBottomAndReveal(24);
@@ -107,6 +111,7 @@ export struct ChatPage {
 
   private revealChatStream(): void {
     this.pendingInstantBottom = false;
+    this.liveBubbleCutoffTs = Date.now();
     this.userScrolledUp = false;
     this.showScrollToBottom = false;
     if (this.chatStreamOpacity >= 1) {
@@ -215,11 +220,22 @@ export struct ChatPage {
     return dockTopVp + 12 + attachExtraVp;
   }
 
+  private shouldAnimateLiveMessage(msg: ObservableMessage): boolean {
+    if (this.pendingInstantBottom) {
+      return false;
+    }
+    return msg.id.startsWith('local_') ||
+      msg.id.startsWith('stream_') ||
+      msg.streaming ||
+      msg.createdAt > this.liveBubbleCutoffTs;
+  }
+
   @Monitor('chat.activeConversationId')
   onActiveConversationChanged(): void {
     this.clearRevealTimers();
     this.clearAutoScrollGuard();
     this.pendingInstantBottom = true;
+    this.liveBubbleCutoffTs = Date.now();
     this.userScrolledUp = false;
     this.showScrollToBottom = false;
     this.chatStreamOpacity = 0;
@@ -363,14 +379,19 @@ export struct ChatPage {
             // Physically isolated pending high-risk approval tickets (never via SurfaceCard)
             if (this.approvals.approvals.length > 0) {
               ForEach(this.approvals.approvals, (item: ApprovalItem) => {
-                PaymentTicketCard({
-                  approval: item,
-                  isAdmin: this.session.isAdmin(),
-                  submitting: this.approvals.submittingId === item.id,
-                  onDecision: (approve: boolean, scope?: string) => {
-                    this.handleApprovalDecision(item, approve, scope);
-                  }
-                })
+                Column() {
+                  PaymentTicketCard({
+                    approval: item,
+                    isAdmin: this.session.isAdmin(),
+                    submitting: this.approvals.submittingId === item.id,
+                    reduceMotion: this.session.reduceMotion,
+                    onDecision: (approve: boolean, scope?: string) => {
+                      this.handleApprovalDecision(item, approve, scope);
+                    }
+                  })
+                }
+                .width('100%')
+                .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
               }, (item: ApprovalItem) => item.id)
             }
 
@@ -383,6 +404,7 @@ export struct ChatPage {
                   mergeHeader: this.shouldMergeHeader(index),
                   showTimeDivider: this.shouldShowTimeDivider(index),
                   assistantName: this.session.getAssistantName(),
+                  animateEntrance: this.shouldAnimateLiveMessage(msg),
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
                   },
@@ -396,26 +418,15 @@ export struct ChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            // Minimal 58x30 3-dot typing indicator — ZERO text or tool noise
+            // Minimal 58x30 3-dot wave typing pulse — ZERO text or tool noise
             if (this.chat.isAssistantTyping) {
               Row() {
-                Row({ space: 5 }) {
-                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.4)
-                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.85)
-                  Circle().width(6).height(6).fill(this.theme.textTertiary).opacity(0.4)
-                }
-                .width(58)
-                .height(30)
-                .justifyContent(FlexAlign.Center)
-                .alignItems(VerticalAlign.Center)
-                .backgroundColor(this.theme.card)
-                .borderRadius({ topLeft: 15, topRight: 15, bottomRight: 15, bottomLeft: 5 })
-                .border({ width: 0.85, color: this.theme.hairline })
-                .shadow(this.theme.cardShadow())
+                TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
               .justifyContent(FlexAlign.Start)
               .padding({ top: 4 })
+              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 6))
             }
           }
             .space(LengthMetrics.vp(8))
@@ -523,10 +534,10 @@ export struct ChatPage {
                 .scale({ x: 1.0, y: 1.0 })
               },
               pressed: {
-                .scale({ x: 0.90, y: 0.90 })
+                .scale(this.session.reduceMotion ? { x: 1.0, y: 1.0 } : { x: 0.90, y: 0.90 })
               }
             })
-            .animation({ curve: curves.springMotion(0.28, 0.80) })
+            .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
             .accessibilityText('回到底部')
             .onClick(() => {
               this.userScrolledUp = false;
@@ -535,12 +546,7 @@ export struct ChatPage {
             })
           }
           .margin({ bottom: this.resolveScrollToBottomMargin() })
-          .transition(
-            TransitionEffect.OPACITY
-              .combine(TransitionEffect.scale({ x: 0.82, y: 0.82 }))
-              .combine(TransitionEffect.translate({ y: 8 }))
-              .animation({ duration: 180, curve: Curve.FastOutSlowIn })
-          )
+          .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 8))
         }
       }
       .width('100%')

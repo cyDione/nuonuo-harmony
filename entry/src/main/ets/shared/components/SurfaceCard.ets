@@ -16,6 +16,7 @@ import {
   setSurfaceValue,
   SurfaceDataMap
 } from '../surface/SurfaceEvaluator';
+import { NuonuoMotion } from '../theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -37,6 +38,7 @@ export struct SurfaceCard {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Require @Param surface: NuonuoSurface;
   @Param submitting: boolean = false;
+  @Param reduceMotion: boolean = false;
   @Event onSubmitAction: (surfaceId: string, actionId: string, values: SurfaceDataMap) => void = () => {};
 
   @Local private dataModel: SurfaceDataMap = {};
@@ -493,6 +495,8 @@ export struct SurfaceCard {
             ? this.theme.brandSoft
             : this.theme.subtle)
           .borderRadius(NuonuoRadius.SM)
+          .animation(NuonuoMotion.colorAnimation(this.reduceMotion))
+          .clickEffect(NuonuoMotion.clickCard(this.reduceMotion))
           .onClick(() => {
             this.toggleChoice(node.bind as string, opt.value, node.multiple === true);
           })
@@ -618,7 +622,9 @@ export struct SurfaceCard {
             .fontColor(act.style === 'primary' ? this.theme.onBrand : this.theme.textPrimary)
             .backgroundColor(act.style === 'primary' ? this.theme.brand : this.theme.subtle)
             .enabled(!this.submitting)
+            .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
+              NuonuoMotion.haptic('soft', this.reduceMotion);
               this.onSubmitAction(this.surface.surfaceId, act.id, cloneSurfaceDataModel(this.dataModel));
             })
         }, (act: SurfaceActionItem) => act.id)

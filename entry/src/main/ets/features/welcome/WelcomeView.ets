@@ -9,6 +9,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -33,11 +34,53 @@ export struct WelcomeView {
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private scanning: boolean = false;
   @Local private inlineError: string = '';
+  @Local private heroVisible: boolean = false;
+  @Local private titleVisible: boolean = false;
+  @Local private actionsVisible: boolean = false;
   private readonly welcomeStack: NavPathStack = new NavPathStack();
 
   aboutToAppear(): void {
     if (this.session.pendingPairUri.length > 0) {
       this.welcomeStack.pushPathByName(WELCOME_CONNECT_ROUTE, null, false);
+    }
+    this.playEntranceChoreography();
+  }
+
+  private playEntranceChoreography(): void {
+    try {
+      if (this.session.reduceMotion) {
+        this.getUIContext().animateTo(
+          { duration: NuonuoMotion.DURATION_REDUCED_MS, curve: Curve.EaseOut },
+          () => {
+            this.heroVisible = true;
+            this.titleVisible = true;
+            this.actionsVisible = true;
+          }
+        );
+        return;
+      }
+      this.getUIContext().animateTo(
+        { curve: NuonuoMotion.gentleSpring(false).curve, delay: 0 },
+        () => {
+          this.heroVisible = true;
+        }
+      );
+      this.getUIContext().animateTo(
+        { curve: NuonuoMotion.gentleSpring(false).curve, delay: 70 },
+        () => {
+          this.titleVisible = true;
+        }
+      );
+      this.getUIContext().animateTo(
+        { curve: NuonuoMotion.gentleSpring(false).curve, delay: 130 },
+        () => {
+          this.actionsVisible = true;
+        }
+      );
+    } catch (err) {
+      this.heroVisible = true;
+      this.titleVisible = true;
+      this.actionsVisible = true;
     }
   }
 
@@ -72,6 +115,7 @@ export struct WelcomeView {
         return;
       }
       await StoreHub.get().pairWithCode(parsed.serverUrl, parsed.code);
+      NuonuoMotion.haptic('success', this.session.reduceMotion);
       this.session.showSnack('扫码配对成功', 'success');
     } catch (err) {
       const be: BusinessError = err as BusinessError;
@@ -116,6 +160,9 @@ export struct WelcomeView {
           .backgroundColor(this.theme.topBarButtonBg)
           .border({ width: 0.85, color: this.theme.hairline })
           .shadow(this.theme.floatingShadow())
+          .opacity(this.heroVisible ? 1 : 0)
+          .scale(this.heroVisible || this.session.reduceMotion ? { x: 1, y: 1 } : { x: 0.92, y: 0.92 })
+          .translate({ y: this.heroVisible || this.session.reduceMotion ? 0 : 10 })
 
           Column({ space: 10 }) {
             Text('你好，我是糯糯。')
@@ -132,6 +179,8 @@ export struct WelcomeView {
               .textAlign(TextAlign.Center)
           }
           .alignItems(HorizontalAlign.Center)
+          .opacity(this.titleVisible ? 1 : 0)
+          .translate({ y: this.titleVisible || this.session.reduceMotion ? 0 : 8 })
         }
         .alignItems(HorizontalAlign.Center)
         .padding({ left: NuonuoSpace.XL, right: NuonuoSpace.XL })
@@ -172,6 +221,7 @@ export struct WelcomeView {
           .height(50)
           .backgroundColor(this.theme.brand)
           .enabled(!this.scanning && !this.session.connecting)
+          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
           .onClick(() => {
             this.launchQrPairing();
           })
@@ -187,6 +237,7 @@ export struct WelcomeView {
             .backgroundColor(this.theme.card)
             .border({ width: 0.85, color: this.theme.hairline })
             .shadow(this.theme.cardShadow())
+            .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
             .onClick(() => {
               this.welcomeStack.pushPathByName(WELCOME_CONNECT_ROUTE, null, true);
             })
@@ -197,6 +248,7 @@ export struct WelcomeView {
             .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textTertiary)
             .padding({ top: 10, bottom: 8, left: 16, right: 16 })
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.session.setLocalPreviewMode(true);
             })
@@ -209,6 +261,8 @@ export struct WelcomeView {
           bottom: 24 + WindowUtil.get().bottomSafeAreaVp
         })
         .alignItems(HorizontalAlign.Center)
+        .opacity(this.actionsVisible ? 1 : 0)
+        .translate({ y: this.actionsVisible || this.session.reduceMotion ? 0 : 6 })
       }
       .width('100%')
       .height('100%')

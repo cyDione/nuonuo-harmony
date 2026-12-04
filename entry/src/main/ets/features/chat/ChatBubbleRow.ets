@@ -7,6 +7,7 @@ import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MarkdownTextView } from '../../shared/components/MarkdownTextView';
 import { SurfaceCard } from '../../shared/components/SurfaceCard';
 import { SurfaceDataMap } from '../../shared/surface/SurfaceEvaluator';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -33,6 +34,7 @@ export struct ChatBubbleRow {
   @Param mergeHeader: boolean = false;
   @Param showTimeDivider: boolean = false;
   @Param assistantName: string = '糯糯';
+  @Param animateEntrance: boolean = false;
   @Event onRetryFailed: (localMessageId: string) => void = () => {};
   @Event onRegenerate: (messageId: string) => void = () => {};
   @Event onRecall: (messageId: string) => void = () => {};
@@ -153,6 +155,7 @@ export struct ChatBubbleRow {
           .borderRadius(NuonuoRadius.SM)
           .border({ width: 0.65, color: this.theme.hairline })
           .margin({ right: 6, bottom: 6 })
+          .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
         }, (att: AttachmentItem) => att.id)
       }
       .width('100%')
@@ -269,6 +272,7 @@ export struct ChatBubbleRow {
           .padding({ left: 10, right: 10, top: 4, bottom: 4 })
           .backgroundColor(this.theme.dangerSoft)
           .borderRadius(NuonuoRadius.PILL)
+          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
           .onClick(() => {
             this.onRetryFailed(this.message.id);
           })
@@ -277,6 +281,9 @@ export struct ChatBubbleRow {
       .width('100%')
       .alignItems(HorizontalAlign.End)
       .padding({ top: this.mergeHeader ? 2 : 6, bottom: 2 })
+      .transition(this.animateEntrance
+        ? NuonuoMotion.liveMessageTransition(true, this.session.reduceMotion)
+        : TransitionEffect.IDENTITY)
     } else {
       // Assistant left-aligned porcelain light bubble + unbubbled SurfaceCard (Figma 02_Chat)
       Column({ space: 6 }) {
@@ -337,6 +344,7 @@ export struct ChatBubbleRow {
           SurfaceCard({
             surface: this.message.surface as NuonuoSurface,
             submitting: this.submittingSurface,
+            reduceMotion: this.session.reduceMotion,
             onSubmitAction: (surfaceId: string, actionId: string, values: SurfaceDataMap) => {
               this.handleSurfaceSubmit(surfaceId, actionId, values);
             }
@@ -346,6 +354,9 @@ export struct ChatBubbleRow {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ top: this.mergeHeader ? 2 : 8, bottom: 2 })
+      .transition(this.animateEntrance
+        ? NuonuoMotion.liveMessageTransition(false, this.session.reduceMotion)
+        : TransitionEffect.IDENTITY)
     }
   }
 }
