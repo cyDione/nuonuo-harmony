@@ -250,6 +250,12 @@ export interface ConversationItem {
   lastReadAt?: number;
 }
 
+export interface StopConversationResult {
+  ok: boolean;
+  stoppedTickets: Array<string>;
+  cancelledRouter: boolean;
+}
+
 export interface AttachmentItem {
   id: string;
   name: string;

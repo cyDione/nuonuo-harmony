@@ -1198,7 +1198,7 @@ export struct CompanionSheet {
           this.renderTopBar();
 
           Scroll(this.rootScroller) {
-            Column() {
+            Stack({ alignContent: Alignment.TopStart }) {
               if (this.selectedTab === 0) {
                 Column() {
                   this.renderActivityTab();

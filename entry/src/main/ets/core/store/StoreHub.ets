@@ -10,7 +10,9 @@ import {
   HelloResponse,
   ServerProfile,
   SseFrame,
-  SurfaceActionResponse
+  StopConversationResult,
+  SurfaceActionResponse,
+  TicketItem
 } from '../api/Models';
 import { NuonuoApiError, NuonuoClient, SseEventCallbacks } from '../api/NuonuoClient';
 import { AssetVault, VaultReadOutcome } from '../auth/AssetVault';
@@ -70,6 +72,7 @@ export class StoreHub {
   private bootstrapPromise: Promise<void> | null = null;
   private inForeground: boolean = true;
   private sseHasConnectedOnce: boolean = false;
+  private stoppingConversation: boolean = false;
 
   private constructor() {
     this.session = new SessionStore(this.registry, this.client);
@@ -350,6 +353,51 @@ export class StoreHub {
   public async stopTts(): Promise<void> {
     await TtsPlayer.stop();
     this.session.setTtsPlayingMessageId('');
+  }
+
+  // ── Conversation Universal Stop ────────────────────────────────────────────
+
+  public isConversationBusy(conversationId: string): boolean {
+    const mainId: string = this.session.getMainConversationId();
+    const targetId: string = conversationId.length > 0 ? conversationId : mainId;
+    if (this.chat.isConversationTyping(targetId)) {
+      return true;
+    }
+    return this.companion.hasRunningTicketForConversation(targetId, mainId);
+  }
+
+  public async stopConversation(conversationId: string): Promise<void> {
+    if (this.stoppingConversation) {
+      return;
+    }
+    this.stoppingConversation = true;
+    const mainId: string = this.session.getMainConversationId();
+    const targetId: string = conversationId.length > 0 ? conversationId : mainId;
+    this.chat.clearTypingState(targetId);
+    try {
+      if (this.session.hasFeature('chat.stop')) {
+        const res: StopConversationResult = await this.client.stopConversation(targetId);
+        if (!res.ok) {
+          hilog.warn(DOMAIN, TAG, 'stopConversation returned ok=false');
+        }
+      } else {
+        const running: Array<TicketItem> = this.companion.getRunningTicketsForConversation(targetId, mainId);
+        for (let i: number = 0; i < running.length; i++) {
+          await this.client.stopTicket(running[i].id);
+        }
+      }
+      this.companion.scheduleTicketsRefresh(60);
+      if (this.companion.activeTicketDetailId.length > 0) {
+        this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 80);
+      }
+      this.session.showSnack('已停止', 'neutral');
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '停止失败';
+      this.session.showSnack(msg, 'warning');
+      this.companion.scheduleTicketsRefresh(100);
+    } finally {
+      this.stoppingConversation = false;
+    }
   }
 
   // ── Nuonuo Surface v1 Action Submit ────────────────────────────────────────

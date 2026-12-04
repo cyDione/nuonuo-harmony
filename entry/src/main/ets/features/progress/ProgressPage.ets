@@ -90,12 +90,21 @@ export struct ProgressPage {
     return count;
   }
 
+  private lastSegmentKey: string = '';
+
   private syncSegmentLabels(): void {
     const gCount: number = this.companion.goals.length;
     const iCount: number = this.getActiveIdeaCount();
+    const label0: string = gCount > 0 ? `长期目标 · ${gCount}` : '长期目标';
+    const label1: string = iCount > 0 ? `点子 · ${iCount}` : '点子';
+    const nextKey: string = `${label0}|${label1}`;
+    if (this.lastSegmentKey === nextKey) {
+      return;
+    }
+    this.lastSegmentKey = nextKey;
     this.segmentItems = new SegmentButtonV2Items([
-      { text: gCount > 0 ? `长期目标 · ${gCount}` : '长期目标' },
-      { text: iCount > 0 ? `点子 · ${iCount}` : '点子' }
+      { text: label0 },
+      { text: label1 }
     ]);
   }
 
@@ -685,19 +694,22 @@ export struct ProgressPage {
           .width('100%')
           .constraintSize({ maxWidth: 400 })
 
-          if (this.subTab === 0) {
-            Column() {
-              this.renderGoalsTab();
+          Stack({ alignContent: Alignment.TopStart }) {
+            if (this.subTab === 0) {
+              Column() {
+                this.renderGoalsTab();
+              }
+              .width('100%')
+              .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+            } else {
+              Column() {
+                this.renderIdeasTab();
+              }
+              .width('100%')
+              .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
             }
-            .width('100%')
-            .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
-          } else {
-            Column() {
-              this.renderIdeasTab();
-            }
-            .width('100%')
-            .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
           }
+          .width('100%')
         }
         .width('100%')
         .constraintSize({ maxWidth: 760 })

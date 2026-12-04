@@ -701,11 +701,38 @@ export class CompanionStore {
   public getPrimaryRunningTicket(): TicketItem | null {
     for (let i: number = 0; i < this.tickets.length; i++) {
       const item: TicketItem = this.tickets[i];
-      if ((item.ended === null || item.ended === undefined) && item.stage !== 'ended') {
+      if ((item.ended === null || item.ended === undefined) && item.stage !== 'ended' && !item.stage.startsWith('ended/')) {
         return item;
       }
     }
     return null;
+  }
+
+  public getRunningTicketsForConversation(conversationId: string, mainConversationId: string = ''): Array<TicketItem> {
+    const resolvedId: string = (conversationId === 'main' && mainConversationId.length > 0)
+      ? mainConversationId
+      : conversationId;
+    const matched: Array<TicketItem> = [];
+    for (let i: number = 0; i < this.tickets.length; i++) {
+      const item: TicketItem = this.tickets[i];
+      const isDone: boolean = (item.ended !== null && item.ended !== undefined) ||
+        item.stage === 'ended' || item.stage.startsWith('ended/');
+      if (isDone || item.id.startsWith('act_')) {
+        continue;
+      }
+      const itemConv: string = item.conversationId ?? '';
+      if (itemConv.length === 0) {
+        continue;
+      }
+      if (itemConv === conversationId || (resolvedId.length > 0 && itemConv === resolvedId)) {
+        matched.push(item);
+      }
+    }
+    return matched;
+  }
+
+  public hasRunningTicketForConversation(conversationId: string, mainConversationId: string = ''): boolean {
+    return this.getRunningTicketsForConversation(conversationId, mainConversationId).length > 0;
   }
 
   public getLatestCompletedTicket(): TicketItem | null {

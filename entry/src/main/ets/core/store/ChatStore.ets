@@ -417,6 +417,56 @@ export class ChatStore {
     this.pendingAttachments = [];
   }
 
+  public isConversationTyping(conversationId: string): boolean {
+    if (this.sendingMessage && conversationId === this.activeConversationId) {
+      return true;
+    }
+    if (!this.isAssistantTyping) {
+      return false;
+    }
+    return this.typingConversationId.length === 0 || this.typingConversationId === conversationId;
+  }
+
+  public clearTypingState(conversationId: string): void {
+    this.clearDeltaTimer();
+    if (conversationId.length > 0) {
+      const toRemove: Array<string> = [];
+      this.pendingDeltas.forEach((entry: PendingDeltaEntry, key: string) => {
+        if (entry.conversationId === conversationId) {
+          toRemove.push(key);
+        }
+      });
+      for (let i: number = 0; i < toRemove.length; i++) {
+        this.pendingDeltas.delete(toRemove[i]);
+      }
+      const list: Array<ObservableMessage> | undefined = this.messageCache.get(conversationId);
+      if (list !== undefined) {
+        let changed: boolean = false;
+        const kept: Array<ObservableMessage> = [];
+        for (let i: number = 0; i < list.length; i++) {
+          const item: ObservableMessage = list[i];
+          if (item.id.startsWith('stream_')) {
+            if (item.content.trim().length === 0) {
+              changed = true;
+            } else {
+              item.streaming = false;
+              kept.push(item);
+            }
+          } else {
+            kept.push(item);
+          }
+        }
+        if (changed) {
+          this.messageCache.set(conversationId, kept);
+          this.syncExposedList(conversationId);
+        }
+      }
+    } else {
+      this.pendingDeltas.clear();
+    }
+    this.setTyping(false, '');
+  }
+
   // ── SSE Handlers ───────────────────────────────────────────────────────────
 
   public handleSseReplyDelta(conversationId: string, callId: string, fullText: string): void {

@@ -81,11 +81,18 @@ export struct FeedPage {
     this.syncSegmentLabels();
   }
 
+  private lastSegmentKey: string = '';
+
   private syncSegmentLabels(): void {
     const count: number = this.companion.artifacts.length;
+    const label1: string = count > 0 ? `成果归档 · ${count}` : '成果归档';
+    if (this.lastSegmentKey === label1) {
+      return;
+    }
+    this.lastSegmentKey = label1;
     this.segmentItems = new SegmentButtonV2Items([
       { text: '动态流' },
-      { text: count > 0 ? `成果归档 · ${count}` : '成果归档' }
+      { text: label1 }
     ]);
   }
 
@@ -115,6 +122,16 @@ export struct FeedPage {
       }
     }
     return out;
+  }
+
+  private buildSubTabTransition(): TransitionEffect {
+    return TransitionEffect.asymmetric(
+      TransitionEffect.OPACITY.animation({
+        duration: this.session.reduceMotion ? 100 : 180,
+        curve: Curve.FastOutSlowIn
+      }),
+      TransitionEffect.IDENTITY
+    );
   }
 
   private resolveWaterFlowTemplate(): string {
@@ -518,7 +535,7 @@ export struct FeedPage {
       }
     }
     .width('100%')
-    .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+    .transition(this.buildSubTabTransition())
   }
 
   @Builder
@@ -549,7 +566,7 @@ export struct FeedPage {
     .scrollable(ScrollDirection.Horizontal)
     .scrollBar(BarState.Off)
     .width('100%')
-    .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+    .transition(this.buildSubTabTransition())
   }
 
   @Builder
@@ -619,7 +636,7 @@ export struct FeedPage {
                 .columnsGap(LengthMetrics.vp(10))
                 .rowsGap(LengthMetrics.vp(10))
                 .width('100%')
-                .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+                .transition(this.buildSubTabTransition())
               }
             }
           }

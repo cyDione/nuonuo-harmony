@@ -1,9 +1,12 @@
 import { common } from '@kit.AbilityKit';
-import { AttachmentItem } from '../../core/api/Models';
+import { AttachmentItem, TicketItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
+import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
+import { MochiMascot } from '../../shared/components/MochiMascot';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -36,8 +39,23 @@ export struct ChatComposerBar {
   @Local private uploading: boolean = false;
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private session: SessionStore = StoreHub.get().session;
+  @Local private companion: CompanionStore = StoreHub.get().companion;
   private touchStartY: number = 0;
+  private mochiHoldStartX: number = 0;
+  private mochiHoldStartY: number = 0;
+  private mochiHoldTimerId: number = -1;
   private mountedAtMs: number = 0;
+
+  aboutToDisappear(): void {
+    this.clearMochiHoldTimer();
+  }
+
+  private clearMochiHoldTimer(): void {
+    if (this.mochiHoldTimerId >= 0) {
+      clearTimeout(this.mochiHoldTimerId);
+      this.mochiHoldTimerId = -1;
+    }
+  }
 
   aboutToAppear(): void {
     this.mountedAtMs = Date.now();
@@ -69,6 +87,47 @@ export struct ChatComposerBar {
       !this.uploading && !this.chat.sendingMessage;
   }
 
+  private getEffectiveConversationId(): string {
+    return this.conversationId.length > 0
+      ? this.conversationId
+      : this.session.getMainConversationId();
+  }
+
+  private canShowStop(): boolean {
+    if (this.canSend() || this.session.voiceRecording) {
+      return false;
+    }
+    const targetId: string = this.getEffectiveConversationId();
+    return this.chat.isConversationTyping(targetId) ||
+      this.companion.hasRunningTicketForConversation(targetId, this.session.getMainConversationId());
+  }
+
+  private resolvePlaceholder(): string {
+    if (this.session.voiceTranscribing) {
+      return '正在转写语音…';
+    }
+    const targetId: string = this.getEffectiveConversationId();
+    const runningForConv: Array<TicketItem> = this.companion.getRunningTicketsForConversation(
+      targetId,
+      this.session.getMainConversationId()
+    );
+    if (runningForConv.length > 0) {
+      const title: string = (runningForConv[0].title || runningForConv[0].name || '正在执行任务').trim();
+      if (title.length > 0) {
+        return `${title}…`;
+      }
+    }
+    if (this.chat.isConversationTyping(targetId)) {
+      return '正在回复…';
+    }
+    return this.placeholder;
+  }
+
+  private handleStop(): void {
+    NuonuoMotion.haptic('soft', this.session.reduceMotion);
+    StoreHub.get().stopConversation(this.getEffectiveConversationId()).catch(() => {});
+  }
+
   private async handleSend(): Promise<void> {
     if (!this.canSend()) {
       return;
@@ -77,6 +136,7 @@ export struct ChatComposerBar {
     const attachCopy: Array<AttachmentItem> = this.chat.pendingAttachments.slice();
     this.setCurrentText('');
     this.chat.clearPendingAttachments();
+    NuonuoMotion.haptic('soft', this.session.reduceMotion);
 
     try {
       await this.chat.sendMessage(this.conversationId, textToSend, attachCopy);
@@ -104,16 +164,46 @@ export struct ChatComposerBar {
     if (this.session.voiceRecording || this.session.voiceTranscribing) {
       return;
     }
-    if (this.getCurrentText().trim().length > 0) {
-      return;
-    }
     try {
       this.getUIContext().getFocusController().clearFocus();
     } catch (err) {
       // ignore
     }
     const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    NuonuoMotion.haptic('soft', this.session.reduceMotion);
     StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
+  }
+
+  private handleMochiVoiceTriggerTouch(event: TouchEvent): void {
+    const point: TouchObject | null = event.changedTouches.length > 0
+      ? event.changedTouches[0]
+      : (event.touches.length > 0 ? event.touches[0] : null);
+    if (point === null) {
+      return;
+    }
+    if (event.type === TouchType.Down) {
+      this.clearMochiHoldTimer();
+      if (this.session.voiceRecording || this.session.voiceTranscribing) {
+        return;
+      }
+      this.mochiHoldStartX = point.windowX;
+      this.mochiHoldStartY = point.windowY;
+      this.mochiHoldTimerId = setTimeout(() => {
+        this.mochiHoldTimerId = -1;
+        this.startLongPressVoice();
+      }, 360);
+      return;
+    }
+    if (event.type === TouchType.Move) {
+      const dist: number = Math.hypot(point.windowX - this.mochiHoldStartX, point.windowY - this.mochiHoldStartY);
+      if (dist >= 9) {
+        this.clearMochiHoldTimer();
+      }
+      return;
+    }
+    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.clearMochiHoldTimer();
+    }
   }
 
   private handleComposerTouch(event: TouchEvent): void {
@@ -212,8 +302,127 @@ export struct ChatComposerBar {
         .width('100%')
       }
 
-      // Sleek 48vp air capsule (plus button + long-press-to-voice TextArea + send button when non-empty)
-      Row({ space: 6 }) {
+      // Sleek 48vp air capsule (plus button + native TextArea + Send/Stop/Mochi long-press voice slot)
+      Stack({ alignContent: Alignment.Center }) {
+        Row({ space: 6 }) {
+          // Bare plus attachment button (36x36)
+          Stack({ alignContent: Alignment.Center }) {
+            LucideIcon({
+              name: 'plus',
+              iconSize: 19,
+              tintColor: this.uploading ? this.theme.brand : this.theme.textSecondary
+            })
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(Color.Transparent)
+          .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+          .accessibilityText('添加附件')
+          .onClick(() => {
+            this.pickAndUploadDocument();
+          })
+
+          // Input area: pure native TextArea (preserves full long-press text selection & paste menu)
+          TextArea({
+            text: this.getCurrentText(),
+            placeholder: this.resolvePlaceholder()
+          })
+            .id(COMPOSER_INPUT_ID)
+            .layoutWeight(1)
+            .constraintSize({ minHeight: 36, maxHeight: 112 })
+            .fontFamily(NuonuoFont.SANS)
+            .fontSize(this.theme.fs(14.5))
+            .fontColor(this.theme.textPrimary)
+            .placeholderColor(this.session.voiceTranscribing ? this.theme.brand : this.theme.textTertiary)
+            .caretColor(this.theme.brand)
+            .backgroundColor(Color.Transparent)
+            .padding({ left: 2, right: 8, top: 7, bottom: 7 })
+            .onChange((val: string) => {
+              this.setCurrentText(val);
+            })
+            .onBlur(() => {
+              if (Date.now() - this.mountedAtMs > 320) {
+                this.onInputBlur();
+              }
+            })
+
+          // Smooth calm Stop slot (■) matched 1:1 to Mochi's 36x36 circle
+          Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              LucideIcon({ name: 'square', iconSize: 14, tintColor: this.theme.danger })
+            }
+            .id('nuonuo_composer_stop_btn')
+            .width(36)
+            .height(36)
+            .backgroundColor(this.theme.dangerSoft)
+            .border({
+              width: 0.75,
+              color: this.theme.isDark ? '#40F06A77' : '#2AD94657'
+            })
+            .focusOnTouch(false)
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+            .accessibilityText('停止当前回复或任务')
+            .enabled(this.canShowStop())
+            .onClick(() => {
+              this.handleStop();
+            })
+          }
+          .width(this.canShowStop() ? 38 : 0)
+          .height(36)
+          .justifyContent(FlexAlign.End)
+          .alignItems(VerticalAlign.Center)
+          .opacity(this.canShowStop() ? 1 : 0)
+          .clip(true)
+          .hitTestBehavior(this.canShowStop() ? HitTestMode.Default : HitTestMode.None)
+          .animation(NuonuoMotion.activityFlowCurve(this.session.reduceMotion))
+
+          // Right slot: 36x36 coral Send ↑ when text/attachments ready, else 36x36 Mochi (long-press for voice input)
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.canSend()) {
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                LucideIcon({ name: 'arrow_up', iconSize: 17, tintColor: this.theme.onBrand })
+              }
+              .id('nuonuo_composer_send_btn')
+              .width(36)
+              .height(36)
+              .backgroundColor(this.theme.brand)
+              .focusOnTouch(false)
+              .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+              .accessibilityText('发送消息')
+              .onClick(() => {
+                this.handleSend();
+              })
+              .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
+            } else {
+              Stack({ alignContent: Alignment.Center }) {
+                MochiMascot({
+                  status: this.session.mochiStatus,
+                  orbSize: 26,
+                  enableGlow: false,
+                  reduceMotion: this.session.reduceMotion
+                })
+              }
+              .id('nuonuo_composer_mochi_btn')
+              .width(36)
+              .height(36)
+              .borderRadius(18)
+              .backgroundColor(this.theme.isDark ? '#12FFFFFF' : '#0A14151A')
+              .accessibilityText('长按糯糯语音输入')
+              .onTouch((event: TouchEvent) => {
+                this.handleMochiVoiceTriggerTouch(event);
+              })
+              .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
+            }
+          }
+          .width(36)
+          .height(36)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Bottom)
+        .opacity(this.session.voiceRecording ? 0 : 1)
+        .animation(NuonuoMotion.activityFlowCurve(this.session.reduceMotion))
+
         if (this.session.voiceRecording) {
           Row({ space: 10 }) {
             LucideIcon({
@@ -244,75 +453,15 @@ export struct ChatComposerBar {
             .height(22)
             .alignItems(VerticalAlign.Center)
           }
-          .layoutWeight(1)
+          .width('100%')
           .height(36)
           .padding({ left: 10, right: 10 })
           .alignItems(VerticalAlign.Center)
-        } else {
-          // Bare plus attachment button (36x36)
-          Stack({ alignContent: Alignment.Center }) {
-            LucideIcon({
-              name: 'plus',
-              iconSize: 19,
-              tintColor: this.uploading ? this.theme.brand : this.theme.textSecondary
-            })
-          }
-          .width(36)
-          .height(36)
-          .borderRadius(18)
-          .backgroundColor(Color.Transparent)
-          .accessibilityText('添加附件')
-          .onClick(() => {
-            this.pickAndUploadDocument();
-          })
-
-          // Input area: tap to type, long-press when empty to enter voice recording
-          TextArea({
-            text: this.getCurrentText(),
-            placeholder: this.session.voiceTranscribing ? '正在转写语音…' : this.placeholder
-          })
-            .id(COMPOSER_INPUT_ID)
-            .layoutWeight(1)
-            .constraintSize({ minHeight: 36, maxHeight: 112 })
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(14.5))
-            .fontColor(this.theme.textPrimary)
-            .placeholderColor(this.theme.textTertiary)
-            .backgroundColor(Color.Transparent)
-            .padding({ left: 2, right: 8, top: 7, bottom: 7 })
-            .onChange((val: string) => {
-              this.setCurrentText(val);
-            })
-            .onBlur(() => {
-              if (Date.now() - this.mountedAtMs > 320) {
-                this.onInputBlur();
-              }
-            })
-            .parallelGesture(
-              LongPressGesture({ repeat: false, duration: 340 })
-                .onAction(() => {
-                  this.startLongPressVoice();
-                })
-            )
-
-          // Dynamic send button only when text or attachments are ready (zero mic button)
-          if (this.canSend()) {
-            Stack({ alignContent: Alignment.Center }) {
-              LucideIcon({ name: 'arrow_up', iconSize: 16, tintColor: this.theme.onBrand })
-            }
-            .width(34)
-            .height(34)
-            .borderRadius(17)
-            .backgroundColor(this.theme.brand)
-            .accessibilityText('发送消息')
-            .onClick(() => {
-              this.handleSend();
-            })
-          }
+          .hitTestBehavior(HitTestMode.None)
+          .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
         }
       }
       .width('100%')
-      .alignItems(VerticalAlign.Bottom)
       .padding({ left: 6, right: 7, top: 6, bottom: 6 })
       .backgroundColor(this.theme.topBarButtonBg)
       .borderRadius(24)

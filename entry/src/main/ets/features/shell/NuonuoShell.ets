@@ -96,11 +96,14 @@ export struct NuonuoShell {
   @Local private tabTransitionDir: number = 1;
   @Local private threadSheetOpen: boolean = false;
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
-  @Local private miniBarExpandedVisual: boolean = true;
-  @Local private miniBarUserExpanded: boolean = false;
-  @Local private chatTabExpandedByUser: boolean = false;
   @Local private dockUploading: boolean = false;
   @Local private creatingSideChat: boolean = false;
+  @Local private foldedInputFocused: boolean = false;
+  @Local private navBarVisible: boolean = true;
+  @Local private foldedSmallMiniBarWidth: number = 310;
+  @Local private foldedMediumMiniBarWidth: number = 366;
+  @Local private foldedDockShiftXVp: number = 0;
+  @Local private foldedBarOpacity: number = 1;
   @Local private unfoldedLargeMiniBarWidth: number = 640;
   @Local private unfoldedBarSideMargin: number = 14;
   @Local private companionMounted: boolean = false;
@@ -117,11 +120,19 @@ export struct NuonuoShell {
   private readonly dockState: MochiDockState = new MochiDockState();
   private readonly titleBarState: TitleBarState = new TitleBarState();
   private readonly mochiBridge: MochiNodeBridge = new MochiNodeBridge();
+  private miniBarExpandedVisual: boolean = true;
+  private miniBarUserExpanded: boolean = false;
+  private chatTabExpandedByUser: boolean = false;
+  private appliedMiniBarStyle: HdsBarStyle = HdsBarStyle.EXPAND;
   private miniBarContent: ComponentContent<Object> | null = null;
   private titleBarContent: ComponentContent<Object> | null = null;
   private snackBar: HdsSnackBar | null = null;
   private dockAnimator: AnimatorResult | null = null;
   private dockVoiceTouchStartY: number = 0;
+  private foldedInputFocusedAtMs: number = 0;
+  private foldedFocusProgress: number = 0;
+  private lastTabBarExpandMs: number = 0;
+  private foldedFocusAnimator: AnimatorResult | null = null;
   private rootGlobalX: number = 0;
   private mochiAnchor: MochiAnchorRect = { x: 320, y: 760, width: 40, height: 40, radius: 20, fromWindow: false };
   private hasMeasuredMochiAnchor: boolean = false;
@@ -150,11 +161,13 @@ export struct NuonuoShell {
     this.initDockBridge();
     this.initTitleBarBridge();
     this.syncDockGeometry(this.currentTabIndex, false);
-    this.syncMiniBarExpansion();
+    this.syncFoldedMiniBarGeometry(false);
+    this.syncMiniBarExpansion(false, true);
   }
 
   aboutToDisappear(): void {
     this.stopDockAnimator();
+    this.stopFoldedFocusAnimator();
     this.mochiBridge.dispose();
     if (this.miniBarContent !== null) {
       try {
@@ -197,13 +210,14 @@ export struct NuonuoShell {
   }
 
   private openThreadSheet(): void {
-    if (this.winUtil.isKeyboardOpen) {
+    if (this.winUtil.isKeyboardOpen || this.foldedInputFocused) {
       try {
         this.getUIContext().getFocusController().clearFocus();
       } catch (err) {
         // ignore
       }
     }
+    this.handleDockInputFocusChange(false);
     if (this.threadSheetOpen) {
       // Recover if a prior dismiss transition left the flag stale
       this.threadSheetOpen = false;
@@ -256,6 +270,12 @@ export struct NuonuoShell {
     this.dockState.onStopTts = () => {
       StoreHub.get().stopTts().catch(() => {});
     };
+    this.dockState.onStop = () => {
+      StoreHub.get().stopConversation(this.getActiveConversationId()).catch(() => {});
+    };
+    this.dockState.onInputFocusChange = (focused: boolean) => {
+      this.handleDockInputFocusChange(focused);
+    };
     try {
       this.miniBarContent = new ComponentContent<Object>(
         this.getUIContext(),
@@ -297,12 +317,12 @@ export struct NuonuoShell {
 
   @Monitor('session.miniBarMode')
   onMiniBarModeChanged(): void {
-    this.syncMiniBarExpansion();
+    this.syncMiniBarExpansion(true);
   }
 
   @Monitor('session.voiceRecording')
   onVoiceRecordingChanged(): void {
-    this.syncMiniBarExpansion();
+    this.syncMiniBarExpansion(true);
   }
 
   @Monitor('session.pendingPairUri')
@@ -314,12 +334,58 @@ export struct NuonuoShell {
     }
   }
 
+  private stopFoldedFocusAnimator(): void {
+    if (this.foldedFocusAnimator !== null) {
+      const active: AnimatorResult = this.foldedFocusAnimator;
+      this.foldedFocusAnimator = null;
+      active.onFrame = () => {};
+      active.onFinish = () => {};
+      active.onCancel = () => {};
+      try {
+        active.cancel();
+      } catch (err) {
+        // ignore
+      }
+    }
+  }
+
+  private handleDockInputFocusChange(focused: boolean): void {
+    if (!this.isFoldedChatMode()) {
+      return;
+    }
+    if (focused) {
+      if (this.foldedInputFocused) {
+        return;
+      }
+      this.foldedInputFocusedAtMs = Date.now();
+      this.foldedInputFocused = true;
+      if (!this.miniBarExpandedVisual) {
+        this.miniBarExpandedVisual = true;
+        this.dockState.miniBarExpandedVisual = true;
+        this.chatTabExpandedByUser = false;
+      }
+      this.syncFoldedMiniBarGeometry(true);
+      return;
+    }
+    if (!this.foldedInputFocused) {
+      return;
+    }
+    this.foldedInputFocused = false;
+    this.syncFoldedMiniBarGeometry(true);
+  }
+
   @Monitor('winUtil.isKeyboardOpen')
   onDockVisibilityChanged(): void {
-    // On Tab 0 (Chat), do NOT mutate HdsTabs or its barFloatingStyle when the keyboard toggles:
-    // the live TextInput lives directly inside HdsTabs.miniBar, and KeyboardAvoidMode.RESIZE
-    // lifts the dock natively above the keyboard without tearing down TextInput focus.
     if (this.isChatTabActive()) {
+      if (this.isFoldedChatMode() && this.foldedInputFocused && !this.winUtil.isKeyboardOpen &&
+        (Date.now() - this.foldedInputFocusedAtMs) > 450) {
+        try {
+          this.getUIContext().getFocusController().clearFocus();
+        } catch (err) {
+          // ignore
+        }
+        this.handleDockInputFocusChange(false);
+      }
       return;
     }
     try {
@@ -337,10 +403,15 @@ export struct NuonuoShell {
   onFoldStateChanged(): void {
     if (this.winUtil.isUnfolded) {
       this.chatTabExpandedByUser = false;
+      this.foldedInputFocused = false;
+      this.foldedFocusProgress = 0;
+      this.foldedDockShiftXVp = 0;
+      this.foldedBarOpacity = 1;
     }
     this.syncDockGeometry(this.currentTabIndex, false);
-    this.syncMiniBarExpansion();
-    if (!this.winUtil.isKeyboardOpen || this.isChatTabActive()) {
+    this.syncFoldedMiniBarGeometry(false);
+    this.syncMiniBarExpansion(false, true);
+    if (this.navBarVisible && (!this.winUtil.isKeyboardOpen || this.isChatTabActive())) {
       try {
         this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
       } catch (err) {
@@ -398,45 +469,75 @@ export struct NuonuoShell {
     return !this.winUtil.isUnfolded && this.isChatTabActive();
   }
 
-  private resolveUnfoldedChatMiniBarWidth(): number {
-    // Fill the right split-screen chat pane symmetrically (14vp from actual sidebar divider, 14vp from right edge)
-    const sideWidth: number = Math.max(240, this.winUtil.chatSideBarWidthVp);
-    const rightPaneAvailable: number = Math.round(this.winUtil.windowWidthVp - sideWidth - 28);
-    return Math.max(328, rightPaneAvailable);
+  private resolveFoldedTabBarSmallWidth(): number {
+    const available: number = Math.round(this.getShellWidthVp() - 28 - 56 - 10);
+    return Math.max(252, Math.min(328, available));
   }
 
-  private computeTargetUnfoldedMiniBarWidth(tabIdx: number): number {
-    if (tabIdx === (RootTab.CHAT as number)) {
-      return this.resolveUnfoldedChatMiniBarWidth();
+  private resolveFoldedTabBarMediumWidth(): number {
+    const available: number = Math.round(this.getShellWidthVp() - 94);
+    return Math.max(252, Math.min(368, available));
+  }
+
+  private shouldExpandMiniBar(): boolean {
+    const forceExpand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE || this.session.voiceRecording;
+    const defaultChatExpand: boolean = this.isFoldedChatMode() && !this.chatTabExpandedByUser;
+    return forceExpand || defaultChatExpand || this.miniBarUserExpanded || this.winUtil.isUnfolded;
+  }
+
+  private computeFoldedExtraRightVp(): number {
+    const shellW: number = this.getShellWidthVp();
+    if (this.winUtil.isUnfolded || shellW < 360 || shellW >= 598) {
+      return 0;
     }
-    return 288;
+    return Math.min(66, Math.max(0, Math.round((598 - shellW) * 10) / 10));
   }
 
-  private computeTargetBarSideMargin(tabIdx: number): number {
-    if (!this.winUtil.isUnfolded || tabIdx === (RootTab.CHAT as number)) {
-      return 14;
+  private computeConstantFoldedTabsWidthVp(): number {
+    return Math.round((this.getShellWidthVp() + this.computeFoldedExtraRightVp()) * 10) / 10;
+  }
+
+  private computeTargetDockShiftXVp(focusP: number): number {
+    if (this.winUtil.isUnfolded) {
+      return 0;
     }
-    // Center the [232vp 3-Tab Pill] + 16vp gap + [288vp Mochi Pill] pair cleanly on wide unfolded screens
-    const centeredPairWidth: number = 232 + 16 + 288;
-    return Math.max(14, Math.round((this.winUtil.windowWidthVp - centeredPairWidth) / 2));
+    const extraR: number = this.computeFoldedExtraRightVp();
+    if (!this.miniBarExpandedVisual) {
+      return extraR;
+    }
+    const activeP: number = this.isFoldedChatMode() ? Math.max(0, Math.min(1, focusP)) : 0;
+    return Math.round((extraR * 0.5 * activeP) * 10) / 10;
   }
 
-  private syncDockGeometry(tabIdx: number, animated: boolean): void {
-    const targetWidth: number = this.computeTargetUnfoldedMiniBarWidth(tabIdx);
-    const targetMargin: number = this.computeTargetBarSideMargin(tabIdx);
-    this.stopDockAnimator();
-    if (!animated || !this.winUtil.isUnfolded || this.session.reduceMotion ||
-      (this.unfoldedLargeMiniBarWidth === targetWidth && this.unfoldedBarSideMargin === targetMargin)) {
-      this.unfoldedLargeMiniBarWidth = targetWidth;
-      this.unfoldedBarSideMargin = targetMargin;
+  private applyFoldedFocusState(focusP: number): void {
+    const shellW: number = this.getShellWidthVp();
+    if (this.winUtil.isUnfolded) {
+      this.foldedDockShiftXVp = 0;
+      this.foldedBarOpacity = 1;
       return;
     }
-    const fromWidth: number = this.unfoldedLargeMiniBarWidth;
-    const fromMargin: number = this.unfoldedBarSideMargin;
+    const p: number = this.isFoldedChatMode() ? Math.max(0, Math.min(1, focusP)) : 0;
+    const miniW: number = Math.max(252, Math.round(((shellW - 94) + 66 * p) * 10) / 10);
+    this.foldedSmallMiniBarWidth = miniW;
+    this.foldedMediumMiniBarWidth = miniW;
+    this.foldedBarOpacity = Math.round((1 - p) * 100) / 100;
+    this.foldedDockShiftXVp = this.computeTargetDockShiftXVp(p);
+  }
+
+  private syncFoldedMiniBarGeometry(animated: boolean): void {
+    const targetP: number = (this.isFoldedChatMode() && this.foldedInputFocused) ? 1 : 0;
+    this.stopFoldedFocusAnimator();
+    if (!animated || this.winUtil.isUnfolded || this.session.reduceMotion ||
+      Math.abs(this.foldedFocusProgress - targetP) < 0.01) {
+      this.foldedFocusProgress = targetP;
+      this.applyFoldedFocusState(targetP);
+      return;
+    }
+    const fromP: number = this.foldedFocusProgress;
     try {
       const options: AnimatorOptions = {
-        duration: 280,
-        easing: 'cubic-bezier(0.22, 1.0, 0.36, 1.0)',
+        duration: 240,
+        easing: 'cubic-bezier(0.2, 0.0, 0.2, 1.0)',
         delay: 0,
         fill: 'forwards',
         direction: 'normal',
@@ -445,33 +546,74 @@ export struct NuonuoShell {
         end: 1
       };
       const anim: AnimatorResult = this.getUIContext().createAnimator(options);
-      anim.onFrame = (progress: number) => {
-        const nextW: number = Math.round(fromWidth + (targetWidth - fromWidth) * progress);
-        const nextM: number = Math.round(fromMargin + (targetMargin - fromMargin) * progress);
-        if (this.unfoldedLargeMiniBarWidth !== nextW) {
-          this.unfoldedLargeMiniBarWidth = nextW;
-        }
-        if (this.unfoldedBarSideMargin !== nextM) {
-          this.unfoldedBarSideMargin = nextM;
-        }
+      anim.onFrame = (t: number) => {
+        const curP: number = fromP + (targetP - fromP) * t;
+        this.foldedFocusProgress = curP;
+        this.applyFoldedFocusState(curP);
       };
       anim.onFinish = () => {
-        this.unfoldedLargeMiniBarWidth = targetWidth;
-        this.unfoldedBarSideMargin = targetMargin;
-        if (this.dockAnimator === anim) {
-          this.dockAnimator = null;
+        this.foldedFocusProgress = targetP;
+        this.applyFoldedFocusState(targetP);
+        if (this.foldedFocusAnimator === anim) {
+          this.foldedFocusAnimator = null;
         }
       };
       anim.onCancel = () => {
-        if (this.dockAnimator === anim) {
-          this.dockAnimator = null;
+        if (this.foldedFocusAnimator === anim) {
+          this.foldedFocusAnimator = null;
         }
       };
-      this.dockAnimator = anim;
+      this.foldedFocusAnimator = anim;
       anim.play();
     } catch (err) {
+      this.foldedFocusProgress = targetP;
+      this.applyFoldedFocusState(targetP);
+    }
+  }
+
+  private syncFoldedCollapseShift(animated: boolean): void {
+    const targetShift: number = this.computeTargetDockShiftXVp(this.foldedFocusProgress);
+    if (Math.abs(this.foldedDockShiftXVp - targetShift) < 0.05) {
+      this.foldedDockShiftXVp = targetShift;
+      return;
+    }
+    if (!animated || this.winUtil.isUnfolded || this.session.reduceMotion) {
+      this.foldedDockShiftXVp = targetShift;
+      return;
+    }
+    try {
+      this.getUIContext().animateTo(
+        { curve: curves.springMotion(0.28, 0.92) },
+        () => {
+          this.foldedDockShiftXVp = targetShift;
+        }
+      );
+    } catch (err) {
+      this.foldedDockShiftXVp = targetShift;
+    }
+  }
+
+  private resolveUnfoldedChatMiniBarWidth(): number {
+    // Fill the right split-screen pane symmetrically (14vp from sidebar divider, 14vp from right edge)
+    const sideWidth: number = Math.max(240, this.winUtil.chatSideBarWidthVp);
+    const rightPaneAvailable: number = Math.round(this.winUtil.windowWidthVp - sideWidth - 28);
+    return Math.max(328, rightPaneAvailable);
+  }
+
+  private syncDockGeometry(_tabIdx: number, _animated: boolean): void {
+    this.stopDockAnimator();
+    if (!this.winUtil.isUnfolded) {
+      return;
+    }
+    // Keep unfolded barSideMargin & miniBarWidth constant across all 3 root tabs so HdsTabs's
+    // centered [232vp TabBar + gap + miniBar] pair never shifts horizontally on tab clicks,
+    // and never mutates @Local barFloatingStyle props during folded tab switches.
+    const targetWidth: number = this.resolveUnfoldedChatMiniBarWidth();
+    if (this.unfoldedLargeMiniBarWidth !== targetWidth) {
       this.unfoldedLargeMiniBarWidth = targetWidth;
-      this.unfoldedBarSideMargin = targetMargin;
+    }
+    if (this.unfoldedBarSideMargin !== 14) {
+      this.unfoldedBarSideMargin = 14;
     }
   }
 
@@ -480,42 +622,36 @@ export struct NuonuoShell {
       return;
     }
     if (this.currentTabIndex === targetIndex) {
-      if (targetIndex === (RootTab.CHAT as number) && this.chatTabExpandedByUser) {
+      if (targetIndex === (RootTab.CHAT as number) &&
+        this.chatTabExpandedByUser &&
+        (Date.now() - this.lastTabBarExpandMs) > 360) {
         this.chatTabExpandedByUser = false;
-        this.syncMiniBarExpansion();
+        this.syncMiniBarExpansion(true);
       }
       return;
     }
-    if (targetIndex !== (RootTab.CHAT as number) && this.winUtil.isKeyboardOpen) {
+    if (targetIndex !== (RootTab.CHAT as number) && (this.winUtil.isKeyboardOpen || this.foldedInputFocused)) {
       try {
         this.getUIContext().getFocusController().clearFocus();
       } catch (err) {
         // ignore
       }
+      this.handleDockInputFocusChange(false);
     }
     const dir: number = targetIndex >= this.currentTabIndex ? 1 : -1;
     this.tabTransitionDir = dir;
     this.titleBarState.tabTransitionDir = dir;
-    const applyState = (): void => {
-      this.currentTabIndex = targetIndex;
-      this.dockState.currentTabIndex = targetIndex;
-      this.titleBarState.currentTabIndex = targetIndex;
-      this.session.activeTab = targetIndex as RootTab;
-      this.chatTabExpandedByUser = false;
-      this.miniBarUserExpanded = false;
-    };
-    try {
-      this.getUIContext().animateTo(
-        this.session.reduceMotion
-          ? { duration: 140, curve: Curve.EaseOut }
-          : { duration: 240, curve: Curve.FastOutSlowIn },
-        applyState
-      );
-    } catch (err) {
-      applyState();
+    this.currentTabIndex = targetIndex;
+    this.dockState.currentTabIndex = targetIndex;
+    this.titleBarState.currentTabIndex = targetIndex;
+    this.session.activeTab = targetIndex as RootTab;
+    this.chatTabExpandedByUser = false;
+    this.miniBarUserExpanded = false;
+    this.syncDockGeometry(targetIndex, false);
+    this.syncMiniBarExpansion(true);
+    if (this.foldedFocusProgress > 0.01) {
+      this.syncFoldedMiniBarGeometry(false);
     }
-    this.syncDockGeometry(targetIndex, true);
-    this.syncMiniBarExpansion();
   }
 
   private getActiveConversationId(): string {
@@ -568,13 +704,13 @@ export struct NuonuoShell {
     if (this.session.voiceRecording || this.session.voiceTranscribing) {
       return;
     }
-    if (this.chat.draftText.trim().length > 0) {
-      return;
-    }
-    try {
-      this.getUIContext().getFocusController().clearFocus();
-    } catch (err) {
-      // ignore
+    if (this.winUtil.isKeyboardOpen || this.foldedInputFocused) {
+      try {
+        this.getUIContext().getFocusController().clearFocus();
+      } catch (err) {
+        // ignore
+      }
+      this.handleDockInputFocusChange(false);
     }
     const abilityCtx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     NuonuoMotion.haptic('soft', this.session.reduceMotion);
@@ -591,9 +727,9 @@ export struct NuonuoShell {
     }
     if (event.type === TouchType.Move) {
       const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.dockVoiceTouchStartY;
-      const slideUpPx: number = this.dockVoiceTouchStartY - curY;
+      const slideUpVp: number = this.dockVoiceTouchStartY - curY;
       const wasArmed: boolean = this.session.voiceCancelArmed;
-      const nextArmed: boolean = slideUpPx > 56;
+      const nextArmed: boolean = slideUpVp > 52;
       if (!wasArmed && nextArmed) {
         NuonuoMotion.haptic('warning', this.session.reduceMotion);
       }
@@ -603,6 +739,10 @@ export struct NuonuoShell {
     if (event.type === TouchType.Up) {
       StoreHub.get().finishVoiceRecordingAndSend(this.getActiveConversationId()).then((sentText: string) => {
         if (sentText.length > 0) {
+          if (!this.isChatTabActive()) {
+            this.beginTabSwitch(RootTab.CHAT as number);
+            this.tabsController.changeIndex(RootTab.CHAT as number);
+          }
           setTimeout(() => {
             this.chatScroller.scrollEdge(Edge.Bottom);
           }, 60);
@@ -615,24 +755,32 @@ export struct NuonuoShell {
     }
   }
 
-  private syncMiniBarExpansion(): void {
-    const forceExpand: boolean = this.session.miniBarMode !== MiniBarMode.IDLE || this.session.voiceRecording;
-    const defaultChatExpand: boolean = this.isFoldedChatMode() && !this.chatTabExpandedByUser;
-    const shouldExpand: boolean = forceExpand || defaultChatExpand || this.miniBarUserExpanded || this.winUtil.isUnfolded;
-    try {
-      this.tabsController.applyMiniBarStyle(shouldExpand ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE);
-      this.miniBarExpandedVisual = shouldExpand;
-      this.dockState.miniBarExpandedVisual = shouldExpand;
-    } catch (err) {
-      // ignore if controller not yet attached
+  private syncMiniBarExpansion(animated: boolean = false, forceControllerSync: boolean = false): void {
+    const shouldExpand: boolean = this.shouldExpandMiniBar();
+    const desiredStyle: HdsBarStyle = shouldExpand ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE;
+    const visualChanged: boolean = this.miniBarExpandedVisual !== shouldExpand;
+    this.miniBarExpandedVisual = shouldExpand;
+    this.dockState.miniBarExpandedVisual = shouldExpand;
+    if (visualChanged || !animated) {
+      this.syncFoldedCollapseShift(animated);
+    }
+    if (forceControllerSync || this.appliedMiniBarStyle !== desiredStyle) {
+      this.appliedMiniBarStyle = desiredStyle;
+      try {
+        this.tabsController.applyMiniBarStyle(desiredStyle);
+      } catch (err) {
+        // ignore if controller not yet attached
+      }
     }
   }
 
   private expandMiniBarFromOrb(): void {
     this.chatTabExpandedByUser = false;
-    this.miniBarUserExpanded = true;
+    this.miniBarUserExpanded = !this.isFoldedChatMode();
     this.miniBarExpandedVisual = true;
     this.dockState.miniBarExpandedVisual = true;
+    this.appliedMiniBarStyle = HdsBarStyle.EXPAND;
+    this.syncFoldedCollapseShift(true);
     try {
       this.tabsController.applyMiniBarStyle(HdsBarStyle.EXPAND);
     } catch (err) {
@@ -722,7 +870,10 @@ export struct NuonuoShell {
     // When already in Companion/flight (e.g. closing), or if dock node wasn't measured yet,
     // use TouchEvent/Area-backed resolveMochiOriginRect() (which is in true window/page coords).
     const fallbackCard: MochiAnchorRect = this.resolveMochiOriginRect();
-    const mochiSz: number = this.mochiBridge.getActiveDockMochiSize();
+    const dockSlot: string = this.mochiBridge.getActiveDockSlot();
+    const mochiSz: number = (dockSlot === 'dock_chat' && !this.miniBarExpandedVisual)
+      ? 33
+      : this.mochiBridge.getActiveDockMochiSize();
     this.originCardRect = {
       x: fallbackCard.x,
       y: fallbackCard.y,
@@ -730,7 +881,6 @@ export struct NuonuoShell {
       height: fallbackCard.height,
       radius: fallbackCard.radius
     };
-    const dockSlot: string = this.mochiBridge.getActiveDockSlot();
     if (dockSlot === 'dock_chat' || dockSlot === 'dock_orb') {
       this.originMochiRect = {
         x: this.originCardRect.x + (this.originCardRect.width - mochiSz) / 2,
@@ -793,12 +943,13 @@ export struct NuonuoShell {
   }
 
   private dismissKeyboardForCompanion(): void {
-    if (this.winUtil.isKeyboardOpen) {
+    if (this.winUtil.isKeyboardOpen || this.foldedInputFocused) {
       try {
         this.getUIContext().getFocusController().clearFocus();
       } catch (err) {
         // ignore
       }
+      this.handleDockInputFocusChange(false);
     }
   }
 
@@ -1070,7 +1221,6 @@ export struct NuonuoShell {
   private renderTabItem(index: number, label: string, iconName: string) {
     NuonuoTabItem({
       index: index,
-      selectedIndex: this.currentTabIndex,
       label: label,
       iconName: iconName,
       theme: this.theme
@@ -1148,61 +1298,94 @@ export struct NuonuoShell {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       HdsNavigation(this.router.pathStack) {
+        Stack({ alignContent: Alignment.TopStart }) {
+        Stack({ alignContent: Alignment.TopStart }) {
         HdsTabs({
           controller: this.tabsController
         }) {
           // Tab 0: 聊天
           TabContent() {
-            Column() {
-              ChatPage({
-                scroller: this.chatScroller,
-                topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-                bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
-              })
+            Row() {
+              Column() {
+                Column() {
+                  ChatPage({
+                    scroller: this.chatScroller,
+                    topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+                    bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
+                    foldedInputFocused: !this.winUtil.isUnfolded && this.foldedInputFocused
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .opacity(this.currentTabIndex === (RootTab.CHAT as number) ? 1 : 0)
+                .translate({ x: this.resolveTabPageOffsetX(RootTab.CHAT as number) })
+                .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+              }
+              .width(this.winUtil.isUnfolded ? '100%' : this.getShellWidthVp())
+              .height('100%')
             }
             .width('100%')
             .height('100%')
-            .opacity(this.currentTabIndex === (RootTab.CHAT as number) ? 1 : 0)
-            .translate({ x: this.resolveTabPageOffsetX(RootTab.CHAT as number) })
-            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+            .translate({ x: !this.winUtil.isUnfolded ? this.foldedDockShiftXVp : 0 })
+            .justifyContent(FlexAlign.Start)
           }
           .tabBar(this.renderTabItem(RootTab.CHAT as number, '聊天', 'message_circle'))
 
           // Tab 1: 动态（动态流 + LazyVWaterFlowLayout 成果归档）
           TabContent() {
-            Column() {
-              FeedPage({
-                scroller: this.feedScroller,
-                topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-                bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
-                onSwitchToChat: () => {
-                  this.beginTabSwitch(RootTab.CHAT as number);
-                  this.tabsController.changeIndex(RootTab.CHAT as number);
+            Row() {
+              Column() {
+                Column() {
+                  FeedPage({
+                    scroller: this.feedScroller,
+                    topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+                    bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp),
+                    onSwitchToChat: () => {
+                      this.beginTabSwitch(RootTab.CHAT as number);
+                      this.tabsController.changeIndex(RootTab.CHAT as number);
+                    }
+                  })
                 }
-              })
+                .width('100%')
+                .height('100%')
+                .opacity(this.currentTabIndex === (RootTab.FEED as number) ? 1 : 0)
+                .translate({ x: this.resolveTabPageOffsetX(RootTab.FEED as number) })
+                .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+              }
+              .width(this.winUtil.isUnfolded ? '100%' : this.getShellWidthVp())
+              .height('100%')
             }
             .width('100%')
             .height('100%')
-            .opacity(this.currentTabIndex === (RootTab.FEED as number) ? 1 : 0)
-            .translate({ x: this.resolveTabPageOffsetX(RootTab.FEED as number) })
-            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+            .translate({ x: !this.winUtil.isUnfolded ? this.foldedDockShiftXVp : 0 })
+            .justifyContent(FlexAlign.Start)
           }
           .tabBar(this.renderTabItem(RootTab.FEED as number, '动态', 'book_open'))
 
           // Tab 2: 计划（长期目标 + 点子）
           TabContent() {
-            Column() {
-              ProgressPage({
-                scroller: this.planScroller,
-                topContentPadding: 64 + this.winUtil.topSafeAreaVp,
-                bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
-              })
+            Row() {
+              Column() {
+                Column() {
+                  ProgressPage({
+                    scroller: this.planScroller,
+                    topContentPadding: 64 + this.winUtil.topSafeAreaVp,
+                    bottomDockClearance: 86 + Math.max(12, this.winUtil.bottomSafeAreaVp)
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .opacity(this.currentTabIndex === (RootTab.PROGRESS as number) ? 1 : 0)
+                .translate({ x: this.resolveTabPageOffsetX(RootTab.PROGRESS as number) })
+                .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+              }
+              .width(this.winUtil.isUnfolded ? '100%' : this.getShellWidthVp())
+              .height('100%')
             }
             .width('100%')
             .height('100%')
-            .opacity(this.currentTabIndex === (RootTab.PROGRESS as number) ? 1 : 0)
-            .translate({ x: this.resolveTabPageOffsetX(RootTab.PROGRESS as number) })
-            .animation(NuonuoMotion.tabPageAnimation(this.session.reduceMotion))
+            .translate({ x: !this.winUtil.isUnfolded ? this.foldedDockShiftXVp : 0 })
+            .justifyContent(FlexAlign.Start)
           }
           .tabBar(this.renderTabItem(RootTab.PROGRESS as number, '计划', 'circle_check'))
         }
@@ -1211,13 +1394,14 @@ export struct NuonuoShell {
         .barOverlap(true)
         .scrollable(false)
         .cachedMaxCount(3, TabsCacheMode.CACHE_BOTH_SIDE)
-        .animationDuration(260)
+        .animationDuration(0)
         .barFloatingStyle({
           barWidth: {
-            smallWidth: 284,
-            mediumWidth: 296,
+            smallWidth: this.resolveFoldedTabBarSmallWidth(),
+            mediumWidth: this.winUtil.isUnfolded ? 232 : this.resolveFoldedTabBarMediumWidth(),
             largeWidth: 232
           },
+          barOpacity: this.winUtil.isUnfolded ? 1 : this.foldedBarOpacity,
           barSideMargin: this.unfoldedBarSideMargin,
           barBottomMargin: Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)),
           gradientMask: {
@@ -1231,21 +1415,57 @@ export struct NuonuoShell {
           miniBar: {
             miniBarBuilder: this.miniBarContent ?? (() => {}),
             miniBarWidth: {
-              smallWidth: 284,
-              mediumWidth: 296,
+              smallWidth: this.foldedSmallMiniBarWidth,
+              mediumWidth: this.winUtil.isUnfolded ? this.unfoldedLargeMiniBarWidth : this.foldedMediumMiniBarWidth,
               largeWidth: this.unfoldedLargeMiniBarWidth
             },
-            miniBarStyle: (this.winUtil.isUnfolded || this.currentTabIndex === (RootTab.CHAT as number))
-              ? HdsBarStyle.EXPAND
-              : HdsBarStyle.COLLAPSE,
+            miniBarStyle: this.appliedMiniBarStyle,
+            onMiniBarAnimationStart: (_startStyle: HdsBarStyle, endWidth: number) => {
+              if (this.winUtil.isUnfolded || this.foldedInputFocused) {
+                return;
+              }
+              const targetExpanded: boolean = endWidth > 100;
+              this.appliedMiniBarStyle = targetExpanded ? HdsBarStyle.EXPAND : HdsBarStyle.COLLAPSE;
+              if (!targetExpanded) {
+                this.lastTabBarExpandMs = Date.now();
+              }
+              const nextChatTabExpanded: boolean = targetExpanded
+                ? false
+                : (this.isFoldedChatMode() ? true : this.chatTabExpandedByUser);
+              const nextMiniBarUserExpanded: boolean = targetExpanded
+                ? (!this.isFoldedChatMode() ? true : this.miniBarUserExpanded)
+                : false;
+              if (this.miniBarExpandedVisual !== targetExpanded ||
+                this.chatTabExpandedByUser !== nextChatTabExpanded ||
+                this.miniBarUserExpanded !== nextMiniBarUserExpanded) {
+                this.miniBarExpandedVisual = targetExpanded;
+                this.dockState.miniBarExpandedVisual = targetExpanded;
+                this.chatTabExpandedByUser = nextChatTabExpanded;
+                this.miniBarUserExpanded = nextMiniBarUserExpanded;
+                this.syncFoldedCollapseShift(true);
+              }
+            },
             onBarStyleChange: (
               miniBarStyle: HdsBarStyle,
               _tabBarStyle: HdsBarStyle,
               _miniBarWidth: number,
               _tabBarWidth: number,
-              _mode: HdsTabsBarChangeMode
+              mode: HdsTabsBarChangeMode
             ) => {
               const expanded: boolean = miniBarStyle === HdsBarStyle.EXPAND;
+              if (expanded && mode === HdsTabsBarChangeMode.NORMAL && !this.shouldExpandMiniBar()) {
+                this.appliedMiniBarStyle = HdsBarStyle.COLLAPSE;
+                try {
+                  this.tabsController.applyMiniBarStyle(HdsBarStyle.COLLAPSE);
+                } catch (err) {
+                  // ignore
+                }
+                return;
+              }
+              this.appliedMiniBarStyle = miniBarStyle;
+              if (!expanded) {
+                this.lastTabBarExpandMs = Date.now();
+              }
               const nextChatTabExpanded: boolean = expanded
                 ? false
                 : (this.isFoldedChatMode() ? true : this.chatTabExpandedByUser);
@@ -1255,12 +1475,11 @@ export struct NuonuoShell {
                 this.miniBarUserExpanded === nextMiniBarUserExpanded) {
                 return;
               }
-              setTimeout(() => {
-                this.miniBarExpandedVisual = expanded;
-                this.dockState.miniBarExpandedVisual = expanded;
-                this.chatTabExpandedByUser = nextChatTabExpanded;
-                this.miniBarUserExpanded = nextMiniBarUserExpanded;
-              }, 0);
+              this.miniBarExpandedVisual = expanded;
+              this.dockState.miniBarExpandedVisual = expanded;
+              this.chatTabExpandedByUser = nextChatTabExpanded;
+              this.miniBarUserExpanded = nextMiniBarUserExpanded;
+              this.syncFoldedCollapseShift(true);
             },
             enableMiniBarBackground: true,
             enableMiniBarClip: true,
@@ -1281,6 +1500,13 @@ export struct NuonuoShell {
         })
         .width('100%')
         .height('100%')
+        }
+        .width(!this.winUtil.isUnfolded ? this.computeConstantFoldedTabsWidthVp() : '100%')
+        .height('100%')
+        .translate({ x: !this.winUtil.isUnfolded ? -this.foldedDockShiftXVp : 0 })
+        }
+        .width('100%')
+        .height('100%')
       }
       .mode(NavigationMode.Stack)
       .titleMode(HdsNavigationTitleMode.MINI)
@@ -1288,6 +1514,12 @@ export struct NuonuoShell {
       .hideToolBar(true)
       .bindToScrollable([this.getActiveScroller()])
       .onNavBarStateChange((isVisible: boolean) => {
+        this.navBarVisible = isVisible;
+        if (!isVisible && this.foldedInputFocused) {
+          this.foldedInputFocused = false;
+          this.foldedBarOpacity = 1;
+          this.syncFoldedMiniBarGeometry(false);
+        }
         if (isVisible && (!this.winUtil.isKeyboardOpen || this.isChatTabActive())) {
           try {
             this.tabsController.applyShowAnimation(HdsAnimationMode.CLICK_ANIMATION);
@@ -1331,8 +1563,8 @@ export struct NuonuoShell {
         }
       })
 
-      // Floating slide-up cancel hint pill when long-pressing the HDS chat miniBar to record voice
-      if (this.session.voiceRecording && this.isChatTabActive()) {
+      // Floating slide-up cancel hint pill when long-pressing Mochi in the HDS miniBar to record voice
+      if (this.session.voiceRecording && this.navBarVisible) {
         Row() {
           Row() {
             Text(this.session.voiceCancelArmed ? '松手取消' : '上滑取消')
@@ -1458,7 +1690,11 @@ export struct NuonuoShell {
         this.rootGlobalY = gy;
       }
       if (Number.isFinite(w) && w > 100) {
+        const prevW: number = this.rootWidthVp;
         this.rootWidthVp = w;
+        if (Math.abs(prevW - w) >= 1 && !this.winUtil.isUnfolded) {
+          this.syncFoldedMiniBarGeometry(false);
+        }
       }
       if (Number.isFinite(h) && h > 100) {
         this.rootHeightVp = h;

@@ -36,6 +36,7 @@ export struct ChatPage {
   @Require @Param scroller: Scroller;
   @Param topContentPadding: number = 96;
   @Param bottomDockClearance: number = 96;
+  @Param foldedInputFocused: boolean = false;
 
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
@@ -215,6 +216,10 @@ export struct ChatPage {
   }
 
   private resolveScrollToBottomMargin(): number {
+    if (this.foldedInputFocused && this.winUtil.isKeyboardOpen) {
+      const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? 46 : 0;
+      return 10 + 56 + 12 + attachExtraVp;
+    }
     const dockTopVp: number = Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)) + 56;
     const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? 46 : 0;
     return dockTopVp + 12 + attachExtraVp;
@@ -325,7 +330,7 @@ export struct ChatPage {
   }
 
   private dismissKeyboardIfOpen(): void {
-    if (this.winUtil.isKeyboardOpen) {
+    if (this.winUtil.isKeyboardOpen || this.foldedInputFocused) {
       try {
         this.getUIContext().getFocusController().clearFocus();
       } catch (err) {
@@ -426,7 +431,7 @@ export struct ChatPage {
               .width('100%')
               .justifyContent(FlexAlign.Start)
               .padding({ top: 4 })
-              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 6))
+              .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
             }
           }
             .space(LengthMetrics.vp(8))

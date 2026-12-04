@@ -39,6 +39,7 @@ export function resolveLucideResource(name: string): Resource {
     case 'sliders': return $r('app.media.ic_lucide_sliders');
     case 'smartphone': return $r('app.media.ic_lucide_smartphone');
     case 'sparkles': return $r('app.media.ic_lucide_sparkles');
+    case 'square': return $r('app.media.ic_lucide_square');
     case 'table': return $r('app.media.ic_lucide_table');
     case 'terminal': return $r('app.media.ic_lucide_terminal');
     case 'trash_2': return $r('app.media.ic_lucide_trash_2');

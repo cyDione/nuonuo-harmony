@@ -101,6 +101,7 @@ import {
   SourcesEnvelope,
   SpeechRequest,
   SseFrame,
+  StopConversationResult,
   SurfaceActionRequest,
   SurfaceActionResponse,
   SurfaceCatalogResponse,
@@ -651,6 +652,15 @@ export class NuonuoClient {
       http.RequestMethod.POST,
       '{}'
     );
+  }
+
+  public async stopConversation(conversationId: string): Promise<StopConversationResult> {
+    const text: string = await this.authorizedJson(
+      `/v1/conversations/${encodeURIComponent(conversationId)}/stop`,
+      http.RequestMethod.POST,
+      '{}'
+    );
+    return JSON.parse(text) as StopConversationResult;
   }
 
   public async fetchMessages(conversationId: string, afterId: string = '', limit: number = 80): Promise<Array<ChatMessage>> {
