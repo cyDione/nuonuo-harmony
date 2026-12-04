@@ -461,7 +461,10 @@ export struct ActivityDetailPage {
           } else {
             this.renderDetailBody(
               this.getCurrentDetail() as TicketDetail,
-              ActivityTimeline.parseTicketDetail(this.getCurrentDetail() as TicketDetail)
+              ActivityTimeline.parseTicketDetail(
+                this.getCurrentDetail() as TicketDetail,
+                this.session.hasFeature(ActivityTimeline.SERVER_TIMELINE_FEATURE)
+              )
             );
           }
         }

@@ -541,6 +541,7 @@ export interface TicketItem {
   currentStep?: CurrentStep | null;
   iconKind?: string;
   runningJobs?: number;
+  cardSummary?: string;
 }
 
 export interface TranscriptItem {
@@ -574,6 +575,29 @@ export interface TicketFileRef {
   size: number;
 }
 
+export interface TicketTimelineStep {
+  id: string;
+  callId: string;
+  tool: string;
+  iconKind: string;
+  title: string;
+  brief: string;
+  status: string; // 'running' | 'done' | 'failed'
+  commandOrInput: string;
+  outputText: string;
+  note?: string;
+  durationMs: number;
+  startedAt: number;
+  finishedAt: number;
+}
+
+export interface TicketTimelineThought {
+  id: string;
+  kind: string; // 'reasoning' | 'text'
+  text: string;
+  at: number;
+}
+
 export interface TicketDetail {
   ticket: TicketItem;
   reports: Array<TicketReport>;
@@ -584,6 +608,10 @@ export interface TicketDetail {
   project: string | null;
   usage: TicketUsage;
   files?: Array<TicketFileRef>;
+  summaryHeadline?: string;
+  fullSummary?: string;
+  steps?: Array<TicketTimelineStep>;
+  thoughts?: Array<TicketTimelineThought>;
 }
 
 // ── Artifacts (成果归档库) ────────────────────────────────────────────────────

@@ -70,3 +70,42 @@
 - **收缩气泡与 `Scroll` 顶对齐**：`constraintSize({ maxWidth })` 的包裹式聊天气泡内，`MarkdownTextView` 须传 `shrinkWrap: true`（不写 `.width('100%')`）避免文字向气泡外溢出；二级页 `Scroll` 统一加 `.align(Alignment.Top)` 防止内容少时垂直居中悬空。
 - **禁止跨类静态初始化循环（TDZ）**：`NuonuoTheme` 静态常量构造 `new NuonuoPalette(...)` 时，构造函数严禁回调尚未完成初始化的 `NuonuoTheme.*` 静态方法，应抽为模块顶层纯函数。
 - **防双重键盘避让**：`EntryAbility.ets` 在 `loadContent` 回调中显式设置 `uiContext.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)`；`ChatPage` / `SideChatPage` 键盘开启时底部留白仅留 `8vp`（绝不重复叠加 `winUtil.keyboardHeightVp`），并监听 `winUtil.isKeyboardOpen` 与消息数自动滚底。
+
+---
+
+## 6. 原生一镜到底与 HDS 交互契约（2026-12 沉淀）
+
+### 6.1 单实例共享元素 1:1 跟手一镜到底（`MochiNodeBridge`）
+
+- **设计决策**：底栏 `HdsTabs.miniBar` 与全屏 `CompanionSheet` 之间的糯糯大福转场，**禁止**使用 `geometryTransition`（依赖 `animateTo` 无法 1:1 跟手拖拽，且跨 `miniBar` 独立 `ComponentContent` 子树无法配对）或双实例叠层伪造（必然出现双身或切换跳变）。统一采用 HarmonyOS 官方 **`NodeController` + `BuilderNode` 跨容器节点迁移**模式（见 `features/shell/MochiNodeBridge.ets`）。
+- **核心契约**：
+  1. **1:1 控制器隔离**：ArkUI 严格要求 **1 个 `NodeController` 只能绑定 1 个 `NodeContainer`**。`MochiNodeBridge` 维护唯一 `BuilderNode<[MochiNodeState]>` 与 8 个独立 `MochiSlotController`（`dockChat`、`dockOrb`、`dockTask`、`dockIdle`、`dockApproval`、`dockTts`、`flight`、`companion`）。
+  2. **先卸后挂防双父节点**：`migrateTo(target: MochiSlotKey)` 必须先对原宿主执行 `setOwned(false)`（触发 `rebuild()` 返回 `null`），再更新 `activeHost` 并对目标宿主执行 `setOwned(true)`；共享 `MochiMascot` 内的 `Image` 开启 `.syncLoad(true)` 防止跨容器迁移首帧白闪。
+  3. **单一进度状态机与飞行层防吞触控**：`NuonuoShell` 以单一 `companionMorphProgress ∈ [0, 1]` 统一驱动底栏上滑 1:1 跟手、单击打开、伴随页下拉 1:1 跟手收回与点击关闭；松手通过 `curves.interpolatingSpring(normVel, 1, stiffness, damping)` 继承手势初速。飞行容器 `#nuonuo_mochi_flight_layer` 保持固定 `34×34vp` 仅做 GPU `translate` + `scale`，展开卡片透明度按 `p / 0.14` 渐显，避免起手 `p = 0.01` 突现暗色实心盒。**关键红线**：ArkUI `HitTestMode.None` 仅跳过容器自身、不阻止默认 `HitTestMode.Default` 的子 `NodeContainer` 拦截下层兄弟节点触摸——必须同时对 `NodeContainer(flight)` 设置 `.hitTestBehavior(HitTestMode.None)`，并在着陆迁出 `flight` 槽后将其外层切换为 `Visibility.None`，否则会遮死伴随页内二级页左上角的返回按钮。
+
+### 6.2 `HdsTabs.miniBar` 坐标测量铁律（`getPositionToWindowWithTransform`）
+
+> **Warning**：`HdsTabs` 通过 C++ 渲染变换（水平 `translate`）排布 `miniBar`。调用 `ComponentUtils.getRectangleById()` 或 `FrameNode.getPositionToWindow()` **都会丢失该水平位移**（实测聊天态偏左 `225px`，动态折叠态圆球归零至 `x = 0`）。
+
+- **必须使用**：`FrameNode.getPositionToWindowWithTransform()`，并以 `uiContext.getAttachedFrameNodeById('nuonuo_shell_root')` 同步取根容器变换后窗口坐标作差，且包裹卡片起飞锚点直接由实测 Mochi 坐标经 `deriveDockCardRectFromMochi()` 反推。
+
+#### Wrong vs Correct
+
+```ts
+// ❌ Wrong: 丢失 HdsTabs.miniBar 的 C++ 水平 translate，起飞点严重偏左
+const info = uiContext.getComponentUtils().getRectangleById('nuonuo_mochi_slot_orb');
+const pos = mochiFrame.getPositionToWindow();
+
+// ✅ Correct: 包含全部祖先渲染变换的真实窗口坐标（MochiNodeBridge.measureLiveSharedMochiRelativeToRoot）
+const mochiPos = mochiFrame.getPositionToWindowWithTransform();
+const rootFrame = uiContext.getAttachedFrameNodeById('nuonuo_shell_root');
+const rootPos = rootFrame ? rootFrame.getPositionToWindowWithTransform() : { x: 0, y: 0 };
+const xVp = Number(mochiPos.x) - Number(rootPos.x);
+const yVp = Number(mochiPos.y) - Number(rootPos.y);
+```
+
+### 6.3 标题栏持久化与聊天滚动交互防闪烁
+
+- **标题栏按钮防闪烁**：`HdsNavigation.titleBar.content.stackBuilderComponent` 必须复用单一持久化 `ComponentContent`（`NuonuoTitleBarHost` + `@ObservedV2 TitleBarState`），按钮按压态采用原生 `.stateStyles({ normal, pressed })`，半模态采用双向绑定 `.bindSheet(this.threadSheetOpen!!, ...)`，禁止在 `NuonuoShell` 每次状态更新时重建 `titleBar` 组件树导致左上角 `ThreadCapsule` 点击闪烁或丢失。
+- **切会话瞬时定位最新消息**：`ChatPage` / `SideChatPage` 切换会话时，须使用 `scrollTo({ xOffset: 0, yOffset: 999999, animation: false })` 配合短促透明度遮罩渐显，禁止 `animation: true` 从消息顶部滚到底部。
+- **浮动操作钮防点击闪烁**：回到底部 `↓` 按钮的进出场 `.transition(...)` 必须挂在外层包装容器，内层 `Button` 仅承载 `.stateStyles({ pressed })` 与自动滚底锁（`scrollingToBottomAuto`），避免点击收起瞬间过渡动画与按压态互相打架。

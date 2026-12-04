@@ -104,6 +104,7 @@ export struct NuonuoShell {
   @Local private unfoldedBarSideMargin: number = 14;
   @Local private companionMounted: boolean = false;
   @Local private companionMorphProgress: number = 0;
+  @Local private mochiFlightVisible: boolean = false;
   @Local private rootWidthVp: number = 390;
   @Local private rootHeightVp: number = 844;
   @Local private rootGlobalY: number = 0;
@@ -803,6 +804,7 @@ export struct NuonuoShell {
     this.companionMounted = true;
     this.companionMorphProgress = 0;
     this.dockState.mochiMorphProgress = 0;
+    this.mochiFlightVisible = true;
     this.mochiBridge.migrateTo('flight');
   }
 
@@ -811,6 +813,7 @@ export struct NuonuoShell {
       this.startCompanionDrag(CompanionSheetTab.ACTIVITY);
     }
     if (this.mochiBridge.getActiveHost() !== 'flight') {
+      this.mochiFlightVisible = true;
       this.mochiBridge.migrateTo('flight');
     }
     const span: number = this.getCompanionDragSpanVp();
@@ -842,6 +845,7 @@ export struct NuonuoShell {
     this.morphAnimToken += 1;
     if (this.mochiBridge.getActiveHost() !== 'flight') {
       this.captureCompanionTargetMochiRect();
+      this.mochiFlightVisible = true;
       this.mochiBridge.migrateTo('flight');
     }
     const span: number = this.getCompanionDragSpanVp();
@@ -876,6 +880,7 @@ export struct NuonuoShell {
       }
       if (targetP <= 0) {
         this.mochiBridge.migrateBackToDock();
+        this.mochiFlightVisible = false;
         this.companionMounted = false;
         this.companionMorphProgress = 0;
         this.dockState.mochiMorphProgress = 0;
@@ -887,6 +892,7 @@ export struct NuonuoShell {
         this.dockState.mochiMorphProgress = 1;
         this.captureCompanionTargetMochiRect();
         this.mochiBridge.migrateTo('companion');
+        this.mochiFlightVisible = false;
       }
     };
     try {
@@ -917,6 +923,7 @@ export struct NuonuoShell {
     this.companionMounted = true;
     this.companionMorphProgress = 0;
     this.dockState.mochiMorphProgress = 0;
+    this.mochiFlightVisible = true;
     this.mochiBridge.migrateTo('flight');
     const launchToken: number = this.morphAnimToken;
     setTimeout(() => {
@@ -933,6 +940,7 @@ export struct NuonuoShell {
     }
     if (this.mochiBridge.getActiveHost() !== 'flight') {
       this.captureCompanionTargetMochiRect();
+      this.mochiFlightVisible = true;
       this.mochiBridge.migrateTo('flight');
     }
     this.animateCompanionMorphTo(0, 0);
@@ -1408,6 +1416,7 @@ export struct NuonuoShell {
           NodeContainer(this.mochiBridge.flight)
             .width(34)
             .height(34)
+            .hitTestBehavior(HitTestMode.None)
         }
         .id('nuonuo_mochi_flight_layer')
         .width(34)
@@ -1420,6 +1429,7 @@ export struct NuonuoShell {
           x: this.computeFlightMochiScale(),
           y: this.computeFlightMochiScale()
         })
+        .visibility(this.mochiFlightVisible ? Visibility.Visible : Visibility.None)
         .hitTestBehavior(HitTestMode.None)
       }
     }

@@ -1,4 +1,10 @@
-import { TicketDetail, TicketItem, TranscriptItem } from './Models';
+import {
+  TicketDetail,
+  TicketItem,
+  TicketTimelineStep,
+  TicketTimelineThought,
+  TranscriptItem
+} from './Models';
 
 export interface TimelineStepItem {
   id: string;
@@ -25,12 +31,15 @@ export interface ParsedActivityDetail {
 }
 
 /**
- * Pure formatting and transcript timeline parser for Companion Activity L1/L2/L3 views.
- * Strictly zero any/unknown; filters shell/JSON noise and avoids awkward standalone ellipsis.
+ * Thin view-model mapper for Companion Activity L1/L2/L3 views.
+ * Consumes server-computed structured timeline fields (`tickets.timeline` feature on `/v1/tickets*`)
+ * as the single source of truth, with minimal graceful degradation for older daemons.
  */
 export class ActivityTimeline {
-  public static resolveTicketIcon(ticket: TicketItem): string {
-    const kind: string = (ticket.iconKind ?? '').trim().toLowerCase();
+  public static readonly SERVER_TIMELINE_FEATURE: string = 'tickets.timeline';
+
+  public static resolveIconFromKind(iconKind: string | undefined): string {
+    const kind: string = (iconKind ?? '').trim().toLowerCase();
     if (kind === 'terminal') {
       return 'terminal';
     }
@@ -51,6 +60,14 @@ export class ActivityTimeline {
     }
     if (kind === 'check') {
       return 'circle_check';
+    }
+    return '';
+  }
+
+  public static resolveTicketIcon(ticket: TicketItem): string {
+    const mapped: string = ActivityTimeline.resolveIconFromKind(ticket.iconKind);
+    if (mapped.length > 0) {
+      return mapped;
     }
     if (ticket.currentStep !== undefined && ticket.currentStep !== null) {
       return ActivityTimeline.resolveToolIcon(ticket.currentStep.tool);
@@ -109,101 +126,136 @@ export class ActivityTimeline {
   }
 
   /**
-   * Produces a clean, complete single sentence for L1 activity cards.
-   * Strips markdown, shell commands, JSON fragments, and trailing ellipsis.
-   * Returns empty string when no meaningful natural-language line exists.
+   * Resolves the L1 activity card subtitle:
+   * - Prefers server-cleaned `ticket.cardSummary` when available.
+   * - Falls back to a lightweight first-line preview for legacy daemons without `tickets.timeline`.
    */
-  public static cleanCardSummary(raw: string): string {
-    if (!raw || raw.trim().length === 0) {
-      return '';
+  public static resolveCardSubtitle(ticket: TicketItem, serverTimelineSupported: boolean = true): string {
+    if (ticket.cardSummary !== undefined) {
+      return ticket.cardSummary.trim();
     }
-    const lines: Array<string> = raw.replace(/\r\n/g, '\n').split('\n');
-    let picked: string = '';
-    for (let i: number = 0; i < lines.length; i++) {
-      const candidate: string = ActivityTimeline.stripLineNoise(lines[i]);
-      if (candidate.length === 0) {
-        continue;
+    if (serverTimelineSupported) {
+      // Modern server intentionally omits or leaves cardSummary empty when there is no clean line
+      if (ticket.currentStep !== undefined && ticket.currentStep !== null && ticket.ended === null) {
+        return ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34);
       }
-      if (ActivityTimeline.looksLikeNoiseLine(candidate)) {
-        continue;
-      }
-      picked = candidate;
-      break;
     }
-    if (picked.length === 0) {
-      return '';
-    }
-    // Trim to the first complete sentence so cards never break into dangling ellipsis
-    const sentence: string = ActivityTimeline.extractCleanSentence(picked, 44);
-    return sentence;
-  }
-
-  /**
-   * Resolves the best clean one-liner for a TicketItem on L1 cards (never emits raw commands or ellipsis).
-   */
-  public static resolveCardSubtitle(ticket: TicketItem): string {
     if (ticket.ended !== undefined && ticket.ended !== null) {
-      const reportText: string = ticket.latestReport !== undefined && ticket.latestReport !== null
-        ? ticket.latestReport.summary
-        : '';
-      const cleanReport: string = ActivityTimeline.cleanCardSummary(reportText);
-      if (cleanReport.length > 0) {
-        return cleanReport;
+      if (ticket.latestReport !== undefined && ticket.latestReport !== null) {
+        return ActivityTimeline.firstCleanLine(ticket.latestReport.summary, 44);
       }
-      if (ticket.ended.reason && ticket.ended.reason.trim().length > 0) {
-        return ActivityTimeline.cleanCardSummary(ticket.ended.reason);
+      if (ticket.ended.reason !== undefined) {
+        return ActivityTimeline.firstCleanLine(ticket.ended.reason, 44);
       }
       return '';
     }
     if (ticket.currentStep !== undefined && ticket.currentStep !== null) {
-      const stepLabel: string = ActivityTimeline.cleanStepLabel(ticket.currentStep.label || ticket.currentStep.tool);
-      if (stepLabel.length > 0) {
-        return stepLabel;
-      }
+      return ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34);
     }
     if (ticket.latestReport !== undefined && ticket.latestReport !== null) {
-      return ActivityTimeline.cleanCardSummary(ticket.latestReport.summary);
+      return ActivityTimeline.firstCleanLine(ticket.latestReport.summary, 44);
     }
     return '';
   }
 
   public static resolveRunningProgressLine(ticket: TicketItem): string {
     const count: number = ticket.stepCount !== undefined && ticket.stepCount > 0 ? ticket.stepCount : 1;
-    const stepText: string = ticket.currentStep !== undefined && ticket.currentStep !== null
-      ? ActivityTimeline.cleanStepLabel(ticket.currentStep.label || ticket.currentStep.tool)
-      : '';
+    const stepText: string = ticket.cardSummary !== undefined && ticket.cardSummary.trim().length > 0
+      ? ticket.cardSummary.trim()
+      : (ticket.currentStep !== undefined && ticket.currentStep !== null
+        ? ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool, 34)
+        : '');
     if (stepText.length > 0) {
       return `第 ${count} 步 · ${stepText}`;
     }
     return `正在处理 · 第 ${count} 步`;
   }
 
-  public static parseTicketDetail(detail: TicketDetail): ParsedActivityDetail {
+  /**
+   * Maps `GET /v1/tickets/:id` into L2/L3 view state.
+   * Directly consumes server-computed `steps` / `thoughts` / `summaryHeadline` / `fullSummary`
+   * whenever present, falling back to minimal transcript pairing only for legacy servers.
+   */
+  public static parseTicketDetail(detail: TicketDetail, serverTimelineSupported: boolean = true): ParsedActivityDetail {
     const ticket: TicketItem = detail.ticket;
     const statusKind: string = ActivityTimeline.resolveStatusKind(ticket);
     const statusLabel: string = ActivityTimeline.resolveStatusLabel(ticket);
 
-    let fullSummary: string = '';
-    if (ticket.latestReport !== undefined && ticket.latestReport !== null &&
-      ticket.latestReport.summary.trim().length > 0) {
-      fullSummary = ticket.latestReport.summary.trim();
-    } else if (detail.reports && detail.reports.length > 0) {
-      const lastRep = detail.reports[detail.reports.length - 1];
-      if (lastRep.summary && lastRep.summary.trim().length > 0) {
-        fullSummary = lastRep.summary.trim();
+    // Primary path: consume server-structured timeline (`tickets.timeline`)
+    if (detail.steps !== undefined && (serverTimelineSupported || detail.steps.length > 0)) {
+      const fullSummary: string = ActivityTimeline.resolveFullSummary(detail);
+      const headline: string = detail.summaryHeadline !== undefined
+        ? detail.summaryHeadline.trim()
+        : (ticket.cardSummary !== undefined ? ticket.cardSummary.trim() : ActivityTimeline.firstCleanLine(fullSummary, 44));
+
+      const steps: Array<TimelineStepItem> = [];
+      for (let i: number = 0; i < detail.steps.length; i++) {
+        steps.push(ActivityTimeline.mapServerStep(detail.steps[i]));
       }
+
+      const thoughts: Array<string> = [];
+      if (detail.thoughts !== undefined) {
+        for (let i: number = 0; i < detail.thoughts.length; i++) {
+          const item: TicketTimelineThought = detail.thoughts[i];
+          const text: string = item.text.trim();
+          if (text.length > 0) {
+            thoughts.push(text);
+          }
+        }
+      }
+
+      return {
+        statusKind: statusKind,
+        statusLabel: statusLabel,
+        headline: headline,
+        fullSummary: fullSummary,
+        steps: steps,
+        thoughts: thoughts
+      };
     }
 
-    const headline: string = ActivityTimeline.cleanCardSummary(fullSummary);
+    // Legacy fallback path: minimal O(1) transcript pairing when connected to an older daemon
+    return ActivityTimeline.parseLegacyTranscript(detail, statusKind, statusLabel);
+  }
+
+  private static mapServerStep(step: TicketTimelineStep): TimelineStepItem {
+    const mappedIcon: string = ActivityTimeline.resolveIconFromKind(step.iconKind);
+    const iconName: string = mappedIcon.length > 0 ? mappedIcon : ActivityTimeline.resolveToolIcon(step.tool);
+    const durationLabel: string = step.durationMs >= 50
+      ? ActivityTimeline.formatDuration(step.durationMs)
+      : '';
+    return {
+      id: step.id,
+      callId: step.callId,
+      tool: step.tool,
+      iconName: iconName,
+      title: step.title.length > 0 ? step.title : step.tool,
+      brief: step.brief,
+      status: step.status,
+      commandOrInput: step.commandOrInput,
+      outputText: step.outputText,
+      durationLabel: durationLabel,
+      startedAt: step.startedAt,
+      finishedAt: step.finishedAt
+    };
+  }
+
+  private static parseLegacyTranscript(
+    detail: TicketDetail,
+    statusKind: string,
+    statusLabel: string
+  ): ParsedActivityDetail {
+    const ticket: TicketItem = detail.ticket;
+    const fullSummary: string = ActivityTimeline.resolveFullSummary(detail);
+    const headline: string = ActivityTimeline.firstCleanLine(fullSummary, 44);
     const steps: Array<TimelineStepItem> = [];
     const thoughts: Array<string> = [];
     const items: Array<TranscriptItem> = detail.transcript ?? [];
 
-    // Collect tool-result items indexed by callId for O(1) pairing
     const resultsByCallId: Map<string, TranscriptItem> = new Map<string, TranscriptItem>();
     for (let i: number = 0; i < items.length; i++) {
       const it: TranscriptItem = items[i];
-      if (it.kind === 'tool-result' && it.callId && it.callId.length > 0) {
+      if (it.kind === 'tool-result' && it.callId !== undefined && it.callId.length > 0) {
         resultsByCallId.set(it.callId, it);
       }
     }
@@ -213,42 +265,36 @@ export class ActivityTimeline {
       const it: TranscriptItem = items[i];
       if (it.kind === 'tool-call') {
         stepSeq += 1;
-        const callId: string = it.callId && it.callId.length > 0 ? it.callId : `step_${stepSeq}`;
+        const callId: string = it.callId !== undefined && it.callId.length > 0 ? it.callId : `step_${stepSeq}`;
         const matchedResult: TranscriptItem | undefined = resultsByCallId.get(callId);
-        const toolName: string = it.tool && it.tool.length > 0 ? it.tool : 'tool';
-        const inputText: string = ActivityTimeline.formatInputBlock(it.input);
+        const toolName: string = it.tool !== undefined && it.tool.length > 0 ? it.tool : 'tool';
+        const inputText: string = ActivityTimeline.stringifyInputFallback(it.input);
         const rawOut: string = matchedResult !== undefined && matchedResult.output !== undefined
-          ? String(matchedResult.output)
+          ? String(matchedResult.output).trim()
           : '';
         const finishedAt: number = matchedResult !== undefined ? matchedResult.at : 0;
-        const hasResult: boolean = matchedResult !== undefined;
-        const failed: boolean = hasResult && ActivityTimeline.isOutputError(rawOut);
-        const stepStatus: string = !hasResult
+        const stepStatus: string = matchedResult === undefined
           ? (detail.running ? 'running' : 'done')
-          : (failed ? 'failed' : 'done');
-
-        const title: string = ActivityTimeline.buildHumanStepTitle(toolName, it.input, stepStatus);
-        const brief: string = ActivityTimeline.buildStepBrief(toolName, it.input, rawOut, stepStatus);
+          : 'done';
         const elapsedMs: number = finishedAt > 0 && it.at > 0 ? finishedAt - it.at : 0;
-        const durationLabel: string = elapsedMs >= 50
-          ? ActivityTimeline.formatDuration(elapsedMs)
-          : '';
 
         steps.push({
-          id: it.id || `tc_${stepSeq}`,
+          id: it.id.length > 0 ? it.id : `tc_${stepSeq}`,
           callId: callId,
           tool: toolName,
           iconName: ActivityTimeline.resolveToolIcon(toolName),
-          title: title,
-          brief: brief,
+          title: toolName,
+          brief: stepStatus === 'running'
+            ? '正在等待执行结果'
+            : ActivityTimeline.firstCleanLine(rawOut || inputText, 44),
           status: stepStatus,
           commandOrInput: inputText,
-          outputText: rawOut.trim(),
-          durationLabel: durationLabel,
+          outputText: rawOut,
+          durationLabel: elapsedMs >= 50 ? ActivityTimeline.formatDuration(elapsedMs) : '',
           startedAt: it.at,
           finishedAt: finishedAt
         });
-      } else if (it.kind === 'thinking' || it.kind === 'text') {
+      } else if (it.kind === 'reasoning' || it.kind === 'thinking' || it.kind === 'text') {
         const body: string = (it.text ?? it.message ?? '').trim();
         if (body.length > 0) {
           thoughts.push(body);
@@ -256,7 +302,6 @@ export class ActivityTimeline {
       }
     }
 
-    // Fallback when a completed ticket has reports or currentStep but empty transcript
     if (steps.length === 0 && ticket.currentStep !== undefined && ticket.currentStep !== null) {
       const st: string = ticket.currentStep.status === 'failed'
         ? 'failed'
@@ -266,7 +311,7 @@ export class ActivityTimeline {
         callId: 'current',
         tool: ticket.currentStep.tool || 'worker',
         iconName: ActivityTimeline.resolveToolIcon(ticket.currentStep.tool || ''),
-        title: ActivityTimeline.cleanStepLabel(ticket.currentStep.label || ticket.currentStep.tool || '执行步骤'),
+        title: ActivityTimeline.firstCleanLine(ticket.currentStep.label || ticket.currentStep.tool || '执行步骤', 34),
         brief: headline,
         status: st,
         commandOrInput: ticket.currentStep.label || '',
@@ -287,302 +332,67 @@ export class ActivityTimeline {
     };
   }
 
-  private static stripLineNoise(line: string): string {
-    let s: string = line.trim();
-    if (s.length === 0) {
-      return '';
+  private static resolveFullSummary(detail: TicketDetail): string {
+    if (detail.fullSummary !== undefined && detail.fullSummary.trim().length > 0) {
+      return detail.fullSummary.trim();
     }
-    // Strip markdown heading/list/quote markers and inline marks
-    s = s.replace(/^#{1,6}\s+/, '');
-    s = s.replace(/^[-*•>]\s+/, '');
-    s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
-    s = s.replace(/__([^_]+)__/g, '$1');
-    s = s.replace(/`([^`]+)`/g, '$1');
-    // Remove trailing ellipsis / dots
-    s = s.replace(/(\.{2,}|…+)\s*$/g, '').trim();
-    return s;
-  }
-
-  private static looksLikeNoiseLine(line: string): boolean {
-    if (line.length === 0) {
-      return true;
+    const ticket: TicketItem = detail.ticket;
+    if (ticket.latestReport !== undefined && ticket.latestReport !== null &&
+      ticket.latestReport.summary.trim().length > 0) {
+      return ticket.latestReport.summary.trim();
     }
-    if (/^[-=_*|`~.\s…]+$/.test(line)) {
-      return true;
-    }
-    if (/^[}\],;]+$/.test(line)) {
-      return true;
-    }
-    if (/^"[^"]+"\s*:/.test(line)) {
-      return true;
-    }
-    if (/^={2,}\s*.*\s*={2,}$/.test(line) || /^={3,}/.test(line)) {
-      return true;
-    }
-    if (line.startsWith('{') || line.startsWith('[') || line.startsWith('```') || line.startsWith('|')) {
-      return true;
-    }
-    if (line.startsWith('已运行 ') || line.startsWith('echo ') || line.startsWith('curl ') ||
-      line.startsWith('$ ') || line.startsWith('/opt/') || line.startsWith('/usr/')) {
-      return true;
-    }
-    return false;
-  }
-
-  private static extractCleanSentence(text: string, maxLen: number): string {
-    const clean: string = text.replace(/\s+/g, ' ').trim();
-    // Try natural sentence delimiters first
-    const delims: Array<string> = ['。', '！', '？', '；', '. ', '! ', '? '];
-    let firstEnd: number = -1;
-    for (let i: number = 0; i < delims.length; i++) {
-      const idx: number = clean.indexOf(delims[i]);
-      if (idx > 0 && (firstEnd < 0 || idx < firstEnd)) {
-        firstEnd = idx + (delims[i].length === 1 ? 1 : 0);
+    if (detail.reports && detail.reports.length > 0) {
+      for (let i: number = 0; i < detail.reports.length; i++) {
+        const summary: string = detail.reports[i].summary.trim();
+        if (summary.length > 0) {
+          return summary;
+        }
       }
     }
-    if (firstEnd > 0 && firstEnd <= maxLen) {
-      return clean.substring(0, firstEnd).trim();
-    }
-    if (clean.length <= maxLen) {
-      return clean;
-    }
-    // Cut at a natural comma/space boundary without emitting ugly ellipsis
-    const slice: string = clean.substring(0, maxLen);
-    const breakChars: Array<string> = ['，', '、', ',', ' '];
-    let bestCut: number = -1;
-    for (let i: number = 0; i < breakChars.length; i++) {
-      const idx: number = slice.lastIndexOf(breakChars[i]);
-      if (idx >= 12 && idx > bestCut) {
-        bestCut = idx;
-      }
-    }
-    if (bestCut >= 12) {
-      return slice.substring(0, bestCut).trim();
-    }
-    return slice.trim();
+    return '';
   }
 
-  private static cleanStepLabel(raw: string): string {
-    let s: string = raw.replace(/\s+/g, ' ').trim();
-    s = s.replace(/(\.{2,}|…+)\s*$/g, '').trim();
-    if (s.startsWith('已运行 ')) {
-      const cmd: string = s.substring(4).trim();
-      if (cmd.indexOf('curl') >= 0 || cmd.indexOf('ping') >= 0) {
-        return '执行网络诊断命令';
-      }
-      if (cmd.length > 26) {
-        return '执行终端命令';
-      }
-      return `运行 ${cmd}`;
-    }
-    if (s.length > 34) {
-      return ActivityTimeline.extractCleanSentence(s, 34);
-    }
-    return s;
-  }
-
-  private static extractInputString(input: Object | undefined, field: string): string {
+  private static stringifyInputFallback(input: Object | undefined): string {
     if (input === undefined || input === null) {
       return '';
     }
     try {
       const map: Record<string, Object> = input as Record<string, Object>;
-      const val: Object | undefined = map[field];
-      if (typeof val === 'string') {
-        return val.trim();
+      const keys: Array<string> = ['command', 'path', 'url', 'query', 'summary'];
+      for (let i: number = 0; i < keys.length; i++) {
+        const val: Object | undefined = map[keys[i]];
+        if (typeof val === 'string' && val.trim().length > 0) {
+          return val.trim();
+        }
       }
-      if (typeof val === 'number' || typeof val === 'boolean') {
-        return String(val);
-      }
+      const text: string = JSON.stringify(input, null, 2);
+      return text === '{}' || text === 'null' ? '' : text;
     } catch (err) {
       return '';
+    }
+  }
+
+  private static firstCleanLine(raw: string, maxLen: number): string {
+    if (!raw || raw.trim().length === 0) {
+      return '';
+    }
+    const lines: Array<string> = raw.replace(/\r\n/g, '\n').split('\n');
+    for (let i: number = 0; i < lines.length; i++) {
+      const line: string = lines[i].trim().replace(/^#{1,6}\s+/, '').replace(/(\.{2,}|…+)\s*$/g, '').trim();
+      if (line.length === 0 || line.startsWith('```') || line.startsWith('{') || line.startsWith('[')) {
+        continue;
+      }
+      const compact: string = line.replace(/\s+/g, ' ');
+      return compact.length <= maxLen ? compact : compact.substring(0, maxLen).trim();
     }
     return '';
   }
 
-  private static formatInputBlock(input: Object | undefined): string {
-    if (input === undefined || input === null) {
-      return '';
-    }
-    const cmd: string = ActivityTimeline.extractInputString(input, 'command');
-    if (cmd.length > 0) {
-      return cmd;
-    }
-    const filePath: string = ActivityTimeline.extractInputString(input, 'path');
-    if (filePath.length > 0) {
-      return filePath;
-    }
-    const url: string = ActivityTimeline.extractInputString(input, 'url');
-    if (url.length > 0) {
-      return url;
-    }
-    const query: string = ActivityTimeline.extractInputString(input, 'query');
-    if (query.length > 0) {
-      return query;
-    }
-    const summary: string = ActivityTimeline.extractInputString(input, 'summary');
-    if (summary.length > 0) {
-      return summary;
-    }
-    try {
-      const text: string = JSON.stringify(input, null, 2);
-      if (text === '{}' || text === 'null') {
-        return '';
-      }
-      return text;
-    } catch (err) {
-      return '';
-    }
-  }
-
-  private static extractShellBannerLabels(cmd: string): Array<string> {
-    const labels: Array<string> = [];
-    const seen: Set<string> = new Set<string>();
-    const re: RegExp = /echo\s+["']={2,}\s*([^="'\n]+?)\s*={2,}["']/g;
-    let match: RegExpExecArray | null = re.exec(cmd);
-    while (match !== null && labels.length < 3) {
-      const label: string = (match[1] ?? '').trim();
-      if (label.length > 0 && !seen.has(label)) {
-        seen.add(label);
-        labels.push(label);
-      }
-      match = re.exec(cmd);
-    }
-    return labels;
-  }
-
-  private static pickFirstRealCommandLine(cmd: string): string {
-    const lines: Array<string> = cmd.replace(/\r\n/g, '\n').split('\n');
-    for (let i: number = 0; i < lines.length; i++) {
-      const s: string = lines[i].trim();
-      if (s.length === 0 || s.startsWith('#') || s === 'set -e' || s === 'set -euo pipefail') {
-        continue;
-      }
-      return s;
-    }
-    return cmd.trim();
-  }
-
-  private static buildHumanStepTitle(toolName: string, input: Object | undefined, status: string): string {
-    const t: string = toolName.trim().toLowerCase();
-    const cmd: string = ActivityTimeline.extractInputString(input, 'command');
-    const pathStr: string = ActivityTimeline.extractInputString(input, 'path');
-    const urlStr: string = ActivityTimeline.extractInputString(input, 'url');
-    const queryStr: string = ActivityTimeline.extractInputString(input, 'query');
-
-    if (t === 'report' || t === 'finish' || t === 'complete') {
-      return '整理并提交执行总结';
-    }
-    if (t === 'shell' || t === 'exec' || t === 'bash' || t.startsWith('job_')) {
-      if (cmd.length > 0) {
-        const banners: Array<string> = ActivityTimeline.extractShellBannerLabels(cmd);
-        if (banners.length === 1) {
-          const prefix: string = status === 'running' ? '正在检查：' : (status === 'failed' ? '检查异常：' : '检查：');
-          return `${prefix}${banners[0]}`;
-        }
-        if (banners.length >= 2) {
-          const suffix: string = banners.length > 2 ? '等' : '';
-          const prefix: string = status === 'running' ? '正在诊断：' : (status === 'failed' ? '诊断异常：' : '诊断：');
-          return `${prefix}${banners[0]}、${banners[1]}${suffix}`;
-        }
-        const firstLine: string = ActivityTimeline.pickFirstRealCommandLine(cmd);
-        const prefix: string = status === 'running' ? '正在执行：' : (status === 'failed' ? '执行失败：' : '执行命令：');
-        return `${prefix}${ActivityTimeline.extractCleanSentence(firstLine, 32)}`;
-      }
-      return status === 'running' ? '正在执行终端命令' : '执行终端命令';
-    }
-    if (t.indexOf('read') >= 0 && pathStr.length > 0) {
-      return `读取 ${ActivityTimeline.basename(pathStr)}`;
-    }
-    if ((t.indexOf('write') >= 0 || t.indexOf('edit') >= 0) && pathStr.length > 0) {
-      return `更新 ${ActivityTimeline.basename(pathStr)}`;
-    }
-    if (t.indexOf('search') >= 0 && queryStr.length > 0) {
-      return `检索：${ActivityTimeline.extractCleanSentence(queryStr, 28)}`;
-    }
-    if ((t.indexOf('fetch') >= 0 || t.indexOf('browser') >= 0) && urlStr.length > 0) {
-      return `访问 ${ActivityTimeline.shortHost(urlStr)}`;
-    }
-    if (t === 'remember') {
-      return '整理并记录记忆';
-    }
-    if (t === 'update_my_settings') {
-      return '调整助理与偏好设置';
-    }
-    if (t === 'schedule_routine' || t === 'update_routine') {
-      return '配置例行任务';
-    }
-    return toolName;
-  }
-
-  private static buildStepBrief(toolName: string, input: Object | undefined, rawOutput: string, status: string): string {
-    if (status === 'running') {
-      return '正在等待执行结果';
-    }
-    const t: string = toolName.trim().toLowerCase();
-    if (t === 'report' || t === 'finish' || t === 'complete') {
-      const summary: string = ActivityTimeline.extractInputString(input, 'summary');
-      const cleanSummary: string = ActivityTimeline.cleanCardSummary(summary);
-      if (cleanSummary.length > 0) {
-        return cleanSummary;
-      }
-      return '已完成阶段总结汇报';
-    }
-    const cleanOut: string = ActivityTimeline.cleanCardSummary(rawOutput);
-    if (cleanOut.length > 0) {
-      return cleanOut;
-    }
-    if (status === 'failed') {
-      return '执行返回异常，点击查看完整输出';
-    }
-    const pathStr: string = ActivityTimeline.extractInputString(input, 'path');
-    if (pathStr.length > 0) {
-      return pathStr;
-    }
-    const urlStr: string = ActivityTimeline.extractInputString(input, 'url');
-    if (urlStr.length > 0) {
-      return urlStr;
-    }
-    if (rawOutput.trim().length > 0) {
-      return `已完成 ${toolName}，点击查看完整返回`;
-    }
-    return '已完成';
-  }
-
-  private static isOutputError(rawOutput: string): boolean {
-    const s: string = rawOutput.trim();
-    if (s.length === 0) {
-      return false;
-    }
-    if (s.indexOf('"ok":false') >= 0 || s.indexOf('"ok": false') >= 0) {
-      return true;
-    }
-    if (/退出码\s+(?!0\b)-?\d+/.test(s) || /exit\s*code\s*[:=]?\s*(?!0\b)-?\d+/i.test(s)) {
-      return true;
-    }
-    if (/^(Error:|Failed\b)/i.test(s)) {
-      return true;
-    }
-    return false;
-  }
-
-  private static formatDuration(ms: number): string {
+  public static formatDuration(ms: number): string {
     if (ms < 1000) {
       return `${Math.max(1, Math.round(ms))} ms`;
     }
     const sec: number = Math.round(ms / 100) / 10;
     return `${sec} s`;
-  }
-
-  private static basename(p: string): string {
-    const clean: string = p.replace(/\/+$/, '');
-    const idx: number = clean.lastIndexOf('/');
-    return idx >= 0 && idx < clean.length - 1 ? clean.substring(idx + 1) : clean;
-  }
-
-  private static shortHost(rawUrl: string): string {
-    const stripped: string = rawUrl.replace(/^https?:\/\//i, '');
-    const slash: number = stripped.indexOf('/');
-    return slash > 0 ? stripped.substring(0, slash) : stripped;
   }
 }

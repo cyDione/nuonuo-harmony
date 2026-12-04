@@ -8,7 +8,8 @@
 - **401 自动单飞重试**：`authorizedJson`、`authorizedBinary`、`uploadFile` 在发包前检查 `!hasSessionToken()`，收到 `401` 后调用 `refreshSingleFlight()` 并重试一次。
 - **HarmonyOS API 12–22 `PATCH` 降级兼容**：发送 `method: PUT` + `customMethod: 'PATCH'`；若系统忽略 `customMethod` 导致服务端返回 `404`/`405` 或底层抛错 `401`，自动回退为 `POST` + `X-HTTP-Method-Override: PATCH`（与服务端 `apps/daemon/src/app.ts` 对应）。
 - **附件上传**：通过 `buildMultipartBody()` 手动构造二进制 `multipart/form-data` 提交至 `POST /v1/uploads`。
-- **能力范围现状**：已覆盖 ~70 个 `/v1/*` 端点及 `/v1/speech`（经 `TtsPlayer` `@kit.MediaKit` `AVPlayer` 播放）；`/v1/transcribe`（语音听写）尚未接入客户端（`module.json5` 未申请麦克风权限）。
+- **能力范围现状**：已覆盖全部核心 `/v1/*` 端点、`/v1/speech`（经 `TtsPlayer` `@kit.MediaKit` `AVPlayer` 播放）以及 `/v1/transcribe`（经 `VoiceRecorder` API 26 降噪录音 + `module.json5` `ohos.permission.MICROPHONE` 权限直发）。
+- **活动时间线能力协商（`tickets.timeline`）**：`ActivityTimeline` 通过 `SessionStore.hasFeature('tickets.timeline')` 与响应字段存在性优先直读服务端下发的 `ticket.cardSummary` 及 `detail.steps` / `detail.thoughts` / `detail.summaryHeadline` / `detail.fullSummary`，仅在连接旧版未升级服务端时执行极简 `transcript` 降级映射，严禁在客户端重写业务级工具日志解析或 shell 横幅正则。
 
 ## 2. SSE 实时流与防截断解码（`SseParser.ets` + `NuonuoClient.ets`）
 

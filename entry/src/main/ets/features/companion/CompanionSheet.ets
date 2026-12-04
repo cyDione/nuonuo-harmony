@@ -377,9 +377,15 @@ export struct CompanionSheet {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      // Clean noise-free single sentence (rendered only when meaningful; zero dangling ellipsis)
-      if (ActivityTimeline.resolveCardSubtitle(ticket).length > 0) {
-        Text(ActivityTimeline.resolveCardSubtitle(ticket))
+      // Clean noise-free single sentence (server `cardSummary` first, graceful fallback for legacy daemons)
+      if (ActivityTimeline.resolveCardSubtitle(
+        ticket,
+        this.session.hasFeature(ActivityTimeline.SERVER_TIMELINE_FEATURE)
+      ).length > 0) {
+        Text(ActivityTimeline.resolveCardSubtitle(
+          ticket,
+          this.session.hasFeature(ActivityTimeline.SERVER_TIMELINE_FEATURE)
+        ))
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
           .fontColor(this.theme.textSecondary)
