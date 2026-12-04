@@ -294,7 +294,9 @@ export struct ChatPage {
     .height('100%')
     .padding({ top: this.topContentPadding - 6, bottom: this.resolveStreamBottomPadding() })
     .backgroundColor(this.theme.canvas)
-    .border({ width: { right: 0.65 }, color: this.theme.hairline })
+    .onAreaChange((_oldVal: Area, newVal: Area) => {
+      this.winUtil.setChatSideBarWidth(Number(newVal.width));
+    })
   }
 
   build() {
@@ -308,8 +310,8 @@ export struct ChatPage {
         },
         sideBarContainerType: SideBarContainerType.Embed,
         sideBarWidth: 256,
-        minSideBarWidth: 240,
-        maxSideBarWidth: 300,
+        minSideBarWidth: 252,
+        maxSideBarWidth: 340,
         minContentWidth: 360,
         autoHide: false,
         isSideBarBlur: false,

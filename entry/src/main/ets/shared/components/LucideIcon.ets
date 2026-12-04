@@ -53,6 +53,7 @@ export struct LucideIcon {
   @Require @Param name: string;
   @Param iconSize: number = 20;
   @Param tintColor: string = '';
+  @Param animateTint: boolean = false;
 
   build() {
     Image(resolveLucideResource(this.name))
@@ -61,6 +62,7 @@ export struct LucideIcon {
       .objectFit(ImageFit.Contain)
       .supportSvg2(false)
       .fillColor(this.tintColor.length > 0 ? this.tintColor : this.theme.textPrimary)
+      .animation(this.animateTint ? { duration: 200, curve: Curve.FastOutSlowIn } : undefined)
       .draggable(false)
   }
 }

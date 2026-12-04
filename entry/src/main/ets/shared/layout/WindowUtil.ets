@@ -24,6 +24,7 @@ export class WindowUtil {
   @Trace public keyboardDurationMs: number = 220;
   @Trace public isKeyboardOpen: boolean = false;
   @Trace public isSystemDark: boolean = false;
+  @Trace public chatSideBarWidthVp: number = 256;
 
   private mainWindow: window.Window | null = null;
   private uiContext: UIContext | null = null;
@@ -37,6 +38,16 @@ export class WindowUtil {
 
   public updateColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): void {
     this.isSystemDark = colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
+
+  public setChatSideBarWidth(widthVp: number): void {
+    if (!Number.isFinite(widthVp) || widthVp < 200 || widthVp > 480) {
+      return;
+    }
+    const rounded: number = Math.round(widthVp * 10) / 10;
+    if (Math.abs(this.chatSideBarWidthVp - rounded) >= 0.5) {
+      this.chatSideBarWidthVp = rounded;
+    }
   }
 
   public attachWindow(win: window.Window): void {
