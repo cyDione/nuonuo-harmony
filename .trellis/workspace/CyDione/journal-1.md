@@ -104,3 +104,25 @@ Built NuonuoMotion API 26 token system with reduceMotion, ClickEffect, UIUtils.a
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: HDS MiniBar Stretch, Conversation Stop, Mochi Voice Hold & Zero-Jump Tab Capsule
+<!-- trellis-session: v=2 fp=03fc7a376e2d0b20 -->
+
+**Date**: 2026-12-04
+**Task**: HDS MiniBar Stretch, Conversation Stop, Mochi Voice Hold & Zero-Jump Tab Capsule
+**Branch**: `feat/v2-hds-redesign`
+
+### Summary
+
+Extended native HdsTabs miniBar composer to right screen edge with focus stretch, added 1:1 40vp Mochi-matched conversation stop button with graceful fallback, moved hold-to-record voice input onto Mochi to preserve native TextInput context menu, and eliminated tab capsule jumps when switching from Chat to Feed/Plan.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ee620a7` | feat(shell,chat): unify HDS miniBar composer, conversation stop, Mochi voice hold, and zero-jump tab switches |
+
+### Status
+
+[OK] **Completed**
