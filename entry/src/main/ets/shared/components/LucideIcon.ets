@@ -9,6 +9,7 @@ export function resolveLucideResource(name: string): Resource {
   const key: string = name.trim().toLowerCase().replace(/-/g, '_');
   switch (key) {
     case 'activity': return $r('app.media.ic_lucide_activity');
+    case 'arrow_down': return $r('app.media.ic_lucide_arrow_down');
     case 'arrow_up': return $r('app.media.ic_lucide_arrow_up');
     case 'bell': return $r('app.media.ic_lucide_bell');
     case 'book_open': return $r('app.media.ic_lucide_book_open');

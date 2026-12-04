@@ -28,7 +28,7 @@ import { AppRouter } from '../../core/router/AppRouter';
 import { ChatStore } from '../../core/store/ChatStore';
 import { MiniBarMode, SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
-import { LucideIcon, resolveLucideResource } from '../../shared/components/LucideIcon';
+import { resolveLucideResource } from '../../shared/components/LucideIcon';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import {
@@ -61,11 +61,14 @@ import {
 } from '../settings/SettingsDetailPages';
 import { SettingsHubPage } from '../settings/SettingsHubPage';
 import { ConnectServerDestination } from '../welcome/ConnectServerView';
+import { MeasuredRectVp, MochiNodeBridge } from './MochiNodeBridge';
 import {
-  COMPANION_GEOMETRY_ID,
+  MochiAnchorRect,
   MochiDockState,
   NuonuoTabItem,
-  buildMochiMiniBarHost
+  TitleBarState,
+  buildMochiMiniBarHost,
+  buildNuonuoTitleBarHost
 } from './NuonuoDockViews';
 
 /**
@@ -90,7 +93,6 @@ export struct NuonuoShell {
 
   @Local private currentTabIndex: number = RootTab.CHAT as number;
   @Local private tabTransitionDir: number = 1;
-  @Local private pressedActionKey: string = '';
   @Local private threadSheetOpen: boolean = false;
   @Local private materialLevel: hdsMaterial.MaterialLevel = hdsMaterial.MaterialLevel.ADAPTIVE;
   @Local private miniBarExpandedVisual: boolean = true;
@@ -100,16 +102,32 @@ export struct NuonuoShell {
   @Local private creatingSideChat: boolean = false;
   @Local private unfoldedLargeMiniBarWidth: number = 640;
   @Local private unfoldedBarSideMargin: number = 14;
+  @Local private companionMounted: boolean = false;
+  @Local private companionMorphProgress: number = 0;
+  @Local private rootWidthVp: number = 390;
+  @Local private rootHeightVp: number = 844;
+  @Local private rootGlobalY: number = 0;
 
   private readonly tabsController: HdsTabsController = new HdsTabsController();
   private readonly chatScroller: Scroller = new Scroller();
   private readonly feedScroller: Scroller = new Scroller();
   private readonly planScroller: Scroller = new Scroller();
   private readonly dockState: MochiDockState = new MochiDockState();
+  private readonly titleBarState: TitleBarState = new TitleBarState();
+  private readonly mochiBridge: MochiNodeBridge = new MochiNodeBridge();
   private miniBarContent: ComponentContent<Object> | null = null;
+  private titleBarContent: ComponentContent<Object> | null = null;
   private snackBar: HdsSnackBar | null = null;
   private dockAnimator: AnimatorResult | null = null;
   private dockVoiceTouchStartY: number = 0;
+  private rootGlobalX: number = 0;
+  private mochiAnchor: MochiAnchorRect = { x: 320, y: 760, width: 40, height: 40, radius: 20, fromWindow: false };
+  private hasMeasuredMochiAnchor: boolean = false;
+  private originMochiRect: MeasuredRectVp = { x: 326, y: 562, width: 28, height: 28, radius: 14 };
+  private originCardRect: MeasuredRectVp = { x: 320, y: 556, width: 40, height: 40, radius: 20 };
+  private targetMochiRect: MeasuredRectVp = { x: 18, y: 11, width: 34, height: 34, radius: 17 };
+  private hasMeasuredTargetMochi: boolean = false;
+  private morphAnimToken: number = 0;
 
   aboutToAppear(): void {
     try {
@@ -128,12 +146,14 @@ export struct NuonuoShell {
       this.snackBar = null;
     }
     this.initDockBridge();
+    this.initTitleBarBridge();
     this.syncDockGeometry(this.currentTabIndex, false);
     this.syncMiniBarExpansion();
   }
 
   aboutToDisappear(): void {
     this.stopDockAnimator();
+    this.mochiBridge.dispose();
     if (this.miniBarContent !== null) {
       try {
         this.miniBarContent.dispose();
@@ -142,9 +162,60 @@ export struct NuonuoShell {
       }
       this.miniBarContent = null;
     }
+    if (this.titleBarContent !== null) {
+      try {
+        this.titleBarContent.dispose();
+      } catch (err) {
+        // ignore
+      }
+      this.titleBarContent = null;
+    }
+  }
+
+  private initTitleBarBridge(): void {
+    this.titleBarState.theme = this.theme;
+    this.titleBarState.currentTabIndex = this.currentTabIndex;
+    this.titleBarState.tabTransitionDir = this.tabTransitionDir;
+    this.titleBarState.creatingSideChat = this.creatingSideChat;
+    this.titleBarState.onCreateSideChat = () => {
+      this.createAndOpenSideChatFromBar();
+    };
+    this.titleBarState.onOpenThreadSheet = () => {
+      this.openThreadSheet();
+    };
+    try {
+      this.titleBarContent = new ComponentContent<Object>(
+        this.getUIContext(),
+        wrapBuilder<[Object]>(buildNuonuoTitleBarHost),
+        this.titleBarState
+      );
+    } catch (err) {
+      this.titleBarContent = null;
+    }
+  }
+
+  private openThreadSheet(): void {
+    if (this.winUtil.isKeyboardOpen) {
+      try {
+        this.getUIContext().getFocusController().clearFocus();
+      } catch (err) {
+        // ignore
+      }
+    }
+    if (this.threadSheetOpen) {
+      // Recover if a prior dismiss transition left the flag stale
+      this.threadSheetOpen = false;
+      setTimeout(() => {
+        this.threadSheetOpen = true;
+      }, 32);
+      return;
+    }
+    this.threadSheetOpen = true;
   }
 
   private initDockBridge(): void {
+    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
+    this.dockState.mochiBridge = this.mochiBridge;
     this.dockState.theme = this.theme;
     this.dockState.currentTabIndex = this.currentTabIndex;
     this.dockState.miniBarExpandedVisual = this.miniBarExpandedVisual;
@@ -163,6 +234,19 @@ export struct NuonuoShell {
     };
     this.dockState.onOpenCompanion = (tab: CompanionSheetTab) => {
       this.openCompanionWithMorph(tab);
+    };
+    this.dockState.onUpdateMochiAnchor = (rect: MochiAnchorRect) => {
+      this.mochiAnchor = rect;
+      this.hasMeasuredMochiAnchor = true;
+    };
+    this.dockState.onCompanionDragStart = (tab: CompanionSheetTab) => {
+      this.startCompanionDrag(tab);
+    };
+    this.dockState.onCompanionDragMove = (dyUpVp: number) => {
+      this.updateCompanionDrag(dyUpVp);
+    };
+    this.dockState.onCompanionDragEnd = (dyUpVp: number, velocityUpVpSec: number) => {
+      this.finishCompanionDrag(dyUpVp, velocityUpVpSec);
     };
     this.dockState.onExpandFromOrb = () => {
       this.expandMiniBarFromOrb();
@@ -184,6 +268,13 @@ export struct NuonuoShell {
   @Monitor('theme')
   onThemeChanged(): void {
     this.dockState.theme = this.theme;
+    this.titleBarState.theme = this.theme;
+    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
+  }
+
+  @Monitor('session.mochiStatus', 'session.reduceMotion')
+  onMochiVisualStateChanged(): void {
+    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
   }
 
   private stopDockAnimator(): void {
@@ -400,10 +491,13 @@ export struct NuonuoShell {
         // ignore
       }
     }
-    this.tabTransitionDir = targetIndex >= this.currentTabIndex ? 1 : -1;
+    const dir: number = targetIndex >= this.currentTabIndex ? 1 : -1;
+    this.tabTransitionDir = dir;
+    this.titleBarState.tabTransitionDir = dir;
     const applyState = (): void => {
       this.currentTabIndex = targetIndex;
       this.dockState.currentTabIndex = targetIndex;
+      this.titleBarState.currentTabIndex = targetIndex;
       this.session.activeTab = targetIndex as RootTab;
       this.chatTabExpandedByUser = false;
       this.miniBarUserExpanded = false;
@@ -537,40 +631,380 @@ export struct NuonuoShell {
     }
   }
 
-  private openCompanionWithMorph(tab: CompanionSheetTab = CompanionSheetTab.ACTIVITY): void {
-    if (this.session.companionSheetOpen) {
-      return;
-    }
-    try {
-      this.getUIContext().animateTo(
-        this.session.reduceMotion
-          ? { duration: 180, curve: Curve.EaseOut }
-          : { curve: curves.interpolatingSpring(0, 1, 260, 30) },
-        () => {
-          this.session.openCompanion(tab);
-        }
-      );
-    } catch (err) {
-      this.session.openCompanion(tab);
+  @Monitor('session.companionSheetOpen')
+  onExternalCompanionToggle(): void {
+    if (!this.session.companionSheetOpen && this.companionMounted && this.companionMorphProgress >= 0.99) {
+      this.mochiBridge.migrateBackToDock();
+      this.companionMounted = false;
+      this.companionMorphProgress = 0;
+      this.dockState.mochiMorphProgress = 0;
     }
   }
 
-  private closeCompanionWithMorph(): void {
+  private getShellWidthVp(): number {
+    return this.rootWidthVp > 100 ? this.rootWidthVp : Math.max(320, this.winUtil.windowWidthVp);
+  }
+
+  private getShellHeightVp(): number {
+    return this.rootHeightVp > 100 ? this.rootHeightVp : Math.max(480, this.winUtil.windowHeightVp);
+  }
+
+  private getPageTopInWindowVp(): number {
+    if (this.rootGlobalY > 1) {
+      return this.rootGlobalY;
+    }
+    const diff: number = this.winUtil.windowHeightVp - this.getShellHeightVp();
+    return diff > 1 && diff < 120 ? diff : 0;
+  }
+
+  private getFullScreenHeightVp(): number {
+    return this.getShellHeightVp() + this.getPageTopInWindowVp();
+  }
+
+  private getCompanionDragSpanVp(): number {
+    return Math.max(250, Math.min(420, this.getFullScreenHeightVp() * 0.46));
+  }
+
+  private resolveMochiOriginRect(): MochiAnchorRect {
+    const shellW: number = this.getShellWidthVp();
+    const shellH: number = this.getShellHeightVp();
+    if (this.hasMeasuredMochiAnchor && this.mochiAnchor.width >= 16 && this.mochiAnchor.height >= 16) {
+      const originOffsetY: number = this.mochiAnchor.fromWindow ? this.getPageTopInWindowVp() : this.rootGlobalY;
+      const localX: number = Math.max(0, Math.min(shellW - this.mochiAnchor.width, this.mochiAnchor.x - this.rootGlobalX));
+      const localY: number = Math.max(0, Math.min(shellH - this.mochiAnchor.height, this.mochiAnchor.y - originOffsetY));
+      return {
+        x: localX,
+        y: localY,
+        width: this.mochiAnchor.width,
+        height: this.mochiAnchor.height,
+        radius: this.mochiAnchor.radius,
+        fromWindow: false
+      };
+    }
+    const bottomMargin: number = Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp));
+    return {
+      x: Math.max(14, shellW - 64),
+      y: Math.max(80, shellH - bottomMargin - 48),
+      width: 40,
+      height: 40,
+      radius: 20,
+      fromWindow: false
+    };
+  }
+
+  private captureDockStartRects(): void {
+    const uiCtx = this.getUIContext();
+    const host: string = this.mochiBridge.getActiveHost();
+    const isInDock: boolean = host !== 'flight' && host !== 'companion';
+
+    if (isInDock) {
+      const liveMochi: MeasuredRectVp | null = this.mochiBridge.measureLiveSharedMochiRelativeToRoot(
+        uiCtx,
+        'nuonuo_shell_root'
+      );
+      if (liveMochi !== null && liveMochi.y > 100) {
+        this.originMochiRect = liveMochi;
+        const fallbackCard: MochiAnchorRect = this.resolveMochiOriginRect();
+        this.originCardRect = this.mochiBridge.deriveDockCardRectFromMochi(liveMochi, fallbackCard.width);
+        return;
+      }
+    }
+
+    // When already in Companion/flight (e.g. closing), or if dock node wasn't measured yet,
+    // use TouchEvent/Area-backed resolveMochiOriginRect() (which is in true window/page coords).
+    const fallbackCard: MochiAnchorRect = this.resolveMochiOriginRect();
+    const mochiSz: number = this.mochiBridge.getActiveDockMochiSize();
+    this.originCardRect = {
+      x: fallbackCard.x,
+      y: fallbackCard.y,
+      width: fallbackCard.width,
+      height: fallbackCard.height,
+      radius: fallbackCard.radius
+    };
+    const dockSlot: string = this.mochiBridge.getActiveDockSlot();
+    if (dockSlot === 'dock_chat' || dockSlot === 'dock_orb') {
+      this.originMochiRect = {
+        x: this.originCardRect.x + (this.originCardRect.width - mochiSz) / 2,
+        y: this.originCardRect.y + (this.originCardRect.height - mochiSz) / 2,
+        width: mochiSz,
+        height: mochiSz,
+        radius: mochiSz / 2
+      };
+    } else {
+      this.originMochiRect = {
+        x: this.originCardRect.x + 10,
+        y: this.originCardRect.y + (this.originCardRect.height - mochiSz) / 2,
+        width: mochiSz,
+        height: mochiSz,
+        radius: mochiSz / 2
+      };
+    }
+  }
+
+  private resolveTargetMochiRect(): MeasuredRectVp {
+    if (this.hasMeasuredTargetMochi && this.targetMochiRect.width >= 20) {
+      return this.targetMochiRect;
+    }
+    const topBleed: number = this.getPageTopInWindowVp();
+    const topPad: number = Math.max(12, Math.max(this.winUtil.topSafeAreaVp, topBleed) + 8);
+    // CompanionSheet top bar: left padding 16vp + 2vp centering inside 38x38 Stack; top aligned vertically in 40vp Row
+    const localTop: number = -topBleed + topPad + 3;
+    return {
+      x: 18,
+      y: Math.max(6, localTop),
+      width: 34,
+      height: 34,
+      radius: 17
+    };
+  }
+
+  private captureCompanionTargetMochiRect(): void {
+    const uiCtx = this.getUIContext();
+    if (this.mochiBridge.getActiveHost() === 'companion') {
+      const liveTarget: MeasuredRectVp | null = this.mochiBridge.measureLiveSharedMochiRelativeToRoot(
+        uiCtx,
+        'nuonuo_shell_root'
+      );
+      if (liveTarget !== null && liveTarget.width >= 28 && liveTarget.width <= 42) {
+        this.targetMochiRect = liveTarget;
+        this.hasMeasuredTargetMochi = true;
+        return;
+      }
+    }
+    const measured: MeasuredRectVp | null = MochiNodeBridge.measureRectRelativeToRoot(
+      uiCtx,
+      'nuonuo_companion_mochi_slot',
+      'nuonuo_shell_root',
+      17
+    );
+    if (measured !== null && measured.width >= 28 && measured.width <= 42) {
+      this.targetMochiRect = measured;
+      this.hasMeasuredTargetMochi = true;
+    }
+  }
+
+  private dismissKeyboardForCompanion(): void {
+    if (this.winUtil.isKeyboardOpen) {
+      try {
+        this.getUIContext().getFocusController().clearFocus();
+      } catch (err) {
+        // ignore
+      }
+    }
+  }
+
+  private startCompanionDrag(tab: CompanionSheetTab = CompanionSheetTab.ACTIVITY): void {
+    this.morphAnimToken += 1;
+    this.dismissKeyboardForCompanion();
+    this.captureDockStartRects();
     if (!this.session.companionSheetOpen) {
+      this.session.openCompanion(tab);
+    }
+    this.companionMounted = true;
+    this.companionMorphProgress = 0;
+    this.dockState.mochiMorphProgress = 0;
+    this.mochiBridge.migrateTo('flight');
+  }
+
+  private updateCompanionDrag(dyUpVp: number): void {
+    if (!this.companionMounted) {
+      this.startCompanionDrag(CompanionSheetTab.ACTIVITY);
+    }
+    if (this.mochiBridge.getActiveHost() !== 'flight') {
+      this.mochiBridge.migrateTo('flight');
+    }
+    const span: number = this.getCompanionDragSpanVp();
+    const p: number = Math.max(0, Math.min(1, dyUpVp / span));
+    this.companionMorphProgress = p;
+    this.dockState.mochiMorphProgress = p;
+  }
+
+  private finishCompanionDrag(_dyUpVp: number, velocityUpVpSec: number): void {
+    if (!this.companionMounted) {
       return;
     }
+    const p: number = this.companionMorphProgress;
+    const commitOpen: boolean = p >= 0.24 || velocityUpVpSec >= 380;
+    const targetP: number = commitOpen ? 1 : 0;
+    const span: number = this.getCompanionDragSpanVp();
+    const dpPerSec: number = velocityUpVpSec / span;
+    const delta: number = targetP - p;
+    const normVel: number = Math.abs(delta) > 0.05
+      ? Math.max(-10, Math.min(10, dpPerSec / delta))
+      : 0;
+    this.animateCompanionMorphTo(targetP, normVel);
+  }
+
+  private handleCompanionPullDownMove(dyDownVp: number): void {
+    if (!this.companionMounted) {
+      return;
+    }
+    this.morphAnimToken += 1;
+    if (this.mochiBridge.getActiveHost() !== 'flight') {
+      this.captureCompanionTargetMochiRect();
+      this.mochiBridge.migrateTo('flight');
+    }
+    const span: number = this.getCompanionDragSpanVp();
+    const p: number = Math.max(0, Math.min(1, 1 - dyDownVp / span));
+    this.companionMorphProgress = p;
+    this.dockState.mochiMorphProgress = p;
+  }
+
+  private handleCompanionPullDownEnd(_dyDownVp: number, velocityDownVpSec: number): void {
+    if (!this.companionMounted) {
+      return;
+    }
+    const p: number = this.companionMorphProgress;
+    const shouldClose: boolean = p <= 0.78 || velocityDownVpSec >= 380;
+    const targetP: number = shouldClose ? 0 : 1;
+    const span: number = this.getCompanionDragSpanVp();
+    const dpPerSec: number = -velocityDownVpSec / span;
+    const delta: number = targetP - p;
+    const normVel: number = Math.abs(delta) > 0.05
+      ? Math.max(-10, Math.min(10, dpPerSec / delta))
+      : 0;
+    this.animateCompanionMorphTo(targetP, normVel);
+  }
+
+  private animateCompanionMorphTo(targetP: number, normVelocity: number): void {
+    const token: number = ++this.morphAnimToken;
+    const stiffness: number = targetP >= 0.5 ? 250 : 270;
+    const damping: number = targetP >= 0.5 ? 28 : 30;
+    const onDone = (): void => {
+      if (token !== this.morphAnimToken) {
+        return;
+      }
+      if (targetP <= 0) {
+        this.mochiBridge.migrateBackToDock();
+        this.companionMounted = false;
+        this.companionMorphProgress = 0;
+        this.dockState.mochiMorphProgress = 0;
+        if (this.session.companionSheetOpen) {
+          this.session.closeCompanion();
+        }
+      } else {
+        this.companionMorphProgress = 1;
+        this.dockState.mochiMorphProgress = 1;
+        this.captureCompanionTargetMochiRect();
+        this.mochiBridge.migrateTo('companion');
+      }
+    };
     try {
       this.getUIContext().animateTo(
         this.session.reduceMotion
-          ? { duration: 160, curve: Curve.EaseInOut }
-          : { curve: curves.interpolatingSpring(0, 1, 280, 32) },
+          ? { duration: 160, curve: Curve.EaseOut, onFinish: onDone }
+          : { curve: curves.interpolatingSpring(normVelocity, 1, stiffness, damping), onFinish: onDone },
         () => {
-          this.session.closeCompanion();
+          this.companionMorphProgress = targetP;
+          this.dockState.mochiMorphProgress = targetP;
         }
       );
     } catch (err) {
-      this.session.closeCompanion();
+      this.companionMorphProgress = targetP;
+      this.dockState.mochiMorphProgress = targetP;
+      onDone();
     }
+  }
+
+  private openCompanionWithMorph(tab: CompanionSheetTab = CompanionSheetTab.ACTIVITY): void {
+    if (this.companionMounted && this.companionMorphProgress >= 0.95) {
+      return;
+    }
+    this.morphAnimToken += 1;
+    this.dismissKeyboardForCompanion();
+    this.captureDockStartRects();
+    this.session.openCompanion(tab);
+    this.companionMounted = true;
+    this.companionMorphProgress = 0;
+    this.dockState.mochiMorphProgress = 0;
+    this.mochiBridge.migrateTo('flight');
+    const launchToken: number = this.morphAnimToken;
+    setTimeout(() => {
+      if (launchToken !== this.morphAnimToken || !this.companionMounted) {
+        return;
+      }
+      this.animateCompanionMorphTo(1, 0);
+    }, 16);
+  }
+
+  private closeCompanionWithMorph(): void {
+    if (!this.companionMounted && !this.session.companionSheetOpen) {
+      return;
+    }
+    if (this.mochiBridge.getActiveHost() !== 'flight') {
+      this.captureCompanionTargetMochiRect();
+      this.mochiBridge.migrateTo('flight');
+    }
+    this.animateCompanionMorphTo(0, 0);
+  }
+
+  private computeMorphCardX(): number {
+    return this.originCardRect.x * (1 - this.companionMorphProgress);
+  }
+
+  private computeMorphCardY(): number {
+    const targetY: number = -this.getPageTopInWindowVp();
+    return this.originCardRect.y + (targetY - this.originCardRect.y) * this.companionMorphProgress;
+  }
+
+  private computeMorphCardWidth(): number {
+    const w: number = this.getShellWidthVp();
+    return this.originCardRect.width + (w - this.originCardRect.width) * this.companionMorphProgress;
+  }
+
+  private computeMorphCardHeight(): number {
+    const h: number = this.getFullScreenHeightVp();
+    return this.originCardRect.height + (h - this.originCardRect.height) * this.companionMorphProgress;
+  }
+
+  private computeMorphCardRadius(): number {
+    const p: number = this.companionMorphProgress;
+    const peakRadius: number = Math.max(this.originCardRect.radius, 30);
+    if (p <= 0.18) {
+      const t: number = p / 0.18;
+      return this.originCardRect.radius + (peakRadius - this.originCardRect.radius) * t;
+    }
+    const tClose: number = (p - 0.18) / 0.82;
+    return Math.max(0, peakRadius * (1 - tClose * tClose));
+  }
+
+  private computeMorphCardOpacity(): number {
+    return Math.max(0, Math.min(1, this.companionMorphProgress / 0.14));
+  }
+
+  private computeMorphContentScale(): number {
+    const w: number = this.getShellWidthVp();
+    const cardW: number = this.computeMorphCardWidth();
+    return Math.max(0.22, Math.min(1, cardW / Math.max(1, w)));
+  }
+
+  private computeMorphContentOpacity(): number {
+    return Math.max(0, Math.min(1, (this.companionMorphProgress - 0.06) / 0.32));
+  }
+
+  private computeFlightMochiTranslateX(): number {
+    const o: MeasuredRectVp = this.originMochiRect;
+    const t: MeasuredRectVp = this.resolveTargetMochiRect();
+    const startCx: number = o.x + o.width / 2;
+    const endCx: number = t.x + t.width / 2;
+    const cx: number = startCx + (endCx - startCx) * this.companionMorphProgress;
+    return cx - 17;
+  }
+
+  private computeFlightMochiTranslateY(): number {
+    const o: MeasuredRectVp = this.originMochiRect;
+    const t: MeasuredRectVp = this.resolveTargetMochiRect();
+    const startCy: number = o.y + o.height / 2;
+    const endCy: number = t.y + t.height / 2;
+    const cy: number = startCy + (endCy - startCy) * this.companionMorphProgress;
+    return cy - 17;
+  }
+
+  private computeFlightMochiScale(): number {
+    const o: MeasuredRectVp = this.originMochiRect;
+    const t: MeasuredRectVp = this.resolveTargetMochiRect();
+    const sz: number = o.width + (t.width - o.width) * this.companionMorphProgress;
+    return Math.max(0.5, Math.min(1.5, sz / 34));
   }
 
   private getActiveScroller(): Scroller {
@@ -583,27 +1017,12 @@ export struct NuonuoShell {
     return this.chatScroller;
   }
 
-  private getActiveChatTitle(): string {
-    if (!this.session.authenticated) {
-      return `${this.session.getAssistantName()} · 预览`;
-    }
-    if (this.chat.activeConversationId.length > 0 &&
-      this.chat.activeConversationId !== this.session.getMainConversationId()) {
-      for (let i: number = 0; i < this.chat.conversations.length; i++) {
-        const c: ConversationItem = this.chat.conversations[i];
-        if (c.id === this.chat.activeConversationId && c.title && c.title.trim().length > 0) {
-          return c.title.trim();
-        }
-      }
-    }
-    return `${this.session.getAssistantName()} · 主聊`;
-  }
-
   private async createAndOpenSideChatFromBar(): Promise<void> {
     if (this.creatingSideChat) {
       return;
     }
     this.creatingSideChat = true;
+    this.titleBarState.creatingSideChat = true;
     try {
       const created: ConversationItem = await this.chat.createSideChat();
       await this.chat.loadConversation(created.id, false);
@@ -612,168 +1031,8 @@ export struct NuonuoShell {
       this.session.showSnack(msg, 'danger');
     } finally {
       this.creatingSideChat = false;
+      this.titleBarState.creatingSideChat = false;
     }
-  }
-
-  private buildTitleTransition(): TransitionEffect {
-    if (this.session.reduceMotion) {
-      return TransitionEffect.OPACITY.animation({ duration: 140, curve: Curve.EaseOut });
-    }
-    const dir: number = this.tabTransitionDir;
-    return TransitionEffect.asymmetric(
-      TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ x: dir * 16 }))
-        .animation({ duration: 210, delay: 45, curve: Curve.FastOutSlowIn }),
-      TransitionEffect.OPACITY
-        .combine(TransitionEffect.translate({ x: -dir * 10 }))
-        .animation({ duration: 95, curve: Curve.EaseIn })
-    );
-  }
-
-  private setActionPressed(key: string, event: TouchEvent): void {
-    if (event.type === TouchType.Down) {
-      this.pressedActionKey = key;
-    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      if (this.pressedActionKey === key) {
-        this.pressedActionKey = '';
-      }
-    }
-  }
-
-  @Builder
-  private renderTitleBarStack() {
-    Stack({ alignContent: Alignment.Start }) {
-      if (this.currentTabIndex === (RootTab.CHAT as number) && this.winUtil.isUnfolded) {
-        // Unfolded Figma 08_Unfolded: seamless 256vp left rail ("会话" Serif + circular "+") | right active chat title
-        Row() {
-          Row({ space: 8 }) {
-            Text('会话')
-              .fontFamily(NuonuoFont.SERIF)
-              .fontSize(this.theme.fs(20))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.textPrimary)
-
-            Blank()
-
-            Button({ type: ButtonType.Circle, stateEffect: true }) {
-              LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
-            }
-            .width(32)
-            .height(32)
-            .backgroundColor(this.theme.card)
-            .border({ width: 0.85, color: this.theme.hairline })
-            .scale(this.pressedActionKey === 'rail_plus' ? { x: 0.88, y: 0.88 } : { x: 1, y: 1 })
-            .animation({ curve: curves.springMotion(0.28, 0.80) })
-            .enabled(!this.creatingSideChat)
-            .accessibilityText('新建侧聊')
-            .onTouch((event: TouchEvent) => {
-              this.setActionPressed('rail_plus', event);
-            })
-            .onClick(() => {
-              this.createAndOpenSideChatFromBar();
-            })
-          }
-          .width(this.winUtil.chatSideBarWidthVp)
-          .height(56)
-          .padding({ left: 20, right: 16 })
-          .backgroundColor(Color.Transparent)
-          .alignItems(VerticalAlign.Center)
-
-          Row() {
-            Text(this.getActiveChatTitle())
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(16))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.textPrimary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .height(56)
-          .padding({ left: 24, right: 64 })
-          .alignItems(VerticalAlign.Center)
-        }
-        .width('100%')
-        .height(56)
-        .alignItems(VerticalAlign.Center)
-        .transition(this.buildTitleTransition())
-      } else if (this.currentTabIndex === (RootTab.CHAT as number)) {
-        // Folded Figma 02_Chat / 03_Chat_OLED: crisp porcelain ThreadCapsule [● 糯糯 · 主聊 ∨]
-        Row() {
-          Button({ type: ButtonType.Capsule, stateEffect: true }) {
-            Row({ space: 7 }) {
-              Circle()
-                .width(6)
-                .height(6)
-                .fill(this.session.authenticated && !this.session.online ? this.theme.warning : this.theme.brand)
-
-              Text(this.getActiveChatTitle())
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(13.5))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: 168 })
-
-              LucideIcon({ name: 'chevron_down', iconSize: 14, tintColor: this.theme.textTertiary })
-            }
-            .padding({ left: 12, right: 10 })
-            .alignItems(VerticalAlign.Center)
-          }
-          .height(36)
-          .backgroundColor(this.theme.topBarButtonBg)
-          .border({ width: 0.85, color: this.theme.hairline })
-          .shadow(this.theme.cardShadow())
-          .scale(this.pressedActionKey === 'thread_capsule' ? { x: 0.94, y: 0.94 } : { x: 1, y: 1 })
-          .animation({ curve: curves.springMotion(0.28, 0.80) })
-          .accessibilityText('切换会话')
-          .onTouch((event: TouchEvent) => {
-            this.setActionPressed('thread_capsule', event);
-          })
-          .onClick(() => {
-            this.threadSheetOpen = true;
-          })
-        }
-        .width('100%')
-        .height(56)
-        .padding({ left: 18, right: 68 })
-        .alignItems(VerticalAlign.Center)
-        .transition(this.buildTitleTransition())
-      } else if (this.currentTabIndex === (RootTab.FEED as number)) {
-        // Clean Serif page title only — synchronized directional crossfade
-        Row() {
-          Text('动态')
-            .fontFamily(NuonuoFont.SERIF)
-            .fontSize(this.theme.fs(24))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.theme.textPrimary)
-            .maxLines(1)
-        }
-        .width('100%')
-        .height(56)
-        .padding({ left: 18, right: 68 })
-        .alignItems(VerticalAlign.Center)
-        .transition(this.buildTitleTransition())
-      } else {
-        // Clean Serif page title only — synchronized directional crossfade
-        Row() {
-          Text('计划')
-            .fontFamily(NuonuoFont.SERIF)
-            .fontSize(this.theme.fs(24))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.theme.textPrimary)
-            .maxLines(1)
-        }
-        .width('100%')
-        .height(56)
-        .padding({ left: 18, right: 68 })
-        .alignItems(VerticalAlign.Center)
-        .transition(this.buildTitleTransition())
-      }
-    }
-    .width('100%')
-    .height(56)
   }
 
   private buildTitleBarMenus(): HdsNavigationMenuContentOptions {
@@ -1031,9 +1290,7 @@ export struct NuonuoShell {
           title: {
             mainTitle: ''
           },
-          stackBuilder: () => {
-            this.renderTitleBarStack();
-          },
+          stackBuilderComponent: this.titleBarContent ?? undefined,
           menu: this.buildTitleBarMenus(),
           divider: { showType: DividerShowType.OFF }
         },
@@ -1043,7 +1300,11 @@ export struct NuonuoShell {
       .width('100%')
       .height('100%')
       .backgroundColor(Color.Transparent)
-      .bindSheet(this.threadSheetOpen, this.threadSheetBuilder(), {
+      .scale({
+        x: 1 - 0.035 * this.companionMorphProgress,
+        y: 1 - 0.035 * this.companionMorphProgress
+      })
+      .bindSheet(this.threadSheetOpen!!, this.threadSheetBuilder(), {
         showClose: false,
         detents: [SheetSize.MEDIUM, SheetSize.LARGE],
         preferType: SheetType.CENTER,
@@ -1085,27 +1346,104 @@ export struct NuonuoShell {
         })
       }
 
-      // Same-tree native HarmonyOS geometryTransition shared-element morph:
-      // ArkUI C++ engine interpolates exact pill frame & 28vp->0vp borderRadius natively
-      if (this.session.companionSheetOpen) {
+      // Native NodeController single-Mochi migration + 1:1 finger-tracked one-shot transition ("跟手一镜到底")
+      if (this.companionMounted) {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor(this.theme.isDark ? '#66000000' : '#26000000')
+          .backgroundColor(this.theme.isDark ? '#88000000' : '#38000000')
+          .opacity(this.companionMorphProgress)
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-          .transition(TransitionEffect.OPACITY)
+          .hitTestBehavior(this.companionMorphProgress > 0.15 ? HitTestMode.Block : HitTestMode.None)
 
-        CompanionSheet({
-          geometryId: COMPANION_GEOMETRY_ID,
-          onClose: () => {
-            this.closeCompanionWithMorph();
+        Stack({ alignContent: Alignment.TopStart }) {
+          // Fixed full-screen CompanionSheet GPU-scaled inside clipped morph frame -> zero layout thrash
+          Column() {
+            CompanionSheet({
+              topSafeInsetVp: Math.max(this.winUtil.topSafeAreaVp, this.getPageTopInWindowVp()),
+              mochiBridge: this.mochiBridge,
+              onClose: () => {
+                this.closeCompanionWithMorph();
+              },
+              onPullDownMove: (dyDownVp: number) => {
+                this.handleCompanionPullDownMove(dyDownVp);
+              },
+              onPullDownEnd: (dyDownVp: number, velocityDownVpSec: number) => {
+                this.handleCompanionPullDownEnd(dyDownVp, velocityDownVpSec);
+              }
+            })
           }
+          .width(this.getShellWidthVp())
+          .height(this.getFullScreenHeightVp())
+          .scale({
+            x: this.computeMorphContentScale(),
+            y: this.computeMorphContentScale(),
+            centerX: 0,
+            centerY: 0
+          })
+          .opacity(this.computeMorphContentOpacity())
+          .renderGroup(this.companionMorphProgress > 0.01 && this.companionMorphProgress < 0.99)
+        }
+        .id('nuonuo_companion_morph_card')
+        .position({
+          x: this.computeMorphCardX(),
+          y: this.computeMorphCardY()
         })
+        .width(this.computeMorphCardWidth())
+        .height(this.computeMorphCardHeight())
+        .borderRadius(this.computeMorphCardRadius())
+        .clip(true)
+        .backgroundColor(this.theme.canvas)
+        .opacity(this.computeMorphCardOpacity())
+        .border({
+          width: this.companionMorphProgress > 0.08 && this.companionMorphProgress < 0.98 ? 0.85 : 0,
+          color: this.theme.hairline
+        })
+        .shadow(this.companionMorphProgress > 0.08 && this.companionMorphProgress < 0.98
+          ? this.theme.floatingShadow()
+          : { radius: 0, color: '#00000000' })
+
+        // Single physically migrated Mochi NodeContainer flying 1:1 on GPU translate+scale (dock <-> Companion top-left)
+        Stack({ alignContent: Alignment.Center }) {
+          NodeContainer(this.mochiBridge.flight)
+            .width(34)
+            .height(34)
+        }
+        .id('nuonuo_mochi_flight_layer')
+        .width(34)
+        .height(34)
+        .translate({
+          x: this.computeFlightMochiTranslateX(),
+          y: this.computeFlightMochiTranslateY()
+        })
+        .scale({
+          x: this.computeFlightMochiScale(),
+          y: this.computeFlightMochiScale()
+        })
+        .hitTestBehavior(HitTestMode.None)
       }
     }
     .id('nuonuo_shell_root')
     .width('100%')
     .height('100%')
+    .onAreaChange((_oldVal: Area, newVal: Area) => {
+      const gx: number = Number(newVal.globalPosition.x);
+      const gy: number = Number(newVal.globalPosition.y);
+      const w: number = Number(newVal.width);
+      const h: number = Number(newVal.height);
+      if (Number.isFinite(gx)) {
+        this.rootGlobalX = gx;
+      }
+      if (Number.isFinite(gy)) {
+        this.rootGlobalY = gy;
+      }
+      if (Number.isFinite(w) && w > 100) {
+        this.rootWidthVp = w;
+      }
+      if (Number.isFinite(h) && h > 100) {
+        this.rootHeightVp = h;
+      }
+    })
     .linearGradient({
       direction: GradientDirection.Bottom,
       colors: this.theme.canvasGradientColors()

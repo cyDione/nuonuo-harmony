@@ -13,8 +13,10 @@ export struct MochiMascot {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Param status: string = MochiStatus.IDLE;
   @Param orbSize: number = 48;
+  @Param fillContainer: boolean = false;
   @Param enableGlow: boolean = true;
   @Param reduceMotion: boolean = false;
+  @Param themeOverride: NuonuoPalette | null = null;
 
   @Local private componentActive: boolean = true;
   @Local private breathUp: boolean = false;
@@ -96,29 +98,34 @@ export struct MochiMascot {
     return this.isAnimatedStatus();
   }
 
+  private activeTheme(): NuonuoPalette {
+    return this.themeOverride !== null ? this.themeOverride : this.theme;
+  }
+
   private resolveGlowColor(): string {
+    const t: NuonuoPalette = this.activeTheme();
     if (this.status === MochiStatus.ALERT) {
-      return this.theme.danger;
+      return t.danger;
     }
     if (this.status === MochiStatus.RECORDING) {
-      return this.theme.brand;
+      return t.brand;
     }
-    return this.theme.mochiHalo;
+    return t.mochiHalo;
   }
 
   private resolveGlowIntensity(): number {
     const base: number = this.status === MochiStatus.RECORDING || this.status === MochiStatus.ALERT
       ? 0.9
       : 0.65;
-    return this.theme.isDark ? base * 0.5 : base;
+    return this.activeTheme().isDark ? base * 0.5 : base;
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.shouldMountGlow()) {
         Column()
-          .width(this.orbSize)
-          .height(this.orbSize)
+          .width(this.fillContainer ? '100%' : this.orbSize)
+          .height(this.fillContainer ? '100%' : this.orbSize)
           .borderRadius(this.orbSize / 2)
           .visualEffect(new hdsEffect.HdsEffectBuilder()
             .pointLight({
@@ -126,16 +133,17 @@ export struct MochiMascot {
                 color: this.resolveGlowColor(),
                 intensity: this.resolveGlowIntensity(),
                 height: Math.round(this.orbSize * 0.6),
-                bloom: this.theme.isDark ? 0.25 : 0.45
+                bloom: this.activeTheme().isDark ? 0.25 : 0.45
               }
             })
             .buildEffect())
       }
 
       Image(this.resolveMochiAsset())
-        .width(this.orbSize)
-        .height(this.orbSize)
+        .width(this.fillContainer ? '100%' : this.orbSize)
+        .height(this.fillContainer ? '100%' : this.orbSize)
         .objectFit(ImageFit.Contain)
+        .syncLoad(true)
         .draggable(false)
         .scale({
           x: this.breathUp ? 1.05 : 1.0,
@@ -146,7 +154,7 @@ export struct MochiMascot {
           curve: Curve.EaseInOut
         })
     }
-    .width(this.orbSize)
-    .height(this.orbSize)
+    .width(this.fillContainer ? '100%' : this.orbSize)
+    .height(this.fillContainer ? '100%' : this.orbSize)
   }
 }

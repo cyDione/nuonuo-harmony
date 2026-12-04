@@ -2,8 +2,7 @@ import {
   LengthMetrics,
   SegmentButtonV2Items,
   TabSegmentButtonV2,
-  TextModifier,
-  curves
+  TextModifier
 } from '@kit.ArkUI';
 import {
   HdsListItemCard,
@@ -42,6 +41,7 @@ import { ArtifactPreviewPage } from '../feed/ArtifactPreviewPage';
 import { ActivityDetailPage, ActivityStepPage } from './ActivityDetailViews';
 import { MemoriesPage } from './MemoriesPage';
 import { MoodDetailPage } from './MoodDetailPage';
+import { MochiNodeBridge } from '../shell/MochiNodeBridge';
 
 interface CompanionRouteParam {
   ticketId?: string;
@@ -70,8 +70,11 @@ const ROUTE_ARTIFACT_PREVIEW: string = 'companion_artifact_preview';
 @ComponentV2
 export struct CompanionSheet {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
-  @Param geometryId: string = '';
+  @Param topSafeInsetVp: number = 0;
+  @Param mochiBridge: MochiNodeBridge | null = null;
   @Event onClose: () => void = () => {};
+  @Event onPullDownMove: (dyDownVp: number) => void = () => {};
+  @Event onPullDownEnd: (dyDownVp: number, velocityDownVpSec: number) => void = () => {};
 
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
@@ -82,12 +85,12 @@ export struct CompanionSheet {
   @Local private editingMemoryDraft: string = '';
   @Local private busyMemoryId: string = '';
   @Local private innerStackDepth: number = 0;
-  @Local private dragOffsetY: number = 0;
-  @Local private dragScale: number = 1.0;
-  @Local private dragRadius: number = 0;
 
   private readonly innerStack: NavPathStack = new NavPathStack();
   private readonly rootScroller: Scroller = new Scroller();
+  private pullDownActive: boolean = false;
+  private pullDownStartOffsetY: number = 0;
+  private lastPullDownDy: number = 0;
 
   private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { icon: $r('app.media.ic_lucide_activity'), accessibilityText: '活动' },
@@ -254,33 +257,28 @@ export struct CompanionSheet {
     }
   }
 
-  private resetDragAnimated(): void {
-    try {
-      this.getUIContext().animateTo({
-        curve: curves.interpolatingSpring(0, 1, 320, 32)
-      }, () => {
-        this.dragOffsetY = 0;
-        this.dragScale = 1.0;
-        this.dragRadius = 0;
-      });
-    } catch (err) {
-      this.dragOffsetY = 0;
-      this.dragScale = 1.0;
-      this.dragRadius = 0;
-    }
-  }
-
   @Builder
   private renderTopBar() {
     Row({ space: NuonuoSpace.MD }) {
-      // Left: Mini Mochi identity with subtle amber dot only when offline
-      Stack({ alignContent: Alignment.BottomEnd }) {
-        MochiMascot({
-          status: this.session.mochiStatus,
-          orbSize: 34,
-          enableGlow: false,
-          reduceMotion: this.session.reduceMotion
-        })
+      // Left: Single migrated Mochi NodeContainer (zero duplicate Mochi during one-shot morph)
+      Stack({ alignContent: Alignment.Center }) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.mochiBridge !== null) {
+            NodeContainer(this.mochiBridge.companion)
+              .width(34)
+              .height(34)
+          } else {
+            MochiMascot({
+              status: this.session.mochiStatus,
+              orbSize: 34,
+              enableGlow: false,
+              reduceMotion: this.session.reduceMotion
+            })
+          }
+        }
+        .id('nuonuo_companion_mochi_slot')
+        .width(34)
+        .height(34)
         if (this.session.authenticated && !this.session.online) {
           Circle()
             .width(8)
@@ -288,6 +286,7 @@ export struct CompanionSheet {
             .fill(this.theme.warning)
             .stroke(this.theme.canvas)
             .strokeWidth(1.5)
+            .position({ x: 28, y: 28 })
         }
       }
       .width(38)
@@ -333,7 +332,7 @@ export struct CompanionSheet {
     .padding({
       left: NuonuoSpace.BASE,
       right: NuonuoSpace.BASE,
-      top: Math.max(12, this.winUtil.topSafeAreaVp + 8),
+      top: Math.max(12, Math.max(this.winUtil.topSafeAreaVp, this.topSafeInsetVp) + 8),
       bottom: NuonuoSpace.SM
     })
   }
@@ -909,40 +908,51 @@ export struct CompanionSheet {
     .width('100%')
     .height('100%')
     .backgroundColor(this.theme.canvas)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .borderRadius(this.dragRadius)
-    .clip(true)
-    .scale({ x: this.dragScale, y: this.dragScale })
-    .translate({ y: this.dragOffsetY })
-    .geometryTransition(this.geometryId)
-    .transition(TransitionEffect.asymmetric(
-      TransitionEffect.opacity(0.99),
-      TransitionEffect.OPACITY
-    ))
     .parallelGesture(
-      PanGesture({ direction: PanDirection.Down, distance: 16 })
-        .onActionUpdate((event: GestureEvent) => {
-          if (this.innerStack.size() > 0 || !this.isRootScrollAtTop()) {
-            return;
+      PanGesture({ direction: PanDirection.Down, distance: 8 })
+        .onActionStart((event: GestureEvent) => {
+          if (this.innerStack.size() === 0 && this.isRootScrollAtTop()) {
+            this.pullDownActive = true;
+            this.pullDownStartOffsetY = Math.max(0, event.offsetY);
+            this.lastPullDownDy = 0;
+          } else {
+            this.pullDownActive = false;
           }
-          const dy: number = Math.max(0, event.offsetY);
-          this.dragOffsetY = Math.min(150, dy * 0.45);
-          this.dragScale = Math.max(0.86, 1.0 - dy / 860);
-          this.dragRadius = Math.min(34, dy * 0.24);
+        })
+        .onActionUpdate((event: GestureEvent) => {
+          if (!this.pullDownActive) {
+            if (this.innerStack.size() === 0 && this.isRootScrollAtTop() && event.offsetY > 4) {
+              this.pullDownActive = true;
+              this.pullDownStartOffsetY = event.offsetY;
+              this.lastPullDownDy = 0;
+            } else {
+              return;
+            }
+          }
+          const dy: number = Math.max(0, event.offsetY - this.pullDownStartOffsetY);
+          this.lastPullDownDy = dy;
+          this.onPullDownMove(dy);
         })
         .onActionEnd((event: GestureEvent) => {
-          if (this.innerStack.size() > 0 || !this.isRootScrollAtTop()) {
-            this.resetDragAnimated();
+          if (!this.pullDownActive) {
             return;
           }
-          if (event.offsetY > 82 || event.velocityY > 560) {
-            this.dragOffsetY = 0;
-            this.dragScale = 1.0;
-            this.dragRadius = 0;
-            this.onClose();
-          } else {
-            this.resetDragAnimated();
+          const dy: number = Math.max(0, event.offsetY - this.pullDownStartOffsetY);
+          const vy: number = Math.max(0, event.velocityY);
+          this.pullDownActive = false;
+          this.pullDownStartOffsetY = 0;
+          this.lastPullDownDy = 0;
+          this.onPullDownEnd(dy, vy);
+        })
+        .onActionCancel(() => {
+          if (!this.pullDownActive) {
+            return;
           }
+          const dy: number = this.lastPullDownDy;
+          this.pullDownActive = false;
+          this.pullDownStartOffsetY = 0;
+          this.lastPullDownDy = 0;
+          this.onPullDownEnd(dy, 0);
         })
     )
   }

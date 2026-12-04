@@ -1,10 +1,11 @@
-import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics } from '@kit.ArkUI';
+import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, curves } from '@kit.ArkUI';
 import { HdsNavDestination } from '@kit.UIDesignKit';
 import { ApprovalItem, MochiStatus } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
+import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
@@ -35,11 +36,55 @@ export struct SideChatPage {
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private winUtil: WindowUtil = WindowUtil.get();
+  @Local private showScrollToBottom: boolean = false;
+  @Local private streamOpacity: number = 0;
+
   private readonly sideScroller: Scroller = new Scroller();
+  private userScrolledUp: boolean = false;
+  private scrollingToBottomAuto: boolean = false;
+  private pendingInstantBottom: boolean = true;
+  private viewportHeight: number = 0;
+  private contentHeight: number = 0;
+  private revealTimerId: number = -1;
+  private safetyTimerId: number = -1;
+  private autoScrollResetTimerId: number = -1;
 
   aboutToAppear(): void {
+    this.pendingInstantBottom = true;
+    this.streamOpacity = 0;
     if (this.conversationId.length > 0) {
       this.chat.loadConversation(this.conversationId, true).catch(() => {});
+    }
+    this.safetyTimerId = setTimeout(() => {
+      this.safetyTimerId = -1;
+      if (this.chat.loadingMessages && this.chat.sideMessages.length === 0) {
+        this.streamOpacity = 1;
+        return;
+      }
+      if (this.pendingInstantBottom) {
+        this.jumpToBottomInstant();
+        this.revealStream();
+      }
+    }, 340);
+  }
+
+  aboutToDisappear(): void {
+    if (this.revealTimerId >= 0) {
+      clearTimeout(this.revealTimerId);
+      this.revealTimerId = -1;
+    }
+    if (this.safetyTimerId >= 0) {
+      clearTimeout(this.safetyTimerId);
+      this.safetyTimerId = -1;
+    }
+    this.clearAutoScrollGuard();
+  }
+
+  private clearAutoScrollGuard(): void {
+    this.scrollingToBottomAuto = false;
+    if (this.autoScrollResetTimerId >= 0) {
+      clearTimeout(this.autoScrollResetTimerId);
+      this.autoScrollResetTimerId = -1;
     }
   }
 
@@ -52,23 +97,153 @@ export struct SideChatPage {
     return prev.role === cur.role && Math.abs(cur.createdAt - prev.createdAt) < 180000;
   }
 
-  private scrollToBottom(): void {
-    setTimeout(() => {
-      this.sideScroller.scrollEdge(Edge.Bottom);
-    }, 60);
+  private resolveContentHeightVp(): number {
+    try {
+      const sz = this.sideScroller.contentSize();
+      if (sz && sz.height > 0) {
+        return sz.height;
+      }
+    } catch (err) {
+      // ignore
+    }
+    return this.contentHeight;
+  }
+
+  private jumpToBottomInstant(): void {
+    try {
+      this.sideScroller.scrollTo({ xOffset: 0, yOffset: 999999, animation: false });
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  private revealStream(): void {
+    this.pendingInstantBottom = false;
+    this.userScrolledUp = false;
+    this.showScrollToBottom = false;
+    if (this.streamOpacity >= 1) {
+      return;
+    }
+    try {
+      this.getUIContext().animateTo(
+        { duration: this.session.reduceMotion ? 60 : 120, curve: Curve.EaseOut },
+        () => {
+          this.streamOpacity = 1;
+        }
+      );
+    } catch (err) {
+      this.streamOpacity = 1;
+    }
+  }
+
+  private scheduleInstantBottomAndReveal(delayMs: number): void {
+    if (this.revealTimerId >= 0) {
+      clearTimeout(this.revealTimerId);
+    }
+    this.revealTimerId = setTimeout(() => {
+      this.revealTimerId = -1;
+      if (!this.pendingInstantBottom) {
+        return;
+      }
+      this.jumpToBottomInstant();
+      setTimeout(() => {
+        this.jumpToBottomInstant();
+        this.revealStream();
+      }, 24);
+    }, delayMs);
+  }
+
+  private scrollToBottomSmooth(delayMs: number = 40): void {
+    this.clearAutoScrollGuard();
+    this.scrollingToBottomAuto = true;
+    const runScroll = (): void => {
+      const contentH: number = this.resolveContentHeightVp();
+      const maxY: number = contentH > 0
+        ? Math.max(0, contentH - this.viewportHeight)
+        : 999999;
+      try {
+        if (this.session.reduceMotion) {
+          this.sideScroller.scrollTo({ xOffset: 0, yOffset: maxY, animation: false });
+        } else {
+          this.sideScroller.scrollTo({
+            xOffset: 0,
+            yOffset: maxY,
+            animation: { duration: 260, curve: Curve.FastOutSlowIn }
+          });
+        }
+      } catch (err) {
+        // ignore
+      }
+      this.autoScrollResetTimerId = setTimeout(() => {
+        this.autoScrollResetTimerId = -1;
+        this.scrollingToBottomAuto = false;
+      }, this.session.reduceMotion ? 60 : 340);
+    };
+    if (delayMs <= 0) {
+      runScroll();
+    } else {
+      setTimeout(runScroll, delayMs);
+    }
+  }
+
+  private updateScrollBottomState(scrollState?: ScrollState): void {
+    if (this.pendingInstantBottom) {
+      return;
+    }
+    if (scrollState === ScrollState.Scroll && this.scrollingToBottomAuto) {
+      this.clearAutoScrollGuard();
+    }
+    if (this.scrollingToBottomAuto) {
+      return;
+    }
+    let offsetY: number = 0;
+    let atEnd: boolean = false;
+    try {
+      offsetY = this.sideScroller.currentOffset().yOffset;
+      atEnd = this.sideScroller.isAtEnd();
+    } catch (err) {
+      return;
+    }
+    const contentH: number = this.resolveContentHeightVp();
+    const maxScroll: number = Math.max(0, contentH - this.viewportHeight);
+    const distFromBottom: number = Math.max(0, maxScroll - offsetY);
+    if (atEnd || maxScroll <= 80 || distFromBottom <= 44) {
+      this.userScrolledUp = false;
+      if (this.showScrollToBottom) {
+        this.showScrollToBottom = false;
+      }
+    } else if (distFromBottom > 120) {
+      this.userScrolledUp = true;
+      if (!this.showScrollToBottom) {
+        this.showScrollToBottom = true;
+      }
+    }
+  }
+
+  @Monitor('chat.loadingMessages')
+  onLoadingMessagesChanged(): void {
+    if (!this.chat.loadingMessages && this.pendingInstantBottom) {
+      this.scheduleInstantBottomAndReveal(20);
+    }
   }
 
   @Monitor('winUtil.isKeyboardOpen')
   onKeyboardToggle(): void {
-    if (this.winUtil.isKeyboardOpen) {
-      this.scrollToBottom();
+    if (this.winUtil.isKeyboardOpen && !this.userScrolledUp) {
+      this.scrollToBottomSmooth();
     }
   }
 
   @Monitor('chat.sideMessages.length')
   onSideMessagesChange(): void {
-    if (this.chat.sideMessages.length > 0) {
-      this.scrollToBottom();
+    if (this.pendingInstantBottom) {
+      if (this.chat.sideMessages.length > 0) {
+        this.scheduleInstantBottomAndReveal(20);
+      }
+      return;
+    }
+    if (this.chat.sideMessages.length > 0 && !this.userScrolledUp) {
+      this.scrollToBottomSmooth();
     }
   }
 
@@ -84,8 +259,9 @@ export struct SideChatPage {
   build() {
     HdsNavDestination() {
       Column() {
-        Scroll(this.sideScroller) {
-          LazyColumnLayout() {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Scroll(this.sideScroller) {
+            LazyColumnLayout() {
             if (this.approvals.approvals.length > 0) {
               ForEach(this.approvals.approvals, (item: ApprovalItem) => {
                 PaymentTicketCard({
@@ -157,20 +333,87 @@ export struct SideChatPage {
               .justifyContent(FlexAlign.Start)
             }
           }
-          .space(LengthMetrics.vp(8))
+            .space(LengthMetrics.vp(8))
+            .width('100%')
+            .constraintSize({ maxWidth: 720 })
+            .padding({
+              left: NuonuoSpace.BASE,
+              right: NuonuoSpace.BASE,
+              top: 64 + this.winUtil.topSafeAreaVp,
+              bottom: 16
+            })
+            .onAreaChange((_oldVal: Area, newVal: Area) => {
+              const nextH: number = Number(newVal.height);
+              if (Number.isFinite(nextH) && nextH >= 0) {
+                this.contentHeight = nextH;
+              }
+              if (this.pendingInstantBottom && (this.chat.sideMessages.length > 0 || !this.chat.loadingMessages)) {
+                this.jumpToBottomInstant();
+                this.scheduleInstantBottomAndReveal(16);
+              }
+            })
+          }
           .width('100%')
-          .constraintSize({ maxWidth: 720 })
-          .padding({
-            left: NuonuoSpace.BASE,
-            right: NuonuoSpace.BASE,
-            top: 64 + this.winUtil.topSafeAreaVp,
-            bottom: 16
+          .height('100%')
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
+          .opacity(this.streamOpacity)
+          .onAreaChange((_oldVal: Area, newVal: Area) => {
+            const nextH: number = Number(newVal.height);
+            if (Number.isFinite(nextH) && nextH > 0) {
+              this.viewportHeight = nextH;
+            }
           })
+          .onDidScroll((_xOffset: number, _yOffset: number, scrollState: ScrollState) => {
+            this.updateScrollBottomState(scrollState);
+          })
+          .onScrollStop(() => {
+            this.clearAutoScrollGuard();
+            this.updateScrollBottomState();
+          })
+          .onReachEnd(() => {
+            this.clearAutoScrollGuard();
+            this.userScrolledUp = false;
+            this.showScrollToBottom = false;
+          })
+
+          if (this.showScrollToBottom) {
+            Column() {
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                LucideIcon({ name: 'arrow_down', iconSize: 18, tintColor: this.theme.textPrimary })
+              }
+              .width(38)
+              .height(38)
+              .backgroundColor(this.theme.topBarButtonBg)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .shadow(this.theme.floatingShadow())
+              .stateStyles({
+                normal: {
+                  .scale({ x: 1.0, y: 1.0 })
+                },
+                pressed: {
+                  .scale({ x: 0.90, y: 0.90 })
+                }
+              })
+              .animation({ curve: curves.springMotion(0.28, 0.80) })
+              .accessibilityText('回到底部')
+              .onClick(() => {
+                this.userScrolledUp = false;
+                this.showScrollToBottom = false;
+                this.scrollToBottomSmooth(0);
+              })
+            }
+            .margin({ bottom: 10 })
+            .transition(
+              TransitionEffect.OPACITY
+                .combine(TransitionEffect.scale({ x: 0.82, y: 0.82 }))
+                .combine(TransitionEffect.translate({ y: 8 }))
+                .animation({ duration: 180, curve: Curve.FastOutSlowIn })
+            )
+          }
         }
         .layoutWeight(1)
         .width('100%')
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
 
         Column() {
           ChatComposerBar({
@@ -178,7 +421,9 @@ export struct SideChatPage {
             placeholder: '在侧聊中继续…',
             useSharedDraft: false,
             onSent: () => {
-              this.scrollToBottom();
+              this.userScrolledUp = false;
+              this.showScrollToBottom = false;
+              this.scrollToBottomSmooth();
             }
           })
         }
