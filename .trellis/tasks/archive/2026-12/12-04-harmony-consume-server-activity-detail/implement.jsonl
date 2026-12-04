@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/core/network-and-sse.md", "reason": "鸿蒙网络与 Protocol 2.0 协议层规范"}
+{"file": ".trellis/spec/arkui/arkts-type-safety.md", "reason": "ArkTS 严格类型规范（零 any/unknown）"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 HDS-First 布局与伴随页规范"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨层协议变更与能力协商思考清单"}

@@ -49,3 +49,36 @@
 ### Next Steps
 
 - 将活动详情步骤时间线解析与卡片摘要清洗下沉至 nuonuo 后端 /v1/tickets*，客户端按 GET /v1/hello features 能力协商消费并精简前端解析逻辑
+
+
+## Session 2: 切换消费服务端活动时间线并修复活动页返回按钮遮挡
+<!-- trellis-session: v=2 fp=d25e3424cd1a8d42 -->
+
+**Date**: 2026-12-04
+**Task**: 切换消费服务端活动时间线并修复活动页返回按钮遮挡
+**Branch**: `feat/v2-hds-redesign`
+
+### Summary
+
+鸿蒙端按 tickets.timeline 能力协商直读服务端活动摘要与步骤时间线，精简 ActivityTimeline.ets 重复解析逻辑；修复 #nuonuo_mochi_flight_layer 子 NodeContainer 拦截伴随页二级页返回按钮点击的问题。
+
+### Main Changes
+
+- Models.ets 与 ActivityTimeline.ets 切换为优先直读服务端 cardSummary/steps/thoughts/summaryHeadline，仅保留旧服极简降级
+- NuonuoShell.ets 为 NodeContainer(flight) 加 HitTestMode.None 并在着陆迁出后切为 Visibility.None，彻底消除返回按钮左半边至中心死区
+- 更新 ActivityTimeline.test.ets 与 .trellis/spec（arkui/layout-and-theme.md、core/network-and-sse.md）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bebdb80` | feat(companion,shell): consume server tickets.timeline and fix flight layer blocking back button |
+
+### Testing
+
+- [OK] hvigorw assembleHap --no-daemon 编译零错误，build-profile.json5 保持 signingConfigs: []
+- [OK] Pura X Max 模拟器实机验证：直连服务端渲染步骤时间线成功，且返回按钮左边缘与正中心点击一次即返回
+
+### Status
+
+[OK] **Completed**
