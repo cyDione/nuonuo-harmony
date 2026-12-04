@@ -1,0 +1,4 @@
+{"file": "design-system/nuonuo-harmony/MASTER.md", "reason": "Nuonuo Harmony v2 单一视觉与 HDS-First 规范真相"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 HDS 布局、一镜到底、防闪烁与运行时护栏"}
+{"file": ".trellis/spec/arkui/arkts-type-safety.md", "reason": "ArkTS 严格类型规范（零 any/unknown）"}
+{"file": ".trellis/spec/arkui/directory-structure.md", "reason": "模块目录与共享层划分"}

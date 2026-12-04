@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/arkui/quality-and-testing.md", "reason": "hvigorw 编译、安全红线与视觉/无障碍交付终检"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "核验 HDS-First、HitTestMode 防遮挡与 reduceMotion 规范"}

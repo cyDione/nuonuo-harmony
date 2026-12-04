@@ -82,3 +82,25 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 3: HarmonyOS API 26 Motion System & Calm Chronological Activity Trace
+<!-- trellis-session: v=2 fp=94f2ab9712d96787 -->
+
+**Date**: 2026-12-04
+**Task**: HarmonyOS API 26 Motion System & Calm Chronological Activity Trace
+**Branch**: `feat/v2-hds-redesign`
+
+### Summary
+
+Built NuonuoMotion API 26 token system with reduceMotion, ClickEffect, UIUtils.applySync V2 animation primitives, real-time SSE activity updates, and zero-bounce chronological downward tool timeline with parallel detached job tracking and internal IPC filtering.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3d75a16` | feat(motion,companion): build API 26 motion system and calm chronological live activity trace |
+
+### Status
+
+[OK] **Completed**
