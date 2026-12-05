@@ -40,6 +40,7 @@ export class SessionStore {
   @Trace public connecting: boolean = false;
   @Trace public authError: string = '';
   @Trace public hello: HelloResponse | null = null;
+  @Trace public assistantName: string = '糯糯';
 
   // Navigation & Companion sheet
   @Trace public activeTab: RootTab = RootTab.CHAT;
@@ -86,6 +87,12 @@ export class SessionStore {
   private pendingApprovalsCount: number = 0;
   private activeWorkersCount: number = 0;
   private assistantTyping: boolean = false;
+  private assistantStreaming: boolean = false;
+  private transientMochiStatus: string = '';
+  private transientTimerId: number = -1;
+  private idleSleepTimerId: number = -1;
+  private idleSleeping: boolean = false;
+  private static readonly IDLE_SLEEP_MS: number = 180000;
   private companionBackHandler: (() => boolean) | null = null;
   private companionInnerBackHandler: (() => boolean) | null = null;
 
@@ -127,6 +134,7 @@ export class SessionStore {
     this.localPreviewMode = prefs.localPreviewMode === true;
     this.dirtyClientPrefs = prefs.dirtyClientPrefs ? prefs.dirtyClientPrefs.slice() : [];
 
+    this.recomputeAssistantName();
     this.recomputeTheme();
     this.initialized = true;
   }
@@ -140,15 +148,63 @@ export class SessionStore {
     return null;
   }
 
-  public getAssistantName(): string {
+  public recomputeAssistantName(): void {
     if (this.hello !== null && this.hello.assistant.name.trim().length > 0) {
-      return this.hello.assistant.name.trim();
+      this.assistantName = this.hello.assistant.name.trim();
+      return;
     }
     const active: ServerProfile | null = this.getActiveServer();
     if (active !== null && active.assistantName.trim().length > 0) {
-      return active.assistantName.trim();
+      this.assistantName = active.assistantName.trim();
+      return;
     }
-    return '糯糯';
+    this.assistantName = '糯糯';
+  }
+
+  public syncAssistantName(name: string, color?: string): void {
+    const trimmed: string = name.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    this.assistantName = trimmed;
+    if (this.hello !== null) {
+      const cur: HelloResponse = this.hello;
+      this.hello = {
+        protocol: cur.protocol,
+        server: cur.server,
+        assistant: {
+          name: trimmed,
+          avatar: cur.assistant.avatar,
+          color: color && color.length > 0 ? color : cur.assistant.color,
+          language: cur.assistant.language
+        },
+        device: cur.device,
+        sessionId: cur.sessionId,
+        mainConversationId: cur.mainConversationId,
+        features: cur.features,
+        limits: cur.limits
+      };
+    }
+    const active: ServerProfile | null = this.getActiveServer();
+    if (active !== null) {
+      const nextColor: string = color && color.length > 0 ? color : active.assistantColor;
+      if (active.assistantName !== trimmed || active.assistantColor !== nextColor) {
+        const updated: ServerProfile = {
+          id: active.id,
+          name: active.name,
+          hostLabel: active.hostLabel,
+          baseUrl: active.baseUrl,
+          version: active.version,
+          assistantName: trimmed,
+          assistantColor: nextColor
+        };
+        this.upsertServer(updated, true).catch(() => {});
+      }
+    }
+  }
+
+  public getAssistantName(): string {
+    return this.assistantName.trim().length > 0 ? this.assistantName.trim() : '糯糯';
   }
 
   public getMainConversationId(): string {
@@ -198,6 +254,7 @@ export class SessionStore {
     if (setActive) {
       this.activeServerId = profile.id;
     }
+    this.recomputeAssistantName();
     await this.registry.saveServers(this.servers, this.activeServerId);
   }
 
@@ -212,11 +269,13 @@ export class SessionStore {
     if (this.activeServerId === serverId) {
       this.activeServerId = next.length > 0 ? next[0].id : '';
     }
+    this.recomputeAssistantName();
     await this.registry.saveServers(this.servers, this.activeServerId);
   }
 
   public async selectActiveServerId(serverId: string): Promise<void> {
     this.activeServerId = serverId;
+    this.recomputeAssistantName();
     await this.registry.saveServers(this.servers, this.activeServerId);
   }
 
@@ -225,6 +284,7 @@ export class SessionStore {
     this.authenticated = true;
     this.online = true;
     this.authError = '';
+    this.recomputeAssistantName();
     if (this.localPreviewMode) {
       this.setLocalPreviewMode(false).catch(() => {});
     }
@@ -249,6 +309,7 @@ export class SessionStore {
     this.online = false;
     this.hello = null;
     this.authError = message;
+    this.recomputeAssistantName();
     this.recomputeMochiState();
   }
 
@@ -401,11 +462,75 @@ export class SessionStore {
     }
   }
 
-  public updateSignalCounts(pendingApprovals: number, activeWorkers: number, typing: boolean): void {
+  public updateSignalCounts(
+    pendingApprovals: number,
+    activeWorkers: number,
+    typing: boolean,
+    streaming: boolean = false
+  ): void {
     this.pendingApprovalsCount = pendingApprovals;
     this.activeWorkersCount = activeWorkers;
     this.assistantTyping = typing;
+    this.assistantStreaming = streaming;
+    if (pendingApprovals > 0 || activeWorkers > 0 || typing || streaming) {
+      this.idleSleeping = false;
+      if (this.transientMochiStatus === MochiStatus.SUCCESS) {
+        this.clearTransientTimer();
+        this.transientMochiStatus = '';
+      }
+    }
     this.recomputeMochiState();
+  }
+
+  public triggerTransientMochiStatus(status: string, durationMs: number = 1800): void {
+    this.clearTransientTimer();
+    this.idleSleeping = false;
+    this.transientMochiStatus = status;
+    this.recomputeMochiState();
+    this.transientTimerId = setTimeout(() => {
+      this.transientTimerId = -1;
+      this.transientMochiStatus = '';
+      this.recomputeMochiState();
+    }, durationMs);
+  }
+
+  public noteUserActivity(): void {
+    if (this.idleSleeping) {
+      this.idleSleeping = false;
+      this.recomputeMochiState();
+      return;
+    }
+    if (this.mochiStatus === MochiStatus.IDLE) {
+      this.armIdleSleepTimer();
+    }
+  }
+
+  private clearTransientTimer(): void {
+    if (this.transientTimerId >= 0) {
+      clearTimeout(this.transientTimerId);
+      this.transientTimerId = -1;
+    }
+  }
+
+  private clearIdleSleepTimer(): void {
+    if (this.idleSleepTimerId >= 0) {
+      clearTimeout(this.idleSleepTimerId);
+      this.idleSleepTimerId = -1;
+    }
+  }
+
+  private armIdleSleepTimer(): void {
+    this.clearIdleSleepTimer();
+    if (!this.authenticated || !this.online) {
+      return;
+    }
+    this.idleSleepTimerId = setTimeout(() => {
+      this.idleSleepTimerId = -1;
+      if (this.mochiStatus === MochiStatus.IDLE) {
+        this.idleSleeping = true;
+        this.recomputeMochiState();
+      }
+    }, SessionStore.IDLE_SLEEP_MS);
   }
 
   public setVoiceState(recording: boolean, transcribing: boolean, level: number, elapsedMs: number, cancelArmed: boolean): void {
@@ -414,49 +539,74 @@ export class SessionStore {
     this.voiceLevel = level;
     this.voiceElapsedMs = elapsedMs;
     this.voiceCancelArmed = cancelArmed;
+    if (recording || transcribing) {
+      this.idleSleeping = false;
+    }
     this.recomputeMochiState();
   }
 
   public setTtsPlayingMessageId(messageId: string): void {
     this.ttsPlayingMessageId = messageId;
+    if (messageId.length > 0) {
+      this.idleSleeping = false;
+    }
     this.recomputeMochiState();
   }
 
   public recomputeMochiState(): void {
-    // Voice input lives in Chat input bar; Mochi pill stays focused on tasks, approvals, and companion status.
     if (this.ttsPlayingMessageId.length > 0) {
+      this.clearIdleSleepTimer();
       this.mochiStatus = MochiStatus.SPEAKING;
       this.miniBarMode = MiniBarMode.TTS;
       return;
     }
     if (this.pendingApprovalsCount > 0) {
-      this.mochiStatus = MochiStatus.ALERT;
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.ERROR;
       this.miniBarMode = MiniBarMode.APPROVAL;
       return;
     }
+    if (this.voiceRecording) {
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.LISTENING;
+      this.miniBarMode = MiniBarMode.IDLE;
+      return;
+    }
+    if (this.assistantStreaming) {
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.SPEAKING;
+      this.miniBarMode = this.activeWorkersCount > 0 ? MiniBarMode.WORKING : MiniBarMode.IDLE;
+      return;
+    }
     if (this.activeWorkersCount > 0) {
+      this.clearIdleSleepTimer();
       this.mochiStatus = MochiStatus.WORKING;
       this.miniBarMode = MiniBarMode.WORKING;
       return;
     }
     this.miniBarMode = MiniBarMode.IDLE;
-    if (this.voiceRecording) {
-      this.mochiStatus = MochiStatus.RECORDING;
+    if (this.voiceTranscribing || this.assistantTyping) {
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.THINKING;
       return;
     }
-    if (this.voiceTranscribing || this.assistantTyping) {
-      this.mochiStatus = MochiStatus.WORKING;
+    if (this.transientMochiStatus.length > 0) {
+      this.clearIdleSleepTimer();
+      this.mochiStatus = this.transientMochiStatus;
       return;
     }
     if (!this.online && this.authenticated) {
-      this.mochiStatus = MochiStatus.SLEEP;
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.SLEEPING;
       return;
     }
-    if (this.isDarkQuietMode && this.quietGuardEnabled) {
-      this.mochiStatus = MochiStatus.SLEEP;
+    if ((this.isDarkQuietMode && this.quietGuardEnabled) || this.idleSleeping) {
+      this.clearIdleSleepTimer();
+      this.mochiStatus = MochiStatus.SLEEPING;
       return;
     }
     this.mochiStatus = MochiStatus.IDLE;
+    this.armIdleSleepTimer();
   }
 
   public setCompanionBackHandler(handler: (() => boolean) | null, innerOnly?: (() => boolean) | null): void {

@@ -1,5 +1,22 @@
 <svg width="36" height="26" viewBox="0 0 36 26" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z" fill="#C83B4E"/>
-  <circle cx="16.76" cy="12.71" r="1.42" fill="#FFFFFF"/>
-  <path d="M21.41 12.71H24.51" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+  <style>
+    @keyframes mw-rock {
+      0%, 100% { transform: rotate(-2deg) scale(1, 1); }
+      50% { transform: rotate(2deg) scale(1.03, 0.97); }
+    }
+    @keyframes mw-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .mw-body { transform-origin: 18px 13px; animation: mw-rock 0.9s ease-in-out infinite; }
+    .mw-orbit { transform-origin: 18px 13px; animation: mw-spin 1.1s linear infinite; }
+  </style>
+  <g class="mw-body">
+    <path d="M9.4 21.8C6.0 21.8 5.4 18.8 5.4 13.2C5.4 7.6 6.2 4.6 18 4.6C29.8 4.6 30.6 7.6 30.6 13.2C30.6 18.8 30.0 21.8 26.6 21.8H9.4Z" fill="#C83B4E"/>
+    <g class="mw-orbit">
+      <circle cx="18" cy="9.2" r="1.45" fill="#FFFFFF"/>
+      <circle cx="14.7" cy="14.9" r="1.3" fill="#FFFFFF" opacity="0.78"/>
+      <circle cx="21.3" cy="14.9" r="1.15" fill="#FFFFFF" opacity="0.52"/>
+    </g>
+  </g>
 </svg>

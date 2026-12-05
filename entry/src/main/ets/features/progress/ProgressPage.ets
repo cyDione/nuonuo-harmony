@@ -292,7 +292,7 @@ export struct ProgressPage {
     Column({ space: 14 }) {
       if (this.suggestedSteps.length > 0) {
         Column({ space: 8 }) {
-          Text('糯糯为你拆解的下一步')
+          Text(`${this.session.getAssistantName()}为你拆解的下一步`)
             .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.brand)

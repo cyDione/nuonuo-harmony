@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { AttachmentItem, TicketItem } from '../../core/api/Models';
+import { AttachmentItem, MochiStatus, TicketItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
@@ -29,7 +29,7 @@ const COMPOSER_INPUT_ID: string = 'nuonuo_composer_textarea';
 export struct ChatComposerBar {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Require @Param conversationId: string;
-  @Param placeholder: string = '和糯糯说说…';
+  @Param placeholder: string = '';
   @Param useSharedDraft: boolean = true;
   @Param autoFocusOnMount: boolean = false;
   @Event onSent: () => void = () => {};
@@ -120,7 +120,7 @@ export struct ChatComposerBar {
     if (this.chat.isConversationTyping(targetId)) {
       return '正在回复…';
     }
-    return this.placeholder;
+    return this.placeholder.length > 0 ? this.placeholder : `和${this.session.getAssistantName()}说说…`;
   }
 
   private handleStop(): void {
@@ -408,7 +408,7 @@ export struct ChatComposerBar {
               .height(36)
               .borderRadius(18)
               .backgroundColor(this.theme.isDark ? '#12FFFFFF' : '#0A14151A')
-              .accessibilityText('长按糯糯语音输入')
+              .accessibilityText(`长按${this.session.getAssistantName()}语音输入`)
               .onTouch((event: TouchEvent) => {
                 this.handleMochiVoiceTriggerTouch(event);
               })
@@ -424,11 +424,13 @@ export struct ChatComposerBar {
         .animation(NuonuoMotion.activityFlowCurve(this.session.reduceMotion))
 
         if (this.session.voiceRecording) {
-          Row({ space: 10 }) {
-            LucideIcon({
-              name: 'mic',
-              iconSize: 16,
-              tintColor: this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand
+          Row({ space: 8 }) {
+            MochiMascot({
+              status: MochiStatus.LISTENING,
+              orbSize: 26,
+              enableGlow: false,
+              reduceMotion: this.session.reduceMotion,
+              voiceLevel: this.session.voiceLevel
             })
 
             Text(`正在收音 ${this.formatVoiceTimer()}`)

@@ -867,7 +867,12 @@ export class NuonuoClient {
     await this.authorizedJson(`/v1/tickets/${encodeURIComponent(ticketId)}/retry`, http.RequestMethod.POST, '{}');
   }
 
-  // ── Artifacts (成果归档库) ──────────────────────────────────────────────────
+  // ── Artifacts (成果归档库) & Unified Attachment Fetch ──────────────────────
+
+  public static resolveAttachmentPath(attachmentId: string): string {
+    const safeId: string = encodeURIComponent(attachmentId);
+    return attachmentId.startsWith('art_') ? `/v1/artifacts/${safeId}` : `/v1/uploads/${safeId}`;
+  }
 
   public async fetchArtifacts(): Promise<Array<ArtifactItem>> {
     const text: string = await this.authorizedJson('/v1/artifacts', http.RequestMethod.GET, '');
@@ -876,7 +881,15 @@ export class NuonuoClient {
   }
 
   public async fetchArtifactText(artifactId: string): Promise<string> {
-    return await this.authorizedJson(`/v1/artifacts/${encodeURIComponent(artifactId)}`, http.RequestMethod.GET, '');
+    return await this.authorizedJson(NuonuoClient.resolveAttachmentPath(artifactId), http.RequestMethod.GET, '');
+  }
+
+  public async fetchAttachmentBytes(attachmentId: string): Promise<ArrayBuffer> {
+    return await this.authorizedBinary(NuonuoClient.resolveAttachmentPath(attachmentId), http.RequestMethod.GET, '');
+  }
+
+  public async requestAttachmentTicketUrl(attachmentId: string): Promise<string> {
+    return await this.createResourceTicket(NuonuoClient.resolveAttachmentPath(attachmentId), 4);
   }
 
   // ── Feed (动态) ─────────────────────────────────────────────────────────────

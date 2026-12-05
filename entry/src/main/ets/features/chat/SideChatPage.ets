@@ -101,6 +101,41 @@ export struct SideChatPage {
     return prev.role === cur.role && Math.abs(cur.createdAt - prev.createdAt) < 180000;
   }
 
+  private isSideTypingHere(): boolean {
+    return this.chat.isAssistantTyping && !this.chat.isAssistantStreaming &&
+      this.chat.typingConversationId === this.conversationId;
+  }
+
+  private isTailAssistantHeader(index: number): boolean {
+    const msgs: Array<ObservableMessage> = this.chat.sideMessages;
+    if (index < 0 || index >= msgs.length || this.isSideTypingHere()) {
+      return false;
+    }
+    let tail: number = msgs.length - 1;
+    while (tail >= 0 && (msgs[tail].role === 'system' || msgs[tail].role === 'event')) {
+      tail -= 1;
+    }
+    if (tail < 0 || msgs[tail].role !== 'assistant') {
+      return false;
+    }
+    while (tail > 0 && msgs[tail].role === 'assistant' && this.shouldMergeHeader(tail)) {
+      tail -= 1;
+    }
+    return index === tail;
+  }
+
+  private shouldShowTypingHeader(): boolean {
+    const msgs: Array<ObservableMessage> = this.chat.sideMessages;
+    if (msgs.length === 0) {
+      return true;
+    }
+    const last: ObservableMessage = msgs[msgs.length - 1];
+    if (last.role !== 'assistant') {
+      return true;
+    }
+    return Math.abs(Date.now() - last.createdAt) >= 180000;
+  }
+
   private resolveContentHeightVp(): number {
     try {
       const sz = this.sideScroller.contentSize();
@@ -298,7 +333,7 @@ export struct SideChatPage {
             if (this.chat.sideMessages.length === 0 && !this.chat.loadingMessages) {
               Column({ space: 8 }) {
                 MochiMascot({
-                  status: MochiStatus.IDLE,
+                  status: this.session.mochiStatus,
                   orbSize: 56,
                   enableGlow: false,
                   reduceMotion: this.session.reduceMotion
@@ -318,6 +353,7 @@ export struct SideChatPage {
                   mergeHeader: this.shouldMergeHeader(index),
                   assistantName: this.session.getAssistantName(),
                   animateEntrance: this.shouldAnimateLiveMessage(msg),
+                  isTailAssistantHeader: this.isTailAssistantHeader(index),
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.conversationId, localId).catch(() => {});
                   },
@@ -331,14 +367,33 @@ export struct SideChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            if (this.chat.isAssistantTyping && this.chat.typingConversationId === this.conversationId) {
-              Row() {
+            if (this.isSideTypingHere()) {
+              Column({ space: 6 }) {
+                if (this.shouldShowTypingHeader()) {
+                  Row({ space: 6 }) {
+                    MochiMascot({
+                      status: this.session.mochiStatus === MochiStatus.WORKING
+                        ? MochiStatus.WORKING
+                        : MochiStatus.THINKING,
+                      orbSize: 18,
+                      enableGlow: false,
+                      reduceMotion: this.session.reduceMotion
+                    })
+                    Text(this.session.getAssistantName())
+                      .fontFamily(NuonuoFont.SANS)
+                      .fontSize(this.theme.fs(11.5))
+                      .fontColor(this.theme.textTertiary)
+                  }
+                  .padding({ left: 2 })
+                  .alignItems(VerticalAlign.Center)
+                }
+
                 TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
-              .justifyContent(FlexAlign.Start)
-              .padding({ top: 4 })
-              .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 6))
+              .alignItems(HorizontalAlign.Start)
+              .padding({ top: this.shouldShowTypingHeader() ? 8 : 2, bottom: 2 })
+              .transition(NuonuoMotion.typingSlotTransition(this.session.reduceMotion))
             }
           }
             .space(LengthMetrics.vp(8))

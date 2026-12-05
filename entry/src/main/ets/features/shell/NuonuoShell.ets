@@ -230,7 +230,12 @@ export struct NuonuoShell {
   }
 
   private initDockBridge(): void {
-    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
+    this.mochiBridge.syncState(
+      this.theme,
+      this.session.mochiStatus,
+      this.session.reduceMotion,
+      this.session.voiceLevel
+    );
     this.dockState.mochiBridge = this.mochiBridge;
     this.dockState.theme = this.theme;
     this.dockState.currentTabIndex = this.currentTabIndex;
@@ -291,12 +296,22 @@ export struct NuonuoShell {
   onThemeChanged(): void {
     this.dockState.theme = this.theme;
     this.titleBarState.theme = this.theme;
-    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
+    this.mochiBridge.syncState(
+      this.theme,
+      this.session.mochiStatus,
+      this.session.reduceMotion,
+      this.session.voiceLevel
+    );
   }
 
-  @Monitor('session.mochiStatus', 'session.reduceMotion')
+  @Monitor('session.mochiStatus', 'session.reduceMotion', 'session.voiceLevel')
   onMochiVisualStateChanged(): void {
-    this.mochiBridge.syncState(this.theme, this.session.mochiStatus, this.session.reduceMotion);
+    this.mochiBridge.syncState(
+      this.theme,
+      this.session.mochiStatus,
+      this.session.reduceMotion,
+      this.session.voiceLevel
+    );
   }
 
   private stopDockAnimator(): void {
@@ -1678,6 +1693,11 @@ export struct NuonuoShell {
     .id('nuonuo_shell_root')
     .width('100%')
     .height('100%')
+    .onTouch((event: TouchEvent) => {
+      if (event.type === TouchType.Down) {
+        this.session.noteUserActivity();
+      }
+    })
     .onAreaChange((_oldVal: Area, newVal: Area) => {
       const gx: number = Number(newVal.globalPosition.x);
       const gy: number = Number(newVal.globalPosition.y);

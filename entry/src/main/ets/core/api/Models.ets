@@ -15,14 +15,17 @@ export enum CompanionSheetTab {
 
 export class MochiStatus {
   public static readonly IDLE: string = 'idle';
-  public static readonly WORKING: string = 'working';
-  public static readonly THINKING: string = 'thinking';
-  public static readonly ALERT: string = 'alert';
-  public static readonly SLEEP: string = 'sleep';
   public static readonly LISTENING: string = 'listening';
   public static readonly RECORDING: string = 'recording';
-  public static readonly HAPPY: string = 'happy';
+  public static readonly THINKING: string = 'thinking';
+  public static readonly WORKING: string = 'working';
   public static readonly SPEAKING: string = 'speaking';
+  public static readonly SUCCESS: string = 'success';
+  public static readonly HAPPY: string = 'happy';
+  public static readonly ERROR: string = 'error';
+  public static readonly ALERT: string = 'alert';
+  public static readonly SLEEPING: string = 'sleeping';
+  public static readonly SLEEP: string = 'sleep';
 }
 
 export class SecondaryRoutes {
@@ -273,8 +276,24 @@ export interface MessageLegacyCardMeta {
   type?: string;
 }
 
+export interface MessageResultFileRef {
+  id: string;
+  name: string;
+  mime?: string;
+  size: number;
+}
+
+export interface MessageDeliveryResult {
+  ticketId?: string;
+  title?: string;
+  summary?: string;
+  files?: Array<MessageResultFileRef>;
+}
+
 export interface MessageMeta {
   bubbles?: Array<string>;
+  attachments?: Array<AttachmentItem>;
+  result?: MessageDeliveryResult;
   kind?: string;
   count?: number;
   summary?: string;

@@ -310,6 +310,42 @@ export struct ChatPage {
     return Math.abs(cur.createdAt - prev.createdAt) < 180000;
   }
 
+  private isMainTypingHere(): boolean {
+    return this.chat.isAssistantTyping && !this.chat.isAssistantStreaming &&
+      (this.chat.typingConversationId.length === 0 ||
+        this.chat.typingConversationId === this.chat.activeConversationId);
+  }
+
+  private isTailAssistantHeader(index: number): boolean {
+    const msgs: Array<ObservableMessage> = this.chat.activeMessages;
+    if (index < 0 || index >= msgs.length || this.isMainTypingHere()) {
+      return false;
+    }
+    let tail: number = msgs.length - 1;
+    while (tail >= 0 && (msgs[tail].role === 'system' || msgs[tail].role === 'event')) {
+      tail -= 1;
+    }
+    if (tail < 0 || msgs[tail].role !== 'assistant') {
+      return false;
+    }
+    while (tail > 0 && msgs[tail].role === 'assistant' && this.shouldMergeHeader(tail)) {
+      tail -= 1;
+    }
+    return index === tail;
+  }
+
+  private shouldShowTypingHeader(): boolean {
+    const msgs: Array<ObservableMessage> = this.chat.activeMessages;
+    if (msgs.length === 0) {
+      return true;
+    }
+    const last: ObservableMessage = msgs[msgs.length - 1];
+    if (last.role !== 'assistant') {
+      return true;
+    }
+    return Math.abs(Date.now() - last.createdAt) >= 180000;
+  }
+
   private shouldShowTimeDivider(index: number): boolean {
     if (index < 0 || index >= this.chat.activeMessages.length) {
       return false;
@@ -343,7 +379,7 @@ export struct ChatPage {
   private renderEmptyState() {
     Column({ space: NuonuoSpace.MD }) {
       MochiMascot({
-        status: MochiStatus.IDLE,
+        status: this.session.mochiStatus,
         orbSize: 72,
         enableGlow: false,
         reduceMotion: this.session.reduceMotion
@@ -410,6 +446,7 @@ export struct ChatPage {
                   showTimeDivider: this.shouldShowTimeDivider(index),
                   assistantName: this.session.getAssistantName(),
                   animateEntrance: this.shouldAnimateLiveMessage(msg),
+                  isTailAssistantHeader: this.isTailAssistantHeader(index),
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
                   },
@@ -423,15 +460,34 @@ export struct ChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            // Minimal 58x30 3-dot wave typing pulse — ZERO text or tool noise
-            if (this.chat.isAssistantTyping) {
-              Row() {
+            // Minimal 58x30 3-dot wave typing pulse + live thinking/working Mochi header — ZERO text or tool noise
+            if (this.isMainTypingHere()) {
+              Column({ space: 6 }) {
+                if (this.shouldShowTypingHeader()) {
+                  Row({ space: 6 }) {
+                    MochiMascot({
+                      status: this.session.mochiStatus === MochiStatus.WORKING
+                        ? MochiStatus.WORKING
+                        : MochiStatus.THINKING,
+                      orbSize: 18,
+                      enableGlow: false,
+                      reduceMotion: this.session.reduceMotion
+                    })
+                    Text(this.session.getAssistantName())
+                      .fontFamily(NuonuoFont.SANS)
+                      .fontSize(this.theme.fs(11.5))
+                      .fontColor(this.theme.textTertiary)
+                  }
+                  .padding({ left: 2 })
+                  .alignItems(VerticalAlign.Center)
+                }
+
                 TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
-              .justifyContent(FlexAlign.Start)
-              .padding({ top: 4 })
-              .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
+              .alignItems(HorizontalAlign.Start)
+              .padding({ top: this.shouldShowTypingHeader() ? 8 : 2, bottom: 2 })
+              .transition(NuonuoMotion.typingSlotTransition(this.session.reduceMotion))
             }
           }
             .space(LengthMetrics.vp(8))

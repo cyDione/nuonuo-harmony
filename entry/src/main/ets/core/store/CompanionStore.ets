@@ -129,6 +129,8 @@ export class CompanionStore {
 
   private readonly client: NuonuoClient;
   private onActiveWorkersChangeCb: ((count: number) => void) | null = null;
+  private onPersonaUpdatedCb: ((persona: PersonaInfo) => void) | null = null;
+  private onTicketOutcomeCb: ((kind: 'success' | 'error') => void) | null = null;
   private serverTimelineSupported: boolean = true;
   private readonly workerStateMap: Map<string, string> = new Map<string, string>();
   private readonly workerTextMap: Map<string, string> = new Map<string, string>();
@@ -149,6 +151,14 @@ export class CompanionStore {
 
   public setOnActiveWorkersChange(cb: (count: number) => void): void {
     this.onActiveWorkersChangeCb = cb;
+  }
+
+  public setOnPersonaUpdated(cb: (persona: PersonaInfo) => void): void {
+    this.onPersonaUpdatedCb = cb;
+  }
+
+  public setOnTicketOutcome(cb: (kind: 'success' | 'error') => void): void {
+    this.onTicketOutcomeCb = cb;
   }
 
   public setServerTimelineSupported(supported: boolean): void {
@@ -263,15 +273,19 @@ export class CompanionStore {
 
   /**
    * Security redline: obtains a 30-second single-path temporary ticket for ArkWeb / downloads.
+   * Supports both assistant artifacts (`art_*`) and user uploads (`upl_*`).
    * Never attaches accessToken or refreshToken to URLs.
    */
   public async requestArtifactPreviewUrl(artifactId: string): Promise<string> {
-    const path: string = `/v1/artifacts/${encodeURIComponent(artifactId)}`;
-    return await this.client.createResourceTicket(path, 4);
+    return await this.client.requestAttachmentTicketUrl(artifactId);
   }
 
   public async fetchArtifactText(artifactId: string): Promise<string> {
     return await this.client.fetchArtifactText(artifactId);
+  }
+
+  public async fetchAttachmentBytes(attachmentId: string): Promise<ArrayBuffer> {
+    return await this.client.fetchAttachmentBytes(attachmentId);
   }
 
   // ── Plan: Goals & Ideas ────────────────────────────────────────────────────
@@ -682,9 +696,18 @@ export class CompanionStore {
       if (textCleaned) {
         this.workerTextSeq += 1;
       }
+      const prevActive: number = this.activeTicketCount;
       this.activeTicketCount = active;
       if (this.onActiveWorkersChangeCb !== null) {
         this.onActiveWorkersChangeCb(active);
+      }
+      if (prevActive > 0 && active === 0 && list.length > 0 && this.onTicketOutcomeCb !== null) {
+        const latestStage: string = (list[0].stage || '').toLowerCase();
+        if (latestStage.indexOf('error') >= 0 || latestStage.indexOf('fail') >= 0) {
+          this.onTicketOutcomeCb('error');
+        } else if (latestStage.indexOf('stop') < 0 && latestStage.indexOf('cancel') < 0) {
+          this.onTicketOutcomeCb('success');
+        }
       }
       if (this.activeTicketDetailId.length > 0) {
         this.scheduleTicketDetailRefresh(this.activeTicketDetailId, 60);
@@ -914,11 +937,19 @@ export class CompanionStore {
   }
 
   public async refreshPersona(): Promise<void> {
-    this.persona = await this.client.fetchPersona();
+    const next: PersonaInfo = await this.client.fetchPersona();
+    this.persona = next;
+    if (this.onPersonaUpdatedCb !== null) {
+      this.onPersonaUpdatedCb(next);
+    }
   }
 
   public async updatePersona(patch: Partial<PersonaInfo>): Promise<void> {
-    this.persona = await this.client.updatePersona(patch);
+    const next: PersonaInfo = await this.client.updatePersona(patch);
+    this.persona = next;
+    if (this.onPersonaUpdatedCb !== null) {
+      this.onPersonaUpdatedCb(next);
+    }
   }
 
   public async refreshMood(): Promise<void> {

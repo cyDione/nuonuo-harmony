@@ -192,7 +192,7 @@ export struct ThreadQuickList {
       List({ space: 4 }) {
         // Pinned Main Conversation
         ForEach(
-          [`main_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}_${this.chat.activeMessages.length}`],
+          [`main_${this.session.getAssistantName()}_${this.theme.isDark ? 'd' : 'l'}_${this.theme.accentKey}_${this.chat.activeConversationId === this.session.getMainConversationId() ? '1' : '0'}_${this.chat.activeMessages.length}`],
           (_mainKey: string) => {
             HdsListItem({
               customItemBuilder: () => {

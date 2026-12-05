@@ -108,13 +108,50 @@ export class FormatUtil {
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
     if (lower.endsWith('.webp')) return 'image/webp';
     if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
     if (lower.endsWith('.pdf')) return 'application/pdf';
-    if (lower.endsWith('.md')) return 'text/markdown';
-    if (lower.endsWith('.txt')) return 'text/plain';
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
+    if (lower.endsWith('.txt') || lower.endsWith('.log')) return 'text/plain';
     if (lower.endsWith('.json')) return 'application/json';
-    if (lower.endsWith('.csv')) return 'text/csv';
+    if (lower.endsWith('.csv') || lower.endsWith('.tsv')) return 'text/csv';
     if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+    if (lower.endsWith('.zip')) return 'application/zip';
+    if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (lower.endsWith('.mp3')) return 'audio/mpeg';
+    if (lower.endsWith('.wav')) return 'audio/wav';
+    if (lower.endsWith('.mp4')) return 'video/mp4';
     return 'application/octet-stream';
+  }
+
+  public static isImageAttachment(mime: string, fileName: string): boolean {
+    const m: string = (mime || '').toLowerCase();
+    if (m === 'image/png' || m === 'image/jpeg' || m === 'image/webp' ||
+      m === 'image/gif' || m === 'image/svg+xml') {
+      return true;
+    }
+    const lower: string = (fileName || '').toLowerCase();
+    return lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp') || lower.endsWith('.gif') || lower.endsWith('.svg');
+  }
+
+  public static fileIconName(mime: string, fileName: string): string {
+    const m: string = (mime || '').toLowerCase();
+    const lower: string = (fileName || '').toLowerCase();
+    if (m.indexOf('csv') >= 0 || m.indexOf('sheet') >= 0 || m.indexOf('excel') >= 0 ||
+      lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+      return 'table';
+    }
+    if (m.indexOf('html') >= 0 || lower.endsWith('.html') || lower.endsWith('.htm')) {
+      return 'globe';
+    }
+    if (m.indexOf('pdf') >= 0 || m.indexOf('text') >= 0 || m.indexOf('json') >= 0 ||
+      m.indexOf('markdown') >= 0 || m.indexOf('word') >= 0 || m.indexOf('document') >= 0 ||
+      lower.endsWith('.pdf') || lower.endsWith('.md') || lower.endsWith('.txt') ||
+      lower.endsWith('.json') || lower.endsWith('.docx')) {
+      return 'file_text';
+    }
+    return 'paperclip';
   }
 
   public static usdLabel(costUsd: number | null): string {

@@ -1,5 +1,27 @@
 <svg width="36" height="26" viewBox="0 0 36 26" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z" fill="#C83B4E"/>
-  <circle cx="16.45" cy="12.71" r="1.42" fill="#FFFFFF"/>
-  <circle cx="22.65" cy="12.71" r="1.42" fill="#FFFFFF"/>
+  <style>
+    @keyframes mi-glance {
+      0%, 28%, 100% { transform: translate(0, 0); }
+      35%, 50% { transform: translate(-1.3px, -0.2px); }
+      58%, 74% { transform: translate(0.9px, -0.1px); }
+      82% { transform: translate(0, 0); }
+    }
+    @keyframes mi-blink {
+      0%, 18%, 22%, 64%, 68%, 100% { transform: scaleY(1); }
+      20%, 66% { transform: scaleY(0.08); }
+    }
+    .mi-glance { animation: mi-glance 5.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite; }
+    .mi-eyes { transform-origin: 19.55px 12.71px; animation: mi-blink 5.2s ease-in-out infinite; }
+  </style>
+  <path fill="#C83B4E" d="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z">
+    <animate attributeName="d" dur="3.6s" repeatCount="indefinite"
+      values="M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z;M9.2 21.9C5.2 21.9 4.0 19.0 4.0 15.0C4.0 8.8 9.0 5.4 18 5.4C27.0 5.4 32.0 8.8 32.0 15.0C32.0 19.0 30.8 21.9 26.8 21.9H9.2Z;M9.94 21.7C5.91 21.7 4.67 18.6 4.67 14.26C4.67 7.75 9.32 4.34 18 4.34C26.68 4.34 31.33 7.75 31.33 14.26C31.33 18.6 30.09 21.7 26.06 21.7H9.94Z"
+      calcMode="spline" keyTimes="0; 0.5; 1" keySplines="0.45 0 0.55 1; 0.45 0 0.55 1"/>
+  </path>
+  <g class="mi-glance">
+    <g class="mi-eyes">
+      <circle cx="16.45" cy="12.71" r="1.42" fill="#FFFFFF"/>
+      <circle cx="22.65" cy="12.71" r="1.42" fill="#FFFFFF"/>
+    </g>
+  </g>
 </svg>

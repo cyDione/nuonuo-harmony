@@ -8,6 +8,8 @@ import {
   ChatMessage,
   ClientPrefsInfo,
   HelloResponse,
+  MochiStatus,
+  PersonaInfo,
   ServerProfile,
   SseFrame,
   StopConversationResult,
@@ -90,8 +92,23 @@ export class StoreHub {
     this.chat.setOnTypingChange(() => {
       this.syncMochiSignals();
     });
+    this.chat.setOnReplyOutcome((kind: 'success' | 'error') => {
+      this.session.triggerTransientMochiStatus(
+        kind === 'error' ? MochiStatus.ERROR : MochiStatus.SUCCESS,
+        kind === 'error' ? 2200 : 1800
+      );
+    });
     this.companion.setOnActiveWorkersChange(() => {
       this.syncMochiSignals();
+    });
+    this.companion.setOnTicketOutcome((kind: 'success' | 'error') => {
+      this.session.triggerTransientMochiStatus(
+        kind === 'error' ? MochiStatus.ERROR : MochiStatus.SUCCESS,
+        kind === 'error' ? 2200 : 1800
+      );
+    });
+    this.companion.setOnPersonaUpdated((p: PersonaInfo) => {
+      this.session.syncAssistantName(p.name, p.color);
     });
   }
 
@@ -320,6 +337,7 @@ export class StoreHub {
       }
       return text;
     } catch (err) {
+      this.session.triggerTransientMochiStatus(MochiStatus.ERROR, 2200);
       const msg: string = err instanceof NuonuoApiError && err.status === 409
         ? '服务端尚未配置语音转写模型，请在设置中配置后再试'
         : (err instanceof Error ? err.message : '语音识别失败');
@@ -472,6 +490,9 @@ export class StoreHub {
     if (this.session.hasScope('chat')) {
       tasks.push(this.chat.refreshConversations().catch(() => {}));
       tasks.push(this.chat.loadConversation(mainId, false).catch(() => {}));
+      if (!this.session.hasScope('tasks:read')) {
+        tasks.push(this.companion.refreshPersona().catch(() => {}));
+      }
     }
     if (this.session.hasScope('approvals')) {
       tasks.push(this.approvals.refreshApprovals().catch(() => {}));
@@ -514,6 +535,7 @@ export class StoreHub {
       ? this.chat.activeConversationId
       : this.session.getMainConversationId();
     if (this.session.hasScope('chat')) {
+      this.companion.refreshPersona().catch(() => {});
       this.chat.catchUpConversation(activeConvId).catch(() => {});
       if (this.chat.sideConversationId.length > 0) {
         this.chat.catchUpConversation(this.chat.sideConversationId).catch(() => {});
@@ -696,7 +718,8 @@ export class StoreHub {
     this.session.updateSignalCounts(
       this.approvals.pendingCount,
       this.companion.activeTicketCount,
-      this.chat.isAssistantTyping
+      this.chat.isAssistantTyping,
+      this.chat.isAssistantStreaming
     );
   }
 

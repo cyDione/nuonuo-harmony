@@ -1,5 +1,5 @@
 import { ActivityTimeline } from '../../core/api/ActivityTimeline';
-import { CompanionSheetTab, ConversationItem, RootTab, TicketItem } from '../../core/api/Models';
+import { CompanionSheetTab, ConversationItem, MochiStatus, RootTab, TicketItem } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore } from '../../core/store/ChatStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
@@ -645,7 +645,7 @@ export struct MochiMiniBarHost {
             'nuonuo_mochi_slot_tts',
             34
           );
-          Text('糯糯正在朗读…')
+          Text(`${this.session.getAssistantName()}正在朗读…`)
             .fontFamily(NuonuoFont.SANS)
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
@@ -758,7 +758,7 @@ export struct MochiMiniBarHost {
         .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .opacity(this.resolveSourceMochiOpacity())
         .transition(this.buildRowCrossfade())
-        .accessibilityText('正在执行后台任务，再点或上滑展开糯糯伴随页')
+        .accessibilityText(`正在执行后台任务，再点或上滑展开${this.session.getAssistantName()}伴随页`)
         .onAreaChange((_oldVal: Area, newVal: Area) => {
           this.reportAnchorFromArea(newVal, 28);
         })
@@ -825,7 +825,7 @@ export struct MochiMiniBarHost {
         .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
         .opacity(this.resolveSourceMochiOpacity())
         .transition(this.buildRowCrossfade())
-        .accessibilityText('再点或上滑展开糯糯伴随页')
+        .accessibilityText(`再点或上滑展开${this.session.getAssistantName()}伴随页`)
         .onAreaChange((_oldVal: Area, newVal: Area) => {
           this.reportAnchorFromArea(newVal, 28);
         })
@@ -1031,8 +1031,8 @@ export struct MochiMiniBarHost {
               .width('100%')
               .height('100%')
               .accessibilityText(this.isChatInputExpanded()
-                ? '糯糯，点按或上滑打开伴随页，长按语音输入'
-                : '糯糯伴随球，轻点展开，上滑进入伴随页，长按语音输入')
+                ? `${this.session.getAssistantName()}，点按或上滑打开伴随页，长按语音输入`
+                : `${this.session.getAssistantName()}伴随球，轻点展开，上滑进入伴随页，长按语音输入`)
               .onTouch((event: TouchEvent) => {
                 this.handleMochiInteractiveTouch('dock_mochi', event);
               })
@@ -1066,10 +1066,13 @@ export struct MochiMiniBarHost {
       // Non-unmounting voice waveform overlay (HitTestMode.None preserves Mochi touch capture through release)
       if (this.session.voiceRecording) {
         Row({ space: 8 }) {
-          LucideIcon({
-            name: 'mic',
-            iconSize: 16,
-            tintColor: this.session.voiceCancelArmed ? this.dock.theme.danger : this.dock.theme.brand
+          MochiMascot({
+            status: MochiStatus.LISTENING,
+            orbSize: 28,
+            enableGlow: false,
+            reduceMotion: this.session.reduceMotion,
+            voiceLevel: this.session.voiceLevel,
+            themeOverride: this.dock.theme
           })
 
           Text(`正在收音 ${this.formatDockVoiceTimer()}`)

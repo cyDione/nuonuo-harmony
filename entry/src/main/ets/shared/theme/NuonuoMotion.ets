@@ -171,6 +171,17 @@ export class NuonuoMotion {
     );
   }
 
+  /** Smooth fade-in on typing start, instant clean handoff (zero overlap) when streaming/reply arrives. */
+  public static typingSlotTransition(reduceMotion: boolean = false): TransitionEffect {
+    return TransitionEffect.asymmetric(
+      TransitionEffect.OPACITY.animation({
+        duration: reduceMotion ? NuonuoMotion.DURATION_REDUCED_MS : 180,
+        curve: Curve.FastOutSlowIn
+      }),
+      TransitionEffect.IDENTITY
+    );
+  }
+
   /** Smooth pure-opacity dissolve inside fixed circular icon wells (zero bounce / scale pop). */
   public static iconMorphTransition(reduceMotion: boolean = false): TransitionEffect {
     return NuonuoMotion.calmFadeTransition(reduceMotion);

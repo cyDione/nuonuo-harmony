@@ -26,6 +26,7 @@ export class MochiNodeState {
   @Trace public theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Trace public status: string = MochiStatus.IDLE;
   @Trace public reduceMotion: boolean = false;
+  @Trace public voiceLevel: number = 0;
 }
 
 @Builder
@@ -37,6 +38,7 @@ function buildSharedMochiNode(state: MochiNodeState) {
       fillContainer: true,
       enableGlow: true,
       reduceMotion: state.reduceMotion,
+      voiceLevel: state.voiceLevel,
       themeOverride: state.theme
     })
   }
@@ -118,10 +120,16 @@ export class MochiNodeBridge {
     this.dockChat.setOwned(true);
   }
 
-  public syncState(theme: NuonuoPalette, status: string, reduceMotion: boolean): void {
+  public syncState(
+    theme: NuonuoPalette,
+    status: string,
+    reduceMotion: boolean,
+    voiceLevel: number = 0
+  ): void {
     this.state.theme = theme;
     this.state.status = status;
     this.state.reduceMotion = reduceMotion;
+    this.state.voiceLevel = voiceLevel;
   }
 
   public ensureSharedFrameNode(uiContext: UIContext): FrameNode | null {

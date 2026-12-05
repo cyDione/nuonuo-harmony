@@ -735,7 +735,7 @@ export struct CompanionSheet {
       .borderRadius(19)
       .backgroundColor(this.theme.subtle)
       .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-      .accessibilityText('关闭糯糯伴随页')
+      .accessibilityText(`关闭${this.session.getAssistantName()}伴随页`)
       .onClick(() => {
         this.onClose();
       })
@@ -857,7 +857,7 @@ export struct CompanionSheet {
 
             Row({ space: 10 }) {
               if (page.handoff) {
-                Button('交还给糯糯')
+                Button(`交还给${this.session.getAssistantName()}`)
                   .type(ButtonType.Capsule)
                   .height(34)
                   .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
@@ -937,7 +937,7 @@ export struct CompanionSheet {
       // Top: Figma 04_CompanionSheet editorial Serif quote card ("个性与心境 · 细调 >")
       Column({ space: 10 }) {
         Row() {
-          Text('个性与心境')
+          Text(`${this.session.getAssistantName()} · 个性与心境`)
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12))
             .fontWeight(FontWeight.Medium)

@@ -71,11 +71,13 @@ export struct MoodDetailPage {
   private async savePersona(): Promise<void> {
     this.saving = true;
     try {
+      const nextName: string = this.nameDraft.trim() || '糯糯';
       await this.companion.updatePersona({
-        name: this.nameDraft.trim() || '糯糯',
+        name: nextName,
         personality: this.personalityDraft.trim(),
         role: this.roleDraft
       });
+      this.nameDraft = this.companion.persona !== null ? this.companion.persona.name : nextName;
       this.session.showSnack('已保存人设与风格', 'success');
     } catch (err) {
       this.session.showSnack('保存人设失败', 'danger');
@@ -220,7 +222,10 @@ export struct MoodDetailPage {
             }
             .width('100%')
 
-            TextArea({ text: this.personalityDraft, placeholder: '描述你希望糯糯说话的语气与习惯…' })
+            TextArea({
+              text: this.personalityDraft,
+              placeholder: `描述你希望${this.nameDraft.trim() || this.session.getAssistantName()}说话的语气与习惯…`
+            })
               .height(88)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)

@@ -49,7 +49,7 @@ export class ObservableMessage {
 
     const textBody: string = msg.content && msg.content.length > 0 ? msg.content : (msg.text ?? '');
     this.content = textBody;
-    this.attachments = msg.attachments ? msg.attachments.slice() : [];
+    this.attachments = ObservableMessage.normalizeAttachments(msg);
     this.task = msg.task !== undefined ? msg.task : null;
     this.final = msg.final === true;
     this.recalled = msg.recalled === true || (msg.meta !== undefined && msg.meta.recalled === true);
@@ -63,7 +63,7 @@ export class ObservableMessage {
   public applyServerUpdate(msg: ChatMessage): void {
     const textBody: string = msg.content && msg.content.length > 0 ? msg.content : (msg.text ?? '');
     this.content = textBody;
-    this.attachments = msg.attachments ? msg.attachments.slice() : [];
+    this.attachments = ObservableMessage.normalizeAttachments(msg);
     this.task = msg.task !== undefined ? msg.task : null;
     this.final = msg.final === true;
     this.recalled = msg.recalled === true || (msg.meta !== undefined && msg.meta.recalled === true);
@@ -72,6 +72,64 @@ export class ObservableMessage {
     this.streaming = false;
     this.sendFailed = false;
     this.errorText = '';
+  }
+
+  private static normalizeAttachments(msg: ChatMessage): Array<AttachmentItem> {
+    const out: Array<AttachmentItem> = [];
+    const seen: Set<string> = new Set<string>();
+    const pushItem = (id: string, name: string, rawMime: string | undefined, size: number): void => {
+      if (!id || id.length === 0 || seen.has(id)) {
+        return;
+      }
+      seen.add(id);
+      const safeMime: string = rawMime && rawMime.length > 0 && rawMime !== 'application/octet-stream'
+        ? rawMime
+        : ObservableMessage.inferMime(name);
+      out.push({
+        id: id,
+        name: name,
+        mime: safeMime,
+        size: size >= 0 ? size : 0
+      });
+    };
+
+    if (msg.attachments) {
+      for (let i: number = 0; i < msg.attachments.length; i++) {
+        const a: AttachmentItem = msg.attachments[i];
+        pushItem(a.id, a.name, a.mime, a.size);
+      }
+    }
+    if (msg.meta && msg.meta.attachments) {
+      for (let i: number = 0; i < msg.meta.attachments.length; i++) {
+        const a: AttachmentItem = msg.meta.attachments[i];
+        pushItem(a.id, a.name, a.mime, a.size);
+      }
+    }
+    if (msg.meta && msg.meta.result && msg.meta.result.files) {
+      const files = msg.meta.result.files;
+      for (let i: number = 0; i < files.length; i++) {
+        const f = files[i];
+        pushItem(f.id, f.name, f.mime, f.size);
+      }
+    }
+    return out;
+  }
+
+  private static inferMime(fileName: string): string {
+    const lower: string = (fileName || '').toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
+    if (lower.endsWith('.txt') || lower.endsWith('.log')) return 'text/plain';
+    if (lower.endsWith('.json')) return 'application/json';
+    if (lower.endsWith('.csv') || lower.endsWith('.tsv')) return 'text/csv';
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+    if (lower.endsWith('.zip')) return 'application/zip';
+    return 'application/octet-stream';
   }
 }
 
@@ -97,6 +155,7 @@ export class ChatStore {
   @Trace public sideMessages: Array<ObservableMessage> = [];
 
   @Trace public isAssistantTyping: boolean = false;
+  @Trace public isAssistantStreaming: boolean = false;
   @Trace public typingConversationId: string = '';
   @Trace public loadingMessages: boolean = false;
   @Trace public sendingMessage: boolean = false;
@@ -108,6 +167,7 @@ export class ChatStore {
   private readonly pendingDeltas: Map<string, PendingDeltaEntry> = new Map<string, PendingDeltaEntry>();
   private deltaTimerId: number = -1;
   private onTypingChangeCb: ((typing: boolean) => void) | null = null;
+  private onReplyOutcomeCb: ((kind: 'success' | 'error') => void) | null = null;
 
   constructor(client: NuonuoClient) {
     this.client = client;
@@ -115,6 +175,10 @@ export class ChatStore {
 
   public setOnTypingChange(cb: (typing: boolean) => void): void {
     this.onTypingChangeCb = cb;
+  }
+
+  public setOnReplyOutcome(cb: (kind: 'success' | 'error') => void): void {
+    this.onReplyOutcomeCb = cb;
   }
 
   public clear(): void {
@@ -258,6 +322,7 @@ export class ChatStore {
     }
 
     this.sendingMessage = true;
+    this.setTyping(true, conversationId);
     try {
       const saved: ChatMessage = await this.client.sendMessage(
         conversationId,
@@ -267,11 +332,14 @@ export class ChatStore {
         replyToTicketId
       );
       this.replaceOptimisticWithSaved(conversationId, optimisticId, saved);
-      this.setTyping(true, conversationId);
       return saved;
     } catch (err) {
       optimisticNode.sendFailed = true;
       optimisticNode.errorText = err instanceof Error ? err.message : '发送失败，点击重试';
+      this.setTyping(false, '');
+      if (this.onReplyOutcomeCb !== null) {
+        this.onReplyOutcomeCb('error');
+      }
       throw err as Error;
     } finally {
       this.sendingMessage = false;
@@ -317,6 +385,10 @@ export class ChatStore {
     } catch (err) {
       target.sendFailed = true;
       target.errorText = err instanceof Error ? err.message : '重试失败';
+      this.setTyping(false, '');
+      if (this.onReplyOutcomeCb !== null) {
+        this.onReplyOutcomeCb('error');
+      }
       throw err as Error;
     }
   }
@@ -486,10 +558,15 @@ export class ChatStore {
 
   public handleSseMessage(conversationId: string, messageId: string, embedded?: ChatMessage): void {
     if (embedded !== undefined) {
+      const wasActiveReply: boolean = embedded.role === 'assistant' &&
+        (this.isAssistantTyping || this.isAssistantStreaming);
       this.removeStreamingDrafts(conversationId);
       this.upsertMessage(embedded);
       if (embedded.role === 'assistant') {
         this.setTyping(false, '');
+        if (wasActiveReply && this.onReplyOutcomeCb !== null) {
+          this.onReplyOutcomeCb('success');
+        }
       }
       return;
     }
@@ -502,8 +579,14 @@ export class ChatStore {
     if (role !== 'router') {
       return;
     }
+    if (state === 'streaming') {
+      this.isAssistantStreaming = true;
+    }
     const busy: boolean = state === 'running' || state === 'thinking' || state === 'streaming';
-    this.setTyping(busy, busy ? this.activeConversationId : '');
+    const targetConvId: string = this.typingConversationId.length > 0
+      ? this.typingConversationId
+      : (this.sideConversationId.length > 0 ? this.sideConversationId : this.activeConversationId);
+    this.setTyping(busy, busy ? targetConvId : '');
   }
 
   public applySubmittedSurface(surfaceId: string, updatedSurface: NuonuoSurface): void {
@@ -555,6 +638,7 @@ export class ChatStore {
         list.push(new ObservableMessage(draft));
         this.syncExposedList(entry.conversationId);
       }
+      this.isAssistantStreaming = true;
       this.setTyping(true, entry.conversationId);
     }
   }
@@ -668,6 +752,9 @@ export class ChatStore {
 
   private setTyping(typing: boolean, conversationId: string): void {
     this.isAssistantTyping = typing;
+    if (!typing) {
+      this.isAssistantStreaming = false;
+    }
     this.typingConversationId = typing ? conversationId : '';
     if (this.onTypingChangeCb !== null) {
       this.onTypingChangeCb(typing);

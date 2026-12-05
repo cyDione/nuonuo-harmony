@@ -1,16 +1,145 @@
 import { common } from '@kit.AbilityKit';
-import { fileIo, picker } from '@kit.CoreFileKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { AttachmentItem } from '../../core/api/Models';
 import { StoreHub } from '../../core/store/StoreHub';
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 
 const MAX_UPLOAD_BYTES: number = 25 * 1024 * 1024;
+const CACHE_SUBDIR: string = 'nuonuo_att_cache';
 
 /**
- * Shared HarmonyOS system document/media picker + /v1/uploads helper
- * used by both ChatComposerBar and the folded HdsTabs chat miniBar.
+ * Shared HarmonyOS system document/media picker, authenticated sandbox attachment cache,
+ * and local save helper (`/v1/uploads/*` & `/v1/artifacts/*`).
+ * Security redline: downloads strictly via Bearer header (`fetchAttachmentBytes`),
+ * never appending long-lived tokens to URLs.
  */
 export class AttachmentPickerHelper {
+  private static readonly uriCache: Map<string, string> = new Map<string, string>();
+  private static readonly inflightMap: Map<string, Promise<string>> = new Map<string, Promise<string>>();
+
+  public static getInstantCachedUri(attachmentId: string): string {
+    return AttachmentPickerHelper.uriCache.get(attachmentId) ?? '';
+  }
+
+  public static async ensureCachedFileUri(
+    hostCtx: common.Context | undefined,
+    attachmentId: string,
+    fileName: string
+  ): Promise<string> {
+    if (hostCtx === undefined || attachmentId.length === 0) {
+      return '';
+    }
+    const memHit: string | undefined = AttachmentPickerHelper.uriCache.get(attachmentId);
+    if (memHit !== undefined && memHit.length > 0) {
+      return memHit;
+    }
+    const inflight: Promise<string> | undefined = AttachmentPickerHelper.inflightMap.get(attachmentId);
+    if (inflight !== undefined) {
+      return await inflight;
+    }
+    const job: Promise<string> = AttachmentPickerHelper.downloadIntoCacheInternal(hostCtx, attachmentId, fileName);
+    AttachmentPickerHelper.inflightMap.set(attachmentId, job);
+    try {
+      return await job;
+    } finally {
+      AttachmentPickerHelper.inflightMap.delete(attachmentId);
+    }
+  }
+
+  private static async downloadIntoCacheInternal(
+    hostCtx: common.Context,
+    attachmentId: string,
+    fileName: string
+  ): Promise<string> {
+    const dirPath: string = `${hostCtx.cacheDir}/${CACHE_SUBDIR}`;
+    try {
+      if (!fileIo.accessSync(dirPath)) {
+        fileIo.mkdirSync(dirPath);
+      }
+    } catch (err) {
+      try {
+        fileIo.mkdirSync(dirPath);
+      } catch (mkdirErr) {
+        // ignore if created concurrently
+      }
+    }
+    const safeId: string = attachmentId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeFile: string = AttachmentPickerHelper.sanitizeFileName(fileName);
+    const localPath: string = `${dirPath}/${safeId}_${safeFile}`;
+
+    try {
+      if (fileIo.accessSync(localPath)) {
+        const st: fileIo.Stat = fileIo.statSync(localPath);
+        if (st.size > 0) {
+          const existingUri: string = fileUri.getUriFromPath(localPath);
+          AttachmentPickerHelper.uriCache.set(attachmentId, existingUri);
+          return existingUri;
+        }
+      }
+    } catch (err) {
+      // proceed to download
+    }
+
+    const bytesBuf: ArrayBuffer = await StoreHub.get().companion.fetchAttachmentBytes(attachmentId);
+    let outFd: number = -1;
+    try {
+      const out: fileIo.File = fileIo.openSync(
+        localPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC
+      );
+      outFd = out.fd;
+      fileIo.writeSync(outFd, bytesBuf);
+    } finally {
+      if (outFd >= 0) {
+        try {
+          fileIo.closeSync(outFd);
+        } catch (closeErr) {
+          // ignore close error
+        }
+      }
+    }
+    const resolvedUri: string = fileUri.getUriFromPath(localPath);
+    AttachmentPickerHelper.uriCache.set(attachmentId, resolvedUri);
+    return resolvedUri;
+  }
+
+  public static async saveAttachmentToDevice(
+    hostCtx: common.Context | undefined,
+    attachmentId: string,
+    fileName: string
+  ): Promise<boolean> {
+    if (hostCtx === undefined || attachmentId.length === 0) {
+      return false;
+    }
+    const hub: StoreHub = StoreHub.get();
+    try {
+      const safeFile: string = AttachmentPickerHelper.sanitizeFileName(fileName);
+      const bytesBuf: ArrayBuffer = await hub.companion.fetchAttachmentBytes(attachmentId);
+      const saveOpts: picker.DocumentSaveOptions = new picker.DocumentSaveOptions();
+      saveOpts.newFileNames = [safeFile];
+      const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(hostCtx as common.UIAbilityContext);
+      const uris: Array<string> = await docPicker.save(saveOpts);
+      if (uris.length === 0) {
+        return false;
+      }
+      const targetFile: fileIo.File = fileIo.openSync(
+        uris[0],
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC
+      );
+      try {
+        fileIo.writeSync(targetFile.fd, bytesBuf);
+      } finally {
+        fileIo.closeSync(targetFile.fd);
+      }
+      hub.session.showSnack(`已保存 ${safeFile}`, 'success');
+      return true;
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '保存文件失败';
+      hub.session.showSnack(msg, 'warning');
+      return false;
+    }
+  }
+
   public static async pickAndUpload(
     hostCtx: common.Context | undefined,
     conversationId: string
@@ -56,6 +185,11 @@ export class AttachmentPickerHelper {
       hub.session.showSnack(msg, 'warning');
       return false;
     }
+  }
+
+  private static sanitizeFileName(raw: string): string {
+    const clean: string = (raw || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+    return clean.length > 0 ? clean : 'file';
   }
 
   private static extractFileName(uri: string): string {
