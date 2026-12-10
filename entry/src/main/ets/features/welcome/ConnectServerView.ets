@@ -4,10 +4,11 @@ import { scanBarcode, scanCore } from '@kit.ScanKit';
 import {
   LengthMetrics,
   SegmentButtonV2Items,
-  TabSegmentButtonV2
+  TabSegmentButtonV2,
+  uiMaterial
 } from '@kit.ArkUI';
 import { HdsNavDestination } from '@kit.UIDesignKit';
-import { AuthMethodsResponse } from '../../core/api/Models';
+import { AuthMethodsResponse, ServerProfile } from '../../core/api/Models';
 import { PairUriParser, ParsedPairUri } from '../../core/auth/PairUriParser';
 import { AppRouter } from '../../core/router/AppRouter';
 import { SessionStore } from '../../core/store/SessionStore';
@@ -15,6 +16,7 @@ import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -35,8 +37,11 @@ export struct ConnectServerContent {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
   @Param initialServerUrl: string = '';
   @Param initialCode: string = '';
+  @Param embedded: boolean = false;
   @Event onConnected: () => void = () => {};
 
+  @Local private session: SessionStore = StoreHub.get().session;
+  @Local private winUtil: WindowUtil = WindowUtil.get();
   @Local private serverUrl: string = '';
   @Local private pairCode: string = '';
   @Local private password: string = '';
@@ -44,10 +49,10 @@ export struct ConnectServerContent {
   @Local private authTabIndex: number = 0; // 0 = 配对码, 1 = Owner 密码
   @Local private probing: boolean = false;
   @Local private submitting: boolean = false;
+  @Local private switchingServerId: string = '';
   @Local private probeInfo: AuthMethodsResponse | null = null;
   @Local private errorText: string = '';
 
-  private readonly session: SessionStore = StoreHub.get().session;
   private readonly authModeItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '配对码' },
     { text: 'Owner 密码' }
@@ -149,9 +154,214 @@ export struct ConnectServerContent {
     }
   }
 
+  private async selectSavedServer(srv: ServerProfile): Promise<void> {
+    this.errorText = '';
+    this.serverUrl = srv.baseUrl;
+    if (srv.id === this.session.activeServerId && this.session.authenticated && this.session.online) {
+      this.session.showSnack('当前已连接此服务端', 'neutral');
+      return;
+    }
+    if (this.switchingServerId.length > 0) {
+      return;
+    }
+    this.switchingServerId = srv.id;
+    try {
+      const ok: boolean = await StoreHub.get().switchServer(srv.id);
+      if (ok) {
+        NuonuoMotion.haptic('success', this.session.reduceMotion);
+        this.session.showSnack(`已切换至 ${srv.name || srv.hostLabel}`, 'success');
+        this.onConnected();
+      } else {
+        this.session.showSnack('已填入地址，请输入配对码或密码连接', 'neutral');
+      }
+    } catch (err) {
+      this.session.showSnack('已填入地址，请重新配对连接', 'neutral');
+    } finally {
+      this.switchingServerId = '';
+    }
+  }
+
+  private async deleteSavedServer(srv: ServerProfile): Promise<void> {
+    NuonuoMotion.haptic('warning', this.session.reduceMotion);
+    const wasMatchingUrl: boolean = this.serverUrl.trim() === srv.baseUrl.trim();
+    const wasActive: boolean = await StoreHub.get().deleteServerRecord(srv.id);
+    if (wasMatchingUrl) {
+      const nextActive: ServerProfile | null = this.session.getActiveServer();
+      this.serverUrl = nextActive !== null ? nextActive.baseUrl : '';
+    }
+    if (wasActive && !this.session.authenticated && !this.session.localPreviewMode) {
+      AppRouter.get().clear(false);
+    }
+  }
+
+  private isServerActive(srv: ServerProfile): boolean {
+    return srv.id === this.session.activeServerId;
+  }
+
+  private isServerConnected(srv: ServerProfile): boolean {
+    return srv.id === this.session.activeServerId && this.session.authenticated && this.session.online;
+  }
+
+  private resolveServerDotColor(srv: ServerProfile): string {
+    if (this.isServerConnected(srv)) {
+      return this.theme.onlineDot;
+    }
+    if (this.isServerActive(srv) && !this.session.online) {
+      return this.theme.warning;
+    }
+    return this.theme.textTertiary;
+  }
+
+  private resolveServerBadgeLabel(srv: ServerProfile): string {
+    if (!this.isServerActive(srv)) {
+      return '';
+    }
+    if (this.session.authenticated && this.session.online) {
+      return '已连接';
+    }
+    if (this.session.authenticated && !this.session.online) {
+      return '离线';
+    }
+    return '上次使用';
+  }
+
+  private resolveServerBadgeColor(srv: ServerProfile): string {
+    if (this.isServerConnected(srv)) {
+      return this.theme.success;
+    }
+    if (this.isServerActive(srv) && this.session.authenticated && !this.session.online) {
+      return this.theme.textSecondary;
+    }
+    return this.theme.textTertiary;
+  }
+
+  private resolveServerBadgeBg(srv: ServerProfile): string {
+    if (this.isServerConnected(srv)) {
+      return this.theme.successSoft;
+    }
+    return this.theme.subtle;
+  }
+
+  @Builder
+  private renderDeleteServerMenuRow() {
+    Row({ space: 10 }) {
+      LucideIcon({ name: 'trash_2', iconSize: 17, tintColor: this.theme.danger })
+      Text('删除此记录')
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(15))
+        .fontColor(this.theme.danger)
+    }
+    .padding({ left: 12, right: 18, top: 10, bottom: 10 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private renderServerHistoryMenu(srv: ServerProfile) {
+    Menu() {
+      MenuItem(this.renderDeleteServerMenuRow())
+        .onClick(() => {
+          this.deleteSavedServer(srv).catch(() => {});
+        })
+    }
+  }
+
   build() {
     Scroll() {
       Column({ space: NuonuoSpace.LG }) {
+        // Saved server connection history (tap to switch/fill, long-press to delete)
+        if (this.session.servers.length > 0) {
+          Column({ space: NuonuoSpace.SM }) {
+            Row() {
+              Text('历史连接记录')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textPrimary)
+              Blank()
+              Text('长按删除')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(11.5))
+                .fontColor(this.theme.textTertiary)
+            }
+            .width('100%')
+
+            Column({ space: 6 }) {
+              ForEach(this.session.servers, (srv: ServerProfile) => {
+                Row({ space: 10 }) {
+                  Circle()
+                    .width(7)
+                    .height(7)
+                    .fill(this.resolveServerDotColor(srv))
+                    .opacity(this.isServerActive(srv) ? 1 : 0.45)
+
+                  Column({ space: 2 }) {
+                    Row({ space: 6 }) {
+                      Text((srv.name || srv.hostLabel || '糯糯服务').trim())
+                        .fontFamily(NuonuoFont.SANS)
+                        .fontSize(this.theme.fs(14))
+                        .fontWeight(this.isServerActive(srv) ? FontWeight.Medium : FontWeight.Normal)
+                        .fontColor(this.theme.textPrimary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      if (this.isServerActive(srv)) {
+                        Text(this.resolveServerBadgeLabel(srv))
+                          .fontFamily(NuonuoFont.SANS)
+                          .fontSize(this.theme.fs(10.5))
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(this.resolveServerBadgeColor(srv))
+                          .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                          .backgroundColor(this.resolveServerBadgeBg(srv))
+                          .borderRadius(NuonuoRadius.PILL)
+                      }
+                    }
+                    .alignItems(VerticalAlign.Center)
+
+                    Text(srv.baseUrl)
+                      .fontFamily(NuonuoFont.SANS)
+                      .fontSize(this.theme.fs(12))
+                      .fontColor(this.theme.textSecondary)
+                      .fontFeature(NuonuoFont.TABULAR_NUMS)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+
+                  if (this.switchingServerId === srv.id) {
+                    LoadingProgress()
+                      .width(16)
+                      .height(16)
+                      .color(this.theme.textSecondary)
+                  } else {
+                    LucideIcon({ name: 'chevron_right', iconSize: 15, tintColor: this.theme.textTertiary })
+                  }
+                }
+                .id(`nuonuo_server_history_${srv.id}`)
+                .width('100%')
+                .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                .backgroundColor(this.isServerActive(srv) ? this.theme.activeNeutralBg : this.theme.subtle)
+                .borderRadius(NuonuoRadius.MD)
+                .border({
+                  width: this.isServerActive(srv) ? 1.0 : 0.85,
+                  color: this.isServerActive(srv) ? this.theme.activeNeutralBorder : this.theme.hairline
+                })
+                .alignItems(VerticalAlign.Center)
+                .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
+                .onClick(() => {
+                  this.selectSavedServer(srv).catch(() => {});
+                })
+                .bindContextMenu(this.renderServerHistoryMenu(srv), ResponseType.LongPress)
+              }, (srv: ServerProfile) => `${srv.id}_${srv.baseUrl}_${srv.id === this.session.activeServerId}_${this.session.authenticated}_${this.session.online}`)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(NuonuoSpace.BASE)
+          .backgroundColor(this.theme.card)
+          .borderRadius(NuonuoRadius.LG)
+          .border({ width: 0.65, color: this.theme.hairline })
+        }
+
         // Server URL card
         Column({ space: NuonuoSpace.MD }) {
           Row({ space: NuonuoSpace.SM }) {
@@ -162,16 +372,17 @@ export struct ConnectServerContent {
               .fontColor(this.theme.textPrimary)
             Blank()
             Row({ space: 4 }) {
-              LucideIcon({ name: 'scan_line', iconSize: 15, tintColor: this.theme.brand })
+              LucideIcon({ name: 'scan_line', iconSize: 15, tintColor: this.theme.textSecondary })
               Text('扫一扫填充')
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.brand)
+                .fontColor(this.theme.textPrimary)
             }
             .padding({ left: 10, right: 10, top: 6, bottom: 6 })
-            .backgroundColor(this.theme.brandSoft)
+            .backgroundColor(this.theme.subtle)
             .borderRadius(NuonuoRadius.PILL)
+            .border({ width: 0.85, color: this.theme.hairline })
             .onClick(() => {
               this.runScan();
             })
@@ -190,6 +401,8 @@ export struct ConnectServerContent {
               .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.subtle)
               .borderRadius(NuonuoRadius.SM)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
               .onChange((val: string) => {
                 this.serverUrl = val;
               })
@@ -199,8 +412,10 @@ export struct ConnectServerContent {
               .height(48)
               .padding({ left: 16, right: 16 })
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
               .backgroundColor(this.theme.subtle)
+              .border({ width: 0.85, color: this.theme.borderStrong })
               .enabled(!this.probing && this.serverUrl.trim().length > 0)
               .onClick(() => {
                 this.probeServer();
@@ -221,6 +436,7 @@ export struct ConnectServerContent {
             .padding({ left: 10, right: 10, top: 8, bottom: 8 })
             .backgroundColor(this.theme.successSoft)
             .borderRadius(NuonuoRadius.SM)
+            .border({ width: 0.85, color: this.theme.successBorder })
           }
         }
         .width('100%')
@@ -238,12 +454,17 @@ export struct ConnectServerContent {
               this.authTabIndex = idx;
               this.errorText = '';
             },
-            buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-            itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
             itemFontColor: safeColorMetrics(this.theme.textSecondary),
             itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
+            itemFontWeight: FontWeight.Normal,
+            itemSelectedFontWeight: FontWeight.Medium,
+            buttonBackgroundColor: safeColorMetrics(this.theme.segmentTrack),
+            itemSelectedBackgroundColor: safeColorMetrics(this.theme.segmentSelected),
             buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
-            itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
+            itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
+            buttonMinHeight: LengthMetrics.vp(40),
+            itemMinHeight: LengthMetrics.vp(34),
+            backgroundSystemMaterial: uiMaterial.Material.empty
           })
 
           if (this.authTabIndex === 0) {
@@ -262,6 +483,8 @@ export struct ConnectServerContent {
                 .placeholderColor(this.theme.textTertiary)
                 .backgroundColor(this.theme.subtle)
                 .borderRadius(NuonuoRadius.SM)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .onChange((val: string) => {
                   this.pairCode = PairUriParser.formatPairingCode(val);
                 })
@@ -285,6 +508,8 @@ export struct ConnectServerContent {
                 .placeholderColor(this.theme.textTertiary)
                 .backgroundColor(this.theme.subtle)
                 .borderRadius(NuonuoRadius.SM)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .onChange((val: string) => {
                   this.password = val;
                 })
@@ -308,6 +533,8 @@ export struct ConnectServerContent {
               .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.subtle)
               .borderRadius(NuonuoRadius.SM)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
               .onChange((val: string) => {
                 this.deviceName = val;
               })
@@ -328,6 +555,7 @@ export struct ConnectServerContent {
             .padding(NuonuoSpace.MD)
             .backgroundColor(this.theme.dangerSoft)
             .borderRadius(NuonuoRadius.SM)
+            .border({ width: 0.85, color: this.theme.dangerBorder })
           }
 
           Button(this.submitting ? '连接中…' : '连接')
@@ -350,16 +578,17 @@ export struct ConnectServerContent {
         .border({ width: 0.65, color: this.theme.hairline })
       }
       .width('100%')
-      .constraintSize({ maxWidth: 560 })
+      .constraintSize({ maxWidth: this.embedded ? 680 : 560 })
       .padding({
-        left: NuonuoSpace.BASE,
-        right: NuonuoSpace.BASE,
-        top: 64 + WindowUtil.get().topSafeAreaVp,
-        bottom: 40 + WindowUtil.get().bottomSafeAreaVp
+        left: this.embedded ? 28 : NuonuoSpace.BASE,
+        right: this.embedded ? 28 : NuonuoSpace.BASE,
+        top: this.embedded ? NuonuoSpace.BASE : (64 + this.winUtil.topSafeAreaVp),
+        bottom: 40 + this.winUtil.bottomSafeAreaVp
       })
     }
     .align(Alignment.Top)
     .scrollBar(BarState.Off)
+    .clip(true)
     .width('100%')
     .height('100%')
     .backgroundColor(this.theme.canvas)

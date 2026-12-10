@@ -70,11 +70,18 @@ export class AppRouter {
     });
   }
 
-  public openArtifactPreview(artifactId: string, title: string): void {
+  public openArtifactPreview(
+    artifactId: string,
+    title: string,
+    fileSize?: number,
+    mime?: string
+  ): void {
     this.push(SecondaryRoutes.ARTIFACT_PREVIEW, {
       conversationId: '',
       title: title,
-      artifactId: artifactId
+      artifactId: artifactId,
+      fileSize: fileSize,
+      mime: mime
     });
   }
 
@@ -84,5 +91,25 @@ export class AppRouter {
 
   public openMemories(): void {
     this.push(SecondaryRoutes.MEMORIES, { conversationId: '', title: '长期记忆' });
+  }
+
+  public openBrowserTakeover(
+    browserKey: string,
+    reason?: string,
+    initialUrl?: string,
+    initialHasDesktop?: boolean,
+    initialComputerId?: string,
+    ticketId?: string
+  ): void {
+    this.push(SecondaryRoutes.BROWSER_TAKEOVER, {
+      conversationId: '',
+      title: '接管浏览器',
+      browserKey: browserKey,
+      browserReason: reason,
+      browserInitialUrl: initialUrl,
+      browserHasDesktop: initialHasDesktop,
+      browserComputerId: initialComputerId,
+      ticketId: ticketId
+    });
   }
 }

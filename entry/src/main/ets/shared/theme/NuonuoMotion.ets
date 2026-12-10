@@ -1,4 +1,5 @@
 import { curves, UIContext, UIUtils } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { vibrator } from '@kit.SensorServiceKit';
 
 export type NuonuoHapticKind = 'soft' | 'confirm' | 'success' | 'warning';
@@ -20,6 +21,9 @@ export class NuonuoMotion {
   public static readonly DURATION_LIVE_MSG_MS: number = 180;
   public static readonly DURATION_ACTIVITY_RAIL_MS: number = 220;
   public static readonly DURATION_ACTIVITY_FADE_MS: number = 200;
+
+  private static lastReplyDeliveredHapticMs: number = 0;
+  private static lastReplyStreamHapticMs: number = 0;
 
   /**
    * Synchronously commits an ArkUI V2 state mutation (for pre-animation start frames)
@@ -353,6 +357,143 @@ export class NuonuoMotion {
       ).catch(() => {});
     } catch (err) {
       // Silently ignore on emulators or devices without linear motor support
+    }
+  }
+
+  private static isHdHapticAvailable(): boolean {
+    try {
+      return vibrator.isHdHapticSupported();
+    } catch (err) {
+      return false;
+    }
+  }
+
+  private static triggerReplyPresetFallback(): void {
+    try {
+      const successId: string = vibrator.HapticFeedback.EFFECT_NOTICE_SUCCESS;
+      if (vibrator.isSupportEffectSync(successId)) {
+        vibrator.startVibration(
+          { type: 'preset', effectId: successId, count: 1, intensity: 82 },
+          { id: 0, usage: 'communication' }
+        ).catch(() => {});
+        return;
+      }
+      const softId: string = vibrator.HapticFeedback.EFFECT_SOFT;
+      if (vibrator.isSupportEffectSync(softId)) {
+        vibrator.startVibration(
+          { type: 'preset', effectId: softId, count: 1, intensity: 65 },
+          { id: 0, usage: 'touch' }
+        ).catch(() => {});
+      }
+    } catch (err) {
+      // Silently ignore on emulators or devices without linear motor support
+    }
+  }
+
+  /**
+   * HarmonyOS API 26 3D / HD tactile vibration for assistant reply delivery.
+   * Uses VibratorPatternBuilder with a 4-point sculpted frequency/intensity continuous swell
+   * followed by a crisp harmonic transient bounce (`usage: 'simulateReality'`), gracefully
+   * falling back to system preset haptics on non-HD motors.
+   */
+  public static replyDelivered3dHaptic(reduceMotion: boolean = false): void {
+    if (reduceMotion) {
+      return;
+    }
+    const now: number = Date.now();
+    if (now - NuonuoMotion.lastReplyDeliveredHapticMs < 180) {
+      return;
+    }
+    NuonuoMotion.lastReplyDeliveredHapticMs = now;
+    const hdSupported: boolean = NuonuoMotion.isHdHapticAvailable();
+    hilog.info(0x0000, 'NuonuoHaptic', 'replyDelivered3d hdSupported=%{public}s', hdSupported ? 'true' : 'false');
+    if (hdSupported) {
+      try {
+        const points: Array<vibrator.VibratorCurvePoint> = [
+          { time: 0, intensity: 0.16, frequency: -12 },
+          { time: 16, intensity: 0.78, frequency: 4 },
+          { time: 34, intensity: 0.96, frequency: 12 },
+          { time: 48, intensity: 0.22, frequency: -6 }
+        ];
+        const builder: vibrator.VibratorPatternBuilder = new vibrator.VibratorPatternBuilder();
+        builder.addContinuousEvent(0, 48, {
+          intensity: 48,
+          frequency: 48,
+          points: points,
+          index: 0
+        });
+        builder.addTransientEvent(60, {
+          intensity: 76,
+          frequency: 74,
+          index: 0
+        });
+        const pattern: vibrator.VibratorPattern = builder.build();
+        vibrator.startVibration(
+          {
+            type: 'pattern',
+            pattern: pattern
+          },
+          {
+            id: 0,
+            usage: 'simulateReality'
+          }
+        ).catch(() => {
+          NuonuoMotion.triggerReplyPresetFallback();
+        });
+        return;
+      } catch (err) {
+        // Fall through to preset haptic fallback
+      }
+    }
+    NuonuoMotion.triggerReplyPresetFallback();
+  }
+
+  /**
+   * Subtle throttled 3D HD transient micro-tap during live assistant reply streaming (`reply.delta`).
+   */
+  public static replyStreamHaptic(reduceMotion: boolean = false): void {
+    if (reduceMotion) {
+      return;
+    }
+    const now: number = Date.now();
+    if (now - NuonuoMotion.lastReplyStreamHapticMs < 130) {
+      return;
+    }
+    NuonuoMotion.lastReplyStreamHapticMs = now;
+    if (NuonuoMotion.isHdHapticAvailable()) {
+      try {
+        const builder: vibrator.VibratorPatternBuilder = new vibrator.VibratorPatternBuilder();
+        builder.addTransientEvent(0, {
+          intensity: 28,
+          frequency: 66,
+          index: 0
+        });
+        const pattern: vibrator.VibratorPattern = builder.build();
+        vibrator.startVibration(
+          {
+            type: 'pattern',
+            pattern: pattern
+          },
+          {
+            id: 0,
+            usage: 'simulateReality'
+          }
+        ).catch(() => {});
+        return;
+      } catch (err) {
+        // Fall through to preset micro-tap
+      }
+    }
+    try {
+      const softId: string = vibrator.HapticFeedback.EFFECT_SOFT;
+      if (vibrator.isSupportEffectSync(softId)) {
+        vibrator.startVibration(
+          { type: 'preset', effectId: softId, count: 1, intensity: 30 },
+          { id: 0, usage: 'touch' }
+        ).catch(() => {});
+      }
+    } catch (err) {
+      // Silently ignore on emulators or unsupported devices
     }
   }
 }

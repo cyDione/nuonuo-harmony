@@ -1,12 +1,19 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { AttachmentItem, MochiStatus, NuonuoSurface } from '../../core/api/Models';
+import { NuonuoSurface } from '../../core/api/Models';
 import { ObservableMessage } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MarkdownTextView } from '../../shared/components/MarkdownTextView';
-import { MochiMascot } from '../../shared/components/MochiMascot';
 import { SurfaceCard } from '../../shared/components/SurfaceCard';
+import {
+  ASSISTANT_BUBBLE_BORDER_W,
+  ASSISTANT_BUBBLE_PAD_H,
+  ChatStreamLayoutMetrics,
+  computeBubbleContentMaxWidth,
+  USER_BUBBLE_PAD_H
+} from '../../shared/layout/MarkdownBubbleLayout';
+import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { SurfaceDataMap } from '../../shared/surface/SurfaceEvaluator';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
@@ -18,13 +25,13 @@ import {
   NuonuoTheme,
   NuonuoTypeScale
 } from '../../shared/theme/NuonuoTheme';
-import { FormatUtil } from '../../shared/utils/FormatUtil';
 import { ChatAttachmentList } from './ChatAttachmentList';
 
 /**
  * Bidirectional IM light-bubble message row (@ReusableV2 for LazyColumnLayout pool).
- * - User: right-aligned cool porcelain (#EFF1F5 / #1B1C20) pill-tailed bubble.
- * - Assistant: left-aligned pure porcelain (#FFFFFF / #111214) hairline bubble with consecutive header merging.
+ * - User: right-aligned accent-colored (`theme.brand` / `theme.onBrand`) pill-tailed bubble.
+ * - Assistant: left-aligned semantic bubble (`theme.assistantBubble` / `theme.assistantBubbleBorder`:
+ *   #FFFFFF / #E2E2E2 on #F0F0F0 neutral chat canvas in light mode, #2B2B2B / #3A3A3D in dark mode).
  * - Nuonuo Surface v1 cards render flat/unbubbled directly below assistant text.
  * - ZERO tool-call noise inside chat stream.
  */
@@ -35,15 +42,50 @@ export struct ChatBubbleRow {
   @Require @Param message: ObservableMessage;
   @Param mergeHeader: boolean = false;
   @Param showTimeDivider: boolean = false;
-  @Param assistantName: string = '糯糯';
   @Param animateEntrance: boolean = false;
-  @Param isTailAssistantHeader: boolean = false;
+  @Param streamLayout: ChatStreamLayoutMetrics = new ChatStreamLayoutMetrics();
   @Event onRetryFailed: (localMessageId: string) => void = () => {};
   @Event onRegenerate: (messageId: string) => void = () => {};
   @Event onRecall: (messageId: string) => void = () => {};
 
   @Local private submittingSurface: boolean = false;
+  @Local private measuredRowWidthVp: number = 0;
   private readonly session: SessionStore = StoreHub.get().session;
+  private readonly winUtil: WindowUtil = WindowUtil.get();
+
+  @Monitor('streamLayout.rowWidthVp')
+  onStreamLayoutWidthChanged(): void {
+    if (this.measuredRowWidthVp > 0) {
+      this.measuredRowWidthVp = 0;
+    }
+  }
+
+  private resolveEffectiveRowWidthVp(): number {
+    if (this.measuredRowWidthVp > 0) {
+      return this.measuredRowWidthVp;
+    }
+    if (this.streamLayout.rowWidthVp > 0) {
+      return this.streamLayout.rowWidthVp;
+    }
+    return Math.max(0, this.winUtil.windowWidthVp - NuonuoSpace.BASE * 2);
+  }
+
+  private resolveMaxContentWidth(isUser: boolean): number {
+    return computeBubbleContentMaxWidth(this.resolveEffectiveRowWidthVp(), isUser);
+  }
+
+  private handleRowAreaChange(newVal: Area): void {
+    const nextW: number = Number(newVal.width);
+    if (!Number.isFinite(nextW) || nextW <= 0) {
+      return;
+    }
+    const baseline: number = this.measuredRowWidthVp > 0
+      ? this.measuredRowWidthVp
+      : this.streamLayout.rowWidthVp;
+    if (baseline <= 0 || Math.abs(baseline - nextW) >= 0.5) {
+      this.measuredRowWidthVp = Math.floor(nextW * 10) / 10;
+    }
+  }
 
   private isUser(): boolean {
     return this.message.role === 'user';
@@ -162,16 +204,6 @@ export struct ChatBubbleRow {
     return `${mo}-${da} · ${hh}:${mm}`;
   }
 
-  private formatBubbleClock(ts: number): string {
-    if (ts <= 0) {
-      return '';
-    }
-    const d: Date = new Date(ts);
-    const hh: string = d.getHours().toString().padStart(2, '0');
-    const mm: string = d.getMinutes().toString().padStart(2, '0');
-    return `${hh}:${mm}`;
-  }
-
   @Builder
   private renderTimeDivider() {
     if (this.showTimeDivider && this.message.createdAt > 0) {
@@ -179,7 +211,7 @@ export struct ChatBubbleRow {
         Text(this.formatTimeDivider(this.message.createdAt))
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(11.5))
-          .fontColor(this.theme.textTertiary)
+          .fontColor(this.theme.isDark ? this.theme.textTertiary : this.theme.textSecondary)
           .fontFeature(NuonuoFont.TABULAR_NUMS)
       }
       .width('100%')
@@ -194,10 +226,10 @@ export struct ChatBubbleRow {
         Text(this.message.content)
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-          .fontColor(this.theme.textTertiary)
+          .fontColor(this.theme.isDark ? this.theme.textTertiary : this.theme.textSecondary)
           .textAlign(TextAlign.Center)
           .padding({ left: 12, right: 12, top: 4, bottom: 4 })
-          .backgroundColor(this.theme.subtle)
+          .backgroundColor(this.theme.isDark ? this.theme.subtle : '#E5E5E5')
           .borderRadius(NuonuoRadius.PILL)
       }
       .width('100%')
@@ -215,20 +247,22 @@ export struct ChatBubbleRow {
           Text('你撤回了一条消息')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-            .fontColor(this.theme.textTertiary)
+            .fontColor(this.theme.isDark ? this.theme.textTertiary : this.theme.textSecondary)
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
         } else if (this.message.content.length > 0) {
           Column() {
             MarkdownTextView({
               content: this.message.content,
-              textColor: this.theme.textPrimary,
-              shrinkWrap: true
+              textColor: this.theme.onBrand,
+              shrinkWrap: true,
+              invertedOnBrand: true,
+              maxContentWidth: this.resolveMaxContentWidth(true)
             })
           }
           .alignItems(HorizontalAlign.Start)
           .constraintSize({ maxWidth: '82%' })
-          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-          .backgroundColor(this.theme.subtle)
+          .padding({ left: USER_BUBBLE_PAD_H, right: USER_BUBBLE_PAD_H, top: 10, bottom: 10 })
+          .backgroundColor(this.theme.brand)
           .borderRadius({
             topLeft: NuonuoRadius.BUBBLE,
             topRight: NuonuoRadius.BUBBLE,
@@ -259,69 +293,44 @@ export struct ChatBubbleRow {
       .width('100%')
       .alignItems(HorizontalAlign.End)
       .padding({ top: this.mergeHeader ? 2 : 6, bottom: 2 })
+      .onAreaChange((_oldVal: Area, newVal: Area) => {
+        this.handleRowAreaChange(newVal);
+      })
       .transition(this.animateEntrance
         ? NuonuoMotion.liveMessageTransition(true, this.session.reduceMotion)
         : TransitionEffect.IDENTITY)
     } else {
-      // Assistant left-aligned porcelain light bubble + unbubbled SurfaceCard (Figma 02_Chat)
+      // Assistant left-aligned porcelain light bubble + unbubbled SurfaceCard (clean 1:1 IM stream)
       Column({ space: 6 }) {
         this.renderTimeDivider();
-
-        if (!this.mergeHeader) {
-          Row({ space: 6 }) {
-            if (this.isTailAssistantHeader || this.message.streaming || this.isPlayingTts()) {
-              MochiMascot({
-                status: (this.message.streaming || this.isPlayingTts())
-                  ? MochiStatus.SPEAKING
-                  : this.session.mochiStatus,
-                orbSize: 18,
-                enableGlow: false,
-                reduceMotion: this.session.reduceMotion
-              })
-            } else {
-              Image($r('app.media.mochi_idle'))
-                .width(18)
-                .height(18)
-                .objectFit(ImageFit.Contain)
-                .draggable(false)
-            }
-            Text(this.message.createdAt > 0 && !this.message.streaming
-              ? `${this.session.getAssistantName()} · ${this.formatBubbleClock(this.message.createdAt)}`
-              : this.session.getAssistantName())
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(11.5))
-              .fontColor(this.theme.textTertiary)
-              .fontFeature(NuonuoFont.TABULAR_NUMS)
-          }
-          .padding({ left: 2 })
-          .alignItems(VerticalAlign.Center)
-        }
 
         if (this.message.recalled) {
           Text('消息已撤回')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-            .fontColor(this.theme.textTertiary)
+            .fontColor(this.theme.isDark ? this.theme.textTertiary : this.theme.textSecondary)
         } else {
           if (this.message.content.length > 0) {
             Column({ space: 6 }) {
               MarkdownTextView({
                 content: this.message.content,
                 textColor: this.theme.textPrimary,
-                shrinkWrap: true
+                shrinkWrap: true,
+                onAssistantBubble: true,
+                maxContentWidth: this.resolveMaxContentWidth(false)
               })
             }
             .constraintSize({ maxWidth: '88%' })
             .alignItems(HorizontalAlign.Start)
-            .padding({ left: 15, right: 15, top: 11, bottom: 11 })
-            .backgroundColor(this.theme.card)
+            .padding({ left: ASSISTANT_BUBBLE_PAD_H, right: ASSISTANT_BUBBLE_PAD_H, top: 11, bottom: 11 })
+            .backgroundColor(this.theme.assistantBubble)
             .borderRadius({
               topLeft: NuonuoRadius.BUBBLE,
               topRight: NuonuoRadius.BUBBLE,
               bottomRight: NuonuoRadius.BUBBLE,
               bottomLeft: NuonuoRadius.BUBBLE_TAIL
             })
-            .border({ width: 0.85, color: this.theme.hairline })
+            .border({ width: ASSISTANT_BUBBLE_BORDER_W, color: this.theme.assistantBubbleBorder })
             .shadow(this.theme.cardShadow())
             .clip(true)
             .bindContextMenu(this.renderAssistantMenu(), ResponseType.LongPress)
@@ -347,6 +356,9 @@ export struct ChatBubbleRow {
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ top: this.mergeHeader ? 2 : 8, bottom: 2 })
+      .onAreaChange((_oldVal: Area, newVal: Area) => {
+        this.handleRowAreaChange(newVal);
+      })
       .transition(this.animateEntrance
         ? NuonuoMotion.liveMessageTransition(false, this.session.reduceMotion)
         : TransitionEffect.IDENTITY)

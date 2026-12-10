@@ -8,7 +8,8 @@ import {
   SegmentButtonV2Items,
   Size,
   TabSegmentButtonV2,
-  TextModifier
+  TextModifier,
+  uiMaterial
 } from '@kit.ArkUI';
 import {
   HdsListItemCard,
@@ -63,7 +64,7 @@ export struct FeedPage {
   @Local private refreshing: boolean = false;
   @Local private containerSize: Size = { width: 390, height: 0 };
   @Local private widthBp: WidthBreakpoint = WidthBreakpoint.WIDTH_SM;
-  @Local private segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
+  private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '动态流' },
     { text: '成果归档' }
   ]);
@@ -90,10 +91,9 @@ export struct FeedPage {
       return;
     }
     this.lastSegmentKey = label1;
-    this.segmentItems = new SegmentButtonV2Items([
-      { text: '动态流' },
-      { text: label1 }
-    ]);
+    if (this.segmentItems.length > 1) {
+      this.segmentItems[1].text = label1;
+    }
   }
 
   private async handleRefresh(): Promise<void> {
@@ -271,10 +271,12 @@ export struct FeedPage {
           if (item.card.note && item.card.note.length > 0) {
             Text(item.card.note)
               .fontSize(this.theme.fs(11.5))
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.brand)
               .padding({ left: 10, right: 10, top: 4, bottom: 4 })
               .backgroundColor(this.theme.brandSoft)
               .borderRadius(NuonuoRadius.PILL)
+              .border({ width: 0.75, color: this.theme.brandBorder })
           }
         }
         .width('100%')
@@ -547,13 +549,15 @@ export struct FeedPage {
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
             .fontWeight(this.selectedCategory === cat ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.selectedCategory === cat ? this.theme.onBrand : this.theme.textSecondary)
+            .fontColor(this.selectedCategory === cat ? this.theme.textPrimary : this.theme.textSecondary)
             .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-            .backgroundColor(this.selectedCategory === cat ? this.theme.brand : this.theme.card)
+            .backgroundColor(this.selectedCategory === cat
+              ? this.theme.activeNeutralBg
+              : this.theme.subtle)
             .borderRadius(NuonuoRadius.PILL)
             .border({
-              width: this.selectedCategory === cat ? 0 : 0.75,
-              color: this.theme.hairline
+              width: this.selectedCategory === cat ? 1.2 : 0.85,
+              color: this.selectedCategory === cat ? this.theme.borderStrong : this.theme.hairline
             })
             .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
             .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
@@ -606,8 +610,9 @@ export struct FeedPage {
                       this.companion.refreshArtifacts().catch(() => {});
                     }
                   },
-                  buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-                  itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
+                  backgroundSystemMaterial: uiMaterial.Material.empty,
+                  buttonBackgroundColor: safeColorMetrics(this.theme.segmentTrack),
+                  itemSelectedBackgroundColor: safeColorMetrics(this.theme.segmentSelected),
                   itemFontColor: safeColorMetrics(this.theme.textSecondary),
                   itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
                   buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),

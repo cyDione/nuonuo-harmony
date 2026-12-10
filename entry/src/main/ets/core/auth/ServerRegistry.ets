@@ -124,6 +124,7 @@ export class ServerRegistry {
       briefEnabled: true,
       briefWeekdaysOnly: true,
       localPreviewMode: false,
+      hdsMaterialTier: 'high',
       dirtyClientPrefs: []
     };
     const store: preferences.Preferences | null = await this.ensurePref();
@@ -174,6 +175,10 @@ export class ServerRegistry {
       const briefEnabled: boolean = parsed.briefEnabled !== false;
       const briefWeekdaysOnly: boolean = parsed.briefWeekdaysOnly !== false;
       const localPreviewMode: boolean = parsed.localPreviewMode === true;
+      const rawHdsTier: string = typeof parsed.hdsMaterialTier === 'string' ? parsed.hdsMaterialTier.trim() : '';
+      const hdsMaterialTier: string = (rawHdsTier === 'low' || rawHdsTier === 'medium' || rawHdsTier === 'high')
+        ? rawHdsTier
+        : 'high';
       const dirtyList: Array<string> = [];
       if (Array.isArray(parsed.dirtyClientPrefs)) {
         for (let i: number = 0; i < parsed.dirtyClientPrefs.length; i++) {
@@ -198,6 +203,7 @@ export class ServerRegistry {
         briefEnabled: briefEnabled,
         briefWeekdaysOnly: briefWeekdaysOnly,
         localPreviewMode: localPreviewMode,
+        hdsMaterialTier: hdsMaterialTier,
         dirtyClientPrefs: dirtyList
       };
       if (parsed.fontScaleV2 !== true) {

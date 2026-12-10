@@ -1,14 +1,17 @@
 import {
   ComponentActive,
+  ComponentContent,
   ComponentInactive,
   LengthMetrics,
-  SegmentButtonV2Items,
-  TabSegmentButtonV2,
   TextModifier
 } from '@kit.ArkUI';
 import {
+  DividerShowType,
   HdsListItemCard,
   HdsNavigation,
+  HdsNavigationMenuContentOptions,
+  HdsNavigationMenuItemOptions,
+  HdsNavigationTitleMode,
   SuffixTextAndArrow
 } from '@kit.UIDesignKit';
 import { ActivityTimeline, TimelineStepItem } from '../../core/api/ActivityTimeline';
@@ -17,19 +20,23 @@ import {
   CompanionSheetTab,
   MemoryItem,
   MochiStatus,
-  OpenPageItem,
   TicketItem
 } from '../../core/api/Models';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
+import { BrowserHandoffCard } from '../../shared/components/BrowserHandoffCard';
 import { LiveSemanticIcon, VerticalToolReel } from '../../shared/components/ActivityLivePrimitives';
 import { LiveIndeterminateBar } from '../../shared/components/LiveIndeterminateBar';
-import { LucideIcon } from '../../shared/components/LucideIcon';
+import { LucideIcon, resolveLucideResource } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import {
+  buildHdsTitleBarStyle,
+  resolveHdsMaterialLevel
+} from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
@@ -39,11 +46,22 @@ import {
   NuonuoSpace,
   NuonuoTheme,
   NuonuoTypeScale,
-  safeColorMetrics
+  resolveCompanionCanvasColor
 } from '../../shared/theme/NuonuoTheme';
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 import { ArtifactPreviewPage } from '../feed/ArtifactPreviewPage';
 import { ActivityDetailPage, ActivityStepPage } from './ActivityDetailViews';
+import { BrowserPaneView, BrowserTakeoverLaunchSpec } from './BrowserPaneView';
+import { BrowserTakeoverPage } from './BrowserTakeoverPage';
+import {
+  COMPANION_EDGE_PADDING_VP,
+  normalizeCompanionTabIndex,
+  resolveCompanionContentTopPadding
+} from './CompanionHeaderLayout';
+import {
+  buildCompanionTitleBarHost,
+  CompanionTitleBarState
+} from './CompanionTitleBar';
 import { MemoriesPage } from './MemoriesPage';
 import { MoodDetailPage } from './MoodDetailPage';
 import { MochiNodeBridge } from '../shell/MochiNodeBridge';
@@ -54,6 +72,7 @@ interface CompanionRouteParam {
   step?: TimelineStepItem;
   artifactId?: string;
   title?: string;
+  browserSpec?: BrowserTakeoverLaunchSpec;
 }
 
 /**
@@ -224,6 +243,19 @@ struct ActivityTicketCard {
     return this.theme.brandSoft;
   }
 
+  private resolveStatusBorderByKind(kind: string): string {
+    if (kind === 'done') {
+      return this.theme.successBorder;
+    }
+    if (kind === 'failed') {
+      return this.theme.dangerBorder;
+    }
+    if (kind === 'attention') {
+      return this.theme.warningBorder;
+    }
+    return this.theme.brandBorder;
+  }
+
   private resolveCompletedSubtitle(ticket: TicketItem): string {
     const serverSupported: boolean = this.session.hasFeature(ActivityTimeline.SERVER_TIMELINE_FEATURE);
     return ActivityTimeline.resolveCardSubtitle(ticket, serverSupported);
@@ -305,6 +337,7 @@ struct ActivityTicketCard {
             .padding({ left: 9, right: 9, top: 3, bottom: 3 })
             .backgroundColor(this.resolveStatusBgByKind(this.uiStatusKind))
             .borderRadius(NuonuoRadius.PILL)
+            .border({ width: 0.75, color: this.resolveStatusBorderByKind(this.uiStatusKind) })
             .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
 
           LucideIcon({ name: 'chevron_right', iconSize: 15, tintColor: this.theme.textTertiary })
@@ -355,8 +388,10 @@ struct ActivityTicketCard {
               .type(ButtonType.Capsule)
               .height(28)
               .fontSize(this.theme.fs(11.5))
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.danger)
               .backgroundColor(this.theme.dangerSoft)
+              .border({ width: 0.75, color: this.theme.dangerBorder })
               .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
               .transition(NuonuoMotion.pillRevealTransition(this.session.reduceMotion))
               .onClick(() => {
@@ -369,8 +404,10 @@ struct ActivityTicketCard {
               .type(ButtonType.Capsule)
               .height(28)
               .fontSize(this.theme.fs(11.5))
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.brand)
               .backgroundColor(this.theme.brandSoft)
+              .border({ width: 0.75, color: this.theme.brandBorder })
               .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
               .transition(NuonuoMotion.pillRevealTransition(this.session.reduceMotion))
               .onClick(() => {
@@ -408,8 +445,8 @@ struct ActivityTicketCard {
       .backgroundColor(this.theme.card)
       .borderRadius(20)
       .border({
-        width: this.uiRunning ? 1 : 0.85,
-        color: this.uiRunning ? this.theme.brandSoft : this.theme.hairline
+        width: this.uiRunning ? 1.1 : 0.85,
+        color: this.uiRunning ? this.theme.brandBorder : this.theme.hairline
       })
       .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
       .shadow(this.theme.cardShadow())
@@ -428,16 +465,21 @@ const ROUTE_ACTIVITY_STEP: string = 'companion_activity_step';
 const ROUTE_MOOD_DETAIL: string = 'companion_mood_detail';
 const ROUTE_MEMORIES: string = 'companion_memories';
 const ROUTE_ARTIFACT_PREVIEW: string = 'companion_artifact_preview';
+const ROUTE_BROWSER_TAKEOVER: string = 'companion_browser_takeover';
 
 /**
- * Full-Screen Companion Overlay launched via liquid spring morph from the Mochi miniBar pill.
- * - Top bar: Mini Mochi (with tiny amber offline dot when disconnected) + pure-icon 3-tab
- *   TabSegmentButtonV2 (activity / globe / sparkles, zero text labels) + circular close button.
+ * Full-Screen Companion Overlay launched via liquid spring morph from the Mochi pill/header.
+ * - Real native HdsNavigation MINI titleBar (GRADIENT_BLUR + ADAPTIVE/IMMERSIVE systemMaterial +
+ *   bindToScrollable([rootScroller])) hosting a persistent ComponentContent + native menu:
+ *     - Left: 40x40vp HDS glass orb centering the 36x36vp '#nuonuo_companion_mochi_slot'
+ *     - Center: Native API 26 TabSegmentButtonV2 (activity / globe / sparkles, zero text labels)
+ *     - Right: Native HdsNavigation.titleBar.content.menu close item (Lucide 'x' + accessible label)
+ * - Root Scroll flows underneath the native titleBar across all 3 tabs while reserving real safe area.
  * - Inner HdsNavigation stack keeps ALL sub-pages inside Companion so back always returns to
  *   the parent Companion tab instead of dropping out to main Chat:
  *     - L1 Activity List -> L2 Activity Timeline -> L3 Single Step Detail / Artifact Preview
  *     - "它是谁" -> 个性与心境 (MoodDetailPage) & 长期记忆编年史 (MemoriesPage)
- * - Root-level pull-down gesture smoothly scales & shrinks back into the bottom Mochi pill.
+ * - Root-level pull-down gesture smoothly scales & shrinks back into the origin Mochi anchor.
  * - Redline: NEVER place Permissions management inside Companion.
  */
 @ComponentV2
@@ -459,34 +501,23 @@ export struct CompanionSheet {
   @Local private editingMemoryDraft: string = '';
   @Local private busyMemoryId: string = '';
   @Local private innerStackDepth: number = 0;
+  @Local private isSheetActive: boolean = true;
 
   private readonly innerStack: NavPathStack = new NavPathStack();
   private readonly rootScroller: Scroller = new Scroller();
+  private readonly titleBarState: CompanionTitleBarState = new CompanionTitleBarState();
+  private titleBarContent: ComponentContent<Object> | null = null;
   private pullDownActive: boolean = false;
   private pullDownStartOffsetY: number = 0;
   private lastPullDownDy: number = 0;
-  private isSheetActive: boolean = true;
   private livePollTimerId: number = -1;
-
-  private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
-    { icon: $r('app.media.ic_lucide_activity'), accessibilityText: '活动' },
-    { icon: $r('app.media.ic_lucide_globe'), accessibilityText: '浏览器' },
-    { icon: $r('app.media.ic_lucide_sparkles'), accessibilityText: '它是谁' }
-  ]);
 
   aboutToAppear(): void {
     this.isSheetActive = true;
-    this.selectedTab = this.session.companionSheetTab as number;
+    this.selectedTab = normalizeCompanionTabIndex(this.session.companionSheetTab as number);
+    this.initTitleBarBridge();
     const popInner = (): boolean => {
-      if (this.innerStack.size() > 0) {
-        this.innerStack.pop(true);
-        this.syncInnerDepth();
-        if (this.innerStack.size() === 0 && this.selectedTab === 0 && this.session.authenticated) {
-          this.companion.scheduleTicketsRefresh(60);
-        }
-        return true;
-      }
-      return false;
+      return this.popInnerPage();
     };
     this.session.setCompanionBackHandler(() => {
       if (popInner()) {
@@ -498,7 +529,9 @@ export struct CompanionSheet {
     if (this.session.authenticated) {
       this.companion.refreshTickets().catch(() => {});
       this.approvals.refreshApprovals().catch(() => {});
-      this.companion.refreshBrowsers().catch(() => {});
+      if (this.session.isAdmin()) {
+        this.companion.refreshBrowsers().catch(() => {});
+      }
       this.companion.refreshIdentity().catch(() => {});
     }
     this.syncActivitySafetyPoll();
@@ -508,6 +541,42 @@ export struct CompanionSheet {
     this.isSheetActive = false;
     this.stopActivitySafetyPoll();
     this.session.setCompanionBackHandler(null, null);
+    if (this.titleBarContent !== null) {
+      try {
+        this.titleBarContent.dispose();
+      } catch (err) {
+        // ignore
+      }
+      this.titleBarContent = null;
+    }
+  }
+
+  private initTitleBarBridge(): void {
+    this.titleBarState.theme = this.theme;
+    this.titleBarState.selectedTab = this.selectedTab;
+    this.titleBarState.mochiBridge = this.mochiBridge;
+    this.titleBarState.onSelectTab = (idx: number) => {
+      this.handleSelectTab(idx);
+    };
+    try {
+      this.titleBarContent = new ComponentContent<Object>(
+        this.getUIContext(),
+        wrapBuilder<[Object]>(buildCompanionTitleBarHost),
+        this.titleBarState
+      );
+    } catch (err) {
+      this.titleBarContent = null;
+    }
+  }
+
+  @Monitor('theme')
+  onThemeChanged(): void {
+    this.titleBarState.theme = this.theme;
+  }
+
+  @Monitor('mochiBridge')
+  onMochiBridgeChanged(): void {
+    this.titleBarState.mochiBridge = this.mochiBridge;
   }
 
   @ComponentActive
@@ -523,6 +592,70 @@ export struct CompanionSheet {
   onSheetInactive(): void {
     this.isSheetActive = false;
     this.stopActivitySafetyPoll();
+  }
+
+  @Monitor('session.companionSheetTab')
+  onExternalTabChanged(): void {
+    const nextTab: number = normalizeCompanionTabIndex(this.session.companionSheetTab as number);
+    if (nextTab !== this.selectedTab) {
+      this.tabSwitchDir = nextTab > this.selectedTab ? 1 : -1;
+      this.selectedTab = nextTab;
+      this.titleBarState.selectedTab = nextTab;
+      this.resetRootScrollToTop();
+    }
+  }
+
+  private resetRootScrollToTop(): void {
+    try {
+      this.rootScroller.scrollTo({ xOffset: 0, yOffset: 0, animation: false });
+    } catch (err) {
+      // ignore if scroller is not attached yet
+    }
+  }
+
+  private handleSelectTab(rawIdx: number): void {
+    const idx: number = normalizeCompanionTabIndex(rawIdx);
+    if (idx !== this.selectedTab) {
+      this.tabSwitchDir = idx > this.selectedTab ? 1 : -1;
+      this.selectedTab = idx;
+      this.titleBarState.selectedTab = idx;
+      this.session.companionSheetTab = idx as CompanionSheetTab;
+      this.resetRootScrollToTop();
+    }
+    if (this.session.authenticated) {
+      if (idx === 0) {
+        this.companion.scheduleTicketsRefresh(40);
+        this.approvals.refreshApprovals().catch(() => {});
+      } else if (idx === 1) {
+        if (this.session.isAdmin()) {
+          this.companion.refreshBrowsers().catch(() => {});
+        }
+      } else if (idx === 2) {
+        this.companion.refreshIdentity().catch(() => {});
+      }
+    }
+  }
+
+  private resolveRootTopContentPadding(): number {
+    const safeTop: number = Math.max(this.winUtil.topSafeAreaVp, this.topSafeInsetVp);
+    return resolveCompanionContentTopPadding(safeTop);
+  }
+
+  private buildTitleBarMenus(): HdsNavigationMenuContentOptions {
+    const items: Array<HdsNavigationMenuItemOptions> = [
+      {
+        content: {
+          label: `关闭${this.session.getAssistantName()}伴随页`,
+          icon: resolveLucideResource('x'),
+          componentId: 'nuonuo_companion_close_btn',
+          isEnabled: true,
+          action: () => {
+            this.onClose();
+          }
+        }
+      }
+    ];
+    return { value: items };
   }
 
   @Monitor('companion.activeTicketCount', 'selectedTab', 'innerStackDepth')
@@ -563,8 +696,37 @@ export struct CompanionSheet {
     }
   }
 
-  private hasActiveBrowsers(): boolean {
-    return this.companion.browsers !== null && this.companion.browsers.pages.length > 0;
+  private popInnerPage(): boolean {
+    if (this.innerStack.size() > 0) {
+      this.innerStack.pop(true);
+      this.syncInnerDepth();
+      if (this.innerStack.size() === 0 && this.session.authenticated) {
+        if (this.selectedTab === 0) {
+          this.companion.scheduleTicketsRefresh(60);
+        } else if (this.selectedTab === 1 && this.session.isAdmin()) {
+          this.companion.refreshBrowsers().catch(() => {});
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private pushBrowserTakeover(spec: BrowserTakeoverLaunchSpec): void {
+    const param: CompanionRouteParam = { browserSpec: spec };
+    this.innerStack.pushPath({ name: ROUTE_BROWSER_TAKEOVER, param: param }, true);
+    this.syncInnerDepth();
+  }
+
+  private openTicketBrowserHandoff(ticket: TicketItem): void {
+    const question: string = ticket.attention !== undefined && ticket.attention !== null
+      ? ticket.attention.question
+      : '';
+    this.pushBrowserTakeover({
+      targetKey: '',
+      ticketId: ticket.id,
+      reason: question
+    });
   }
 
   private pushActivityDetail(ticketId: string): void {
@@ -658,100 +820,6 @@ export struct CompanionSheet {
   }
 
   @Builder
-  private renderTopBar() {
-    Row({ space: NuonuoSpace.MD }) {
-      // Left: Single migrated Mochi NodeContainer (zero duplicate Mochi during one-shot morph)
-      Stack({ alignContent: Alignment.Center }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.mochiBridge !== null) {
-            NodeContainer(this.mochiBridge.companion)
-              .width(34)
-              .height(34)
-          } else {
-            MochiMascot({
-              status: this.session.mochiStatus,
-              orbSize: 34,
-              enableGlow: false,
-              reduceMotion: this.session.reduceMotion
-            })
-          }
-        }
-        .id('nuonuo_companion_mochi_slot')
-        .width(34)
-        .height(34)
-        if (this.session.authenticated && !this.session.online) {
-          Circle()
-            .width(8)
-            .height(8)
-            .fill(this.theme.warning)
-            .stroke(this.theme.canvas)
-            .strokeWidth(1.5)
-            .position({ x: 28, y: 28 })
-        }
-      }
-      .width(38)
-      .height(38)
-
-      // Center: Pure-icon 3-tab TabSegmentButtonV2 (activity / globe / sparkles, zero text)
-      Column() {
-        TabSegmentButtonV2({
-          items: this.segmentItems,
-          selectedIndex: this.selectedTab,
-          $selectedIndex: (idx: number) => {
-            if (idx !== this.selectedTab) {
-              this.tabSwitchDir = idx > this.selectedTab ? 1 : -1;
-            }
-            this.selectedTab = idx;
-            this.session.companionSheetTab = idx as CompanionSheetTab;
-            if (this.session.authenticated) {
-              if (idx === 0) {
-                this.companion.scheduleTicketsRefresh(40);
-                this.approvals.refreshApprovals().catch(() => {});
-              } else if (idx === 1) {
-                this.companion.refreshBrowsers().catch(() => {});
-              } else if (idx === 2) {
-                this.companion.refreshIdentity().catch(() => {});
-              }
-            }
-          },
-          itemIconSize: { width: LengthMetrics.vp(20), height: LengthMetrics.vp(20) },
-          itemIconFillColor: safeColorMetrics(this.theme.textTertiary),
-          itemSelectedIconFillColor: safeColorMetrics(this.theme.textPrimary),
-          buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-          itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
-          buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
-          itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
-        })
-      }
-      .layoutWeight(1)
-      .constraintSize({ maxWidth: 248 })
-
-      // Right: Subtle circular close button -> shrinks back to bottom pill via geometryTransition
-      Stack({ alignContent: Alignment.Center }) {
-        LucideIcon({ name: 'x', iconSize: 18, tintColor: this.theme.textPrimary })
-      }
-      .width(38)
-      .height(38)
-      .borderRadius(19)
-      .backgroundColor(this.theme.subtle)
-      .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-      .accessibilityText(`关闭${this.session.getAssistantName()}伴随页`)
-      .onClick(() => {
-        this.onClose();
-      })
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.SpaceBetween)
-    .alignItems(VerticalAlign.Center)
-    .padding({
-      left: NuonuoSpace.BASE,
-      right: NuonuoSpace.BASE,
-      top: Math.max(12, Math.max(this.winUtil.topSafeAreaVp, this.topSafeInsetVp) + 8),
-      bottom: NuonuoSpace.SM
-    })
-  }
-
-  @Builder
   private renderActivityTab() {
     Column({ space: NuonuoSpace.MD }) {
       if (this.approvals.approvals.length > 0) {
@@ -777,6 +845,21 @@ export struct CompanionSheet {
           .width('100%')
           .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
         }, (item: ApprovalItem) => item.id)
+      }
+
+      if (this.companion.getHandoffTickets().length > 0) {
+        ForEach(this.companion.getHandoffTickets(), (handoffTicket: TicketItem) => {
+          Column() {
+            BrowserHandoffCard({
+              ticket: handoffTicket,
+              onOpenBrowser: (t: TicketItem) => {
+                this.openTicketBrowserHandoff(t);
+              }
+            })
+          }
+          .width('100%')
+          .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+        }, (handoffTicket: TicketItem) => `handoff_${handoffTicket.id}`)
       }
 
       if (this.companion.tickets.length === 0) {
@@ -813,97 +896,12 @@ export struct CompanionSheet {
 
   @Builder
   private renderBrowserTab() {
-    Column({ space: NuonuoSpace.MD }) {
-      if (!this.hasActiveBrowsers()) {
-        Column({ space: 8 }) {
-          LucideIcon({ name: 'globe', iconSize: 28, tintColor: this.theme.textTertiary })
-          Text('暂无浏览器会话')
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textSecondary)
-        }
-        .width('100%')
-        .padding({ top: 96, bottom: 24, left: NuonuoSpace.LG, right: NuonuoSpace.LG })
-        .alignItems(HorizontalAlign.Center)
-      } else {
-        ForEach(this.companion.browsers?.pages ?? [], (page: OpenPageItem) => {
-          Column({ space: 8 }) {
-            Row({ space: 8 }) {
-              LucideIcon({ name: 'globe', iconSize: 16, tintColor: this.theme.brand })
-              Text(page.title || page.url)
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.theme.textPrimary)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-              if (page.handoff) {
-                Text('待你接管')
-                  .fontSize(this.theme.fs(11))
-                  .fontColor(this.theme.warning)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .backgroundColor(this.theme.warningSoft)
-                  .borderRadius(NuonuoRadius.PILL)
-              }
-            }
-            .width('100%')
-
-            Text(page.url)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-              .fontColor(this.theme.textTertiary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-            Row({ space: 10 }) {
-              if (page.handoff) {
-                Button(`交还给${this.session.getAssistantName()}`)
-                  .type(ButtonType.Capsule)
-                  .height(34)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.onBrand)
-                  .backgroundColor(this.theme.brand)
-                  .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
-                  .onClick(() => {
-                    this.companion.returnBrowserPage(page.key).then(() => {
-                      this.session.showSnack('已交还浏览器控制权', 'success');
-                    }).catch(() => {});
-                  })
-              } else {
-                Button('接管操作')
-                  .type(ButtonType.Capsule)
-                  .height(34)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.brand)
-                  .backgroundColor(this.theme.brandSoft)
-                  .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
-                  .onClick(() => {
-                    this.companion.handoffBrowserPage(page.key).catch(() => {});
-                  })
-              }
-
-              Button('关闭标签')
-                .type(ButtonType.Capsule)
-                .height(34)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                .fontColor(this.theme.textSecondary)
-                .backgroundColor(this.theme.subtle)
-                .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
-                .onClick(() => {
-                  this.companion.closeBrowserPage(page.key).catch(() => {});
-                })
-            }
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding(NuonuoSpace.MD)
-          .backgroundColor(this.theme.card)
-          .borderRadius(NuonuoRadius.MD)
-          .border({ width: 0.65, color: this.theme.hairline })
-        }, (page: OpenPageItem) => page.key)
+    BrowserPaneView({
+      isTabActive: this.isSheetActive && this.selectedTab === 1 && this.innerStackDepth === 0,
+      onOpenTakeover: (spec: BrowserTakeoverLaunchSpec) => {
+        this.pushBrowserTakeover(spec);
       }
-    }
-    .width('100%')
+    })
   }
 
   private resolvePersonaQuote(): string {
@@ -1009,6 +1007,7 @@ export struct CompanionSheet {
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                 .backgroundColor(this.theme.warningSoft)
                 .borderRadius(NuonuoRadius.PILL)
+                .border({ width: 0.75, color: this.theme.warningBorder })
 
               TextInput({ text: this.resolveMemoryDraft(mem) })
                 .width('100%')
@@ -1017,6 +1016,9 @@ export struct CompanionSheet {
                 .fontSize(this.theme.fs(13.5))
                 .fontColor(this.theme.textPrimary)
                 .backgroundColor(this.theme.canvas)
+                .keyboardAppearance(this.theme.isDark
+                  ? KeyboardAppearance.DARK_IMMERSIVE
+                  : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .borderRadius(12)
                 .border({ width: 0.85, color: this.theme.hairline })
                 .padding({ left: 12, right: 12 })
@@ -1032,8 +1034,13 @@ export struct CompanionSheet {
                   .layoutWeight(1.85)
                   .fontSize(this.theme.fs(13))
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(this.theme.onBrand)
-                  .backgroundColor(this.theme.brand)
+                  .fontColor(this.busyMemoryId === mem.id ? this.theme.textTertiary : this.theme.onBrand)
+                  .backgroundColor(this.busyMemoryId === mem.id ? this.theme.subtle : this.theme.brand)
+                  .opacity(1)
+                  .stateStyles({
+                    normal: { .opacity(1) },
+                    disabled: { .opacity(1) }
+                  })
                   .enabled(this.busyMemoryId !== mem.id)
                   .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                   .onClick(() => {
@@ -1171,6 +1178,9 @@ export struct CompanionSheet {
         },
         onOpenArtifact: (artifactId: string, title: string) => {
           this.pushArtifactPreview(artifactId, title);
+        },
+        onOpenBrowser: (spec: BrowserTakeoverLaunchSpec) => {
+          this.pushBrowserTakeover(spec);
         }
       })
     } else if (name === ROUTE_ACTIVITY_STEP && (param as CompanionRouteParam)?.step !== undefined) {
@@ -1188,77 +1198,117 @@ export struct CompanionSheet {
         artifactId: (param as CompanionRouteParam)?.artifactId ?? '',
         title: (param as CompanionRouteParam)?.title ?? '成果预览'
       })
+    } else if (name === ROUTE_BROWSER_TAKEOVER) {
+      BrowserTakeoverPage({
+        targetKey: (param as CompanionRouteParam)?.browserSpec?.targetKey ?? '',
+        reason: (param as CompanionRouteParam)?.browserSpec?.reason ?? '',
+        initialUrl: (param as CompanionRouteParam)?.browserSpec?.initialUrl ?? '',
+        initialHasDesktop: (param as CompanionRouteParam)?.browserSpec?.initialHasDesktop === true,
+        initialComputerId: (param as CompanionRouteParam)?.browserSpec?.initialComputerId ?? '',
+        ticketId: (param as CompanionRouteParam)?.browserSpec?.ticketId ?? '',
+        useCustomClose: true,
+        onRequestClose: () => {
+          this.popInnerPage();
+        }
+      })
     }
+  }
+
+  private resolveCompanionCanvasBg(): string {
+    return resolveCompanionCanvasColor(this.theme);
   }
 
   build() {
     Column() {
       HdsNavigation(this.innerStack) {
-        Column({ space: NuonuoSpace.SM }) {
-          this.renderTopBar();
-
-          Scroll(this.rootScroller) {
-            Stack({ alignContent: Alignment.TopStart }) {
-              if (this.selectedTab === 0) {
-                Column() {
-                  this.renderActivityTab();
-                }
-                .width('100%')
-                .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
-              } else if (this.selectedTab === 1) {
-                Column() {
-                  this.renderBrowserTab();
-                }
-                .width('100%')
-                .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
-              } else {
-                Column() {
-                  this.renderIdentityTab();
-                }
-                .width('100%')
-                .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
+        Scroll(this.rootScroller) {
+          Stack({ alignContent: Alignment.TopStart }) {
+            if (this.selectedTab === 0) {
+              Column() {
+                this.renderActivityTab();
               }
+              .id('nuonuo_companion_tab_activity')
+              .width('100%')
+              .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
+            } else if (this.selectedTab === 1) {
+              Column() {
+                this.renderBrowserTab();
+              }
+              .id('nuonuo_companion_tab_browser')
+              .width('100%')
+              .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
+            } else {
+              Column() {
+                this.renderIdentityTab();
+              }
+              .id('nuonuo_companion_tab_identity')
+              .width('100%')
+              .transition(NuonuoMotion.horizontalSwitchTransition(this.tabSwitchDir, this.session.reduceMotion))
             }
-            .width('100%')
-            .constraintSize({ maxWidth: 680 })
-            .padding({
-              left: 18,
-              right: 18,
-              top: NuonuoSpace.XS,
-              bottom: 40 + this.winUtil.bottomSafeAreaVp
-            })
           }
-          .align(Alignment.Top)
-          .layoutWeight(1)
+          .id('nuonuo_companion_root_content')
           .width('100%')
-          .scrollBar(BarState.Off)
+          .constraintSize({ maxWidth: 680 })
+          .padding({
+            left: 18,
+            right: 18,
+            top: this.resolveRootTopContentPadding(),
+            bottom: 40 + this.winUtil.bottomSafeAreaVp
+          })
         }
+        .id('nuonuo_companion_root_scroll')
+        .align(Alignment.Top)
         .width('100%')
         .height('100%')
-        .linearGradient({
-          direction: GradientDirection.Bottom,
-          colors: this.theme.canvasGradientColors()
-        })
+        .scrollBar(BarState.Off)
+        .backgroundColor(this.resolveCompanionCanvasBg())
       }
+      .id('nuonuo_companion_nav')
       .mode(NavigationMode.Stack)
-      .hideTitleBar(true)
+      .titleMode(HdsNavigationTitleMode.MINI)
+      .hideTitleBar(false)
       .hideBackButton(true)
       .hideToolBar(true)
+      .bindToScrollable([this.rootScroller])
+      .titleBar({
+        avoidLayoutSafeArea: true,
+        padding: {
+          start: LengthMetrics.vp(0),
+          end: LengthMetrics.vp(COMPANION_EDGE_PADDING_VP)
+        },
+        content: {
+          title: {
+            mainTitle: ''
+          },
+          stackBuilderComponent: this.titleBarContent ?? undefined,
+          menu: this.buildTitleBarMenus(),
+          divider: { showType: DividerShowType.OFF }
+        },
+        style: buildHdsTitleBarStyle(
+          this.theme,
+          resolveHdsMaterialLevel(this.session.hdsMaterialTier),
+          '#E6F6F7FA'
+        )
+      })
       .navDestination(this.innerDestinationBuilder)
       .onNavBarStateChange((isVisible: boolean) => {
         this.syncInnerDepth();
-        if (isVisible && this.selectedTab === 0 && this.session.authenticated) {
-          this.companion.scheduleTicketsRefresh(60);
+        if (isVisible && this.session.authenticated) {
+          if (this.selectedTab === 0) {
+            this.companion.scheduleTicketsRefresh(60);
+          } else if (this.selectedTab === 1 && this.session.isAdmin()) {
+            this.companion.refreshBrowsers().catch(() => {});
+          }
         }
       })
       .width('100%')
       .height('100%')
-      .backgroundColor(this.theme.canvas)
+      .backgroundColor(this.resolveCompanionCanvasBg())
     }
     .id('nuonuo_companion_target')
     .width('100%')
     .height('100%')
-    .backgroundColor(this.theme.canvas)
+    .backgroundColor(this.resolveCompanionCanvasBg())
     .parallelGesture(
       PanGesture({ direction: PanDirection.Down, distance: 8 })
         .onActionStart((event: GestureEvent) => {

@@ -37,7 +37,11 @@ export class WindowUtil {
   }
 
   public updateColorMode(colorMode: ConfigurationConstant.ColorMode | undefined): void {
-    this.isSystemDark = colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK) {
+      this.isSystemDark = true;
+    } else if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+      this.isSystemDark = false;
+    }
   }
 
   public setChatSideBarWidth(widthVp: number): void {

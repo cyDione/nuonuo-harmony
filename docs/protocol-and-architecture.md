@@ -144,6 +144,27 @@ Authorization: Bearer <accessToken>
 - `POST /v1/transcribe` / `POST /v1/speech` — 语音听写与朗读
 - `GET /v1/tickets/*`, `/v1/artifacts/*`, `/v1/feed/*`, `/v1/ideas/*`, `/v1/goals/*`, `/v1/memories/*` — 活动步骤、成品、动态、点子、目标与记忆
 
+### 远端浏览器接管与云电脑画面（`admin` / `tasks:read`）
+
+浏览器与登录会话保存在执行任务的主机上。`local:…` 指糯糯服务端所在的机器。只有标签截图能力时，App 拉取原标签画面，把触摸位置换算成远端坐标，向同一服务端提交输入。云电脑提供交互流时，App 用 ArkWeb 打开服务端签发的查看器地址，画面和触摸由该查看器处理。具体是否经过中继取决于服务商与网络。两种模式均由糯糯服务端负责授权、暂停自动操作和交还。[Nuonuo 接管接口](https://github.com/cyDione/nuonuo/blob/main/apps/daemon/src/app.ts) · [Instabox 桌面流实现](https://github.com/cyDione/nuonuo/blob/main/plugins/instabox/index.mjs)
+
+- **交互式接管（需 `admin` scope）**：
+  - `GET /v1/browsers` — 返回 `{ available, computer, pages }`，列出当前本地与云电脑浏览器页签及 `handoff` 状态；若 `available === false` 或返回 `403`/`501`，客户端优雅降级。
+  - `POST /v1/browsers/open` — `{ url? }` 打开或唤醒浏览器页签，返回 `{ key, url?, hasDesktop?, computerId? }`。
+  - `POST /v1/browsers/handoff` / `POST /v1/browsers/return` / `POST /v1/browsers/close` — 暂停/交还/关闭指定 `key` 的远端控制权。
+  - `POST /v1/browsers/input` — `{ key, mode?: "page" | "desktop", action }` 发送点击、双击、右键、拖拽、滚动、文本输入（非 ASCII/多行自动走 `paste`）、快捷键、跳转与刷新。
+  - `GET /v1/browsers/screenshot?key=<encodedKey>` — 经 Bearer 头拉取实时截图二进制（严禁 URL 携带长期令牌）；返回体需为合法 PNG/JPEG/WebP/GIF/BMP 字节流。
+  - `POST /v1/computers/:id/desktop` — `{ viewOnly? }` 申请云电脑实时交互流 `{ ok, url, expiresAt? }`；若 `url` 为受保护 `/v1/*` 相对路径，客户端先走 `POST /v1/auth/resource-ticket` 换取 30 秒临时票据再交由 `ArkWeb` 加载；当实时流发生 HTTP `>=400`、SSL 校验失败（取消而非绕过）、渲染退出、凭证过期或 8 秒加载超时时，自动平滑回退至截图画布模式（优先直接展示截图首帧，避免白屏）。
+  - `GET /v1/computers/:id/desktop/screenshot` — 云电脑桌面截图二进制（同时作为云端页签截图失败时的自动回退端点）。
+  - 已有页签 `key` 时，App 并行请求截图、接管和可用的桌面流。只有任务 ID 时，App 在查询对应页签的同时显示任务预览。普通标签和桌面截图都要等服务端确认控制权，点按只作用于当前画面的有效区域。
+  - ArkWeb 首次内容绘制（`onFirstContentfulPaint`）后显示实时流并暂停截图轮询。查看器直接接收触摸和键盘输入。空 HTML 即使返回 HTTP 200 并完成加载，也应继续显示截图。界面用“云桌面实时流”和“截图模式”标明实际路径。
+  - 打开、接管、交还以各自 POST 的回执为准，会话列表在后台刷新。临时接管期间退出会在接管完成后释放一次。由任务进入时，返回上一级保留暂停状态，用户点击“交还”且服务端确认后才恢复任务。
+- **只读任务看一眼（需 `tasks:read` scope）**：
+  - `GET /v1/browser/:ticketId/state` — 任务当前浏览页面与步骤记录 `{ state, steps }`。
+  - `GET /v1/browser/:ticketId/screenshot` / `GET /v1/browser/:ticketId/steps/:n` — 任务实时截图与历史步骤截图。历史截图始终只读。实时任务截图也用于接管页预览；要通过这帧发送输入，当前已接管的目标必须与 `local:<ticketId>` 一致。
+
+若要为普通服务端标签增加低延迟直播，需要把同一浏览器会话接到可交互的显示服务，并通过 `GET /v1/hello` 返回的 `features` 协商新能力。有 VNC 显示面时可用 noVNC 通过 WebSocket 复用已有桌面；新建受控浏览器环境时可评估 Neko 的 WebRTC 方案，允许 ICE 直连或 TURN 中继。两者都需将临时查看器与当前标签、控制权及显式交还绑定。[noVNC](https://github.com/novnc/noVNC) · [Neko WebRTC 配置](https://neko.m1k1o.net/docs/v3/configuration/webrtc)
+
 ---
 
 ## 5. 实时事件流（SSE）在鸿蒙端的实现要点

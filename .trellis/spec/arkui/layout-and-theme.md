@@ -34,9 +34,10 @@
 
 - 全部二级页面（侧聊、两层分级设置及其子页、个性与心境细调、记忆编年史全屏管理、成果 `ArkWeb` 沙箱预览）均使用原生 `HdsNavDestination` 与原生 `titleBar` 返回键，推栈期间底栏自动隐藏。
 
-### 第三层：伴随半模态（`bindSheet` + 原生 `.systemMaterial(...)`）
+### 第三层：伴随页（`HdsNavigation`）
 
 - 严格固定 3 栏（`TabSegmentButtonV2`）：**`活动` / `浏览器` / `它是谁`**；无活跃浏览器接管任务时弱化或折叠「浏览器」提示，**严禁将「权限」放入伴随面板**。
+- 以 `titleBar.content.menu` 原生关闭键的 40vp 为尺寸基准。左侧糯糯圆圈直径、居中分段外轨高度均为 40vp，三者共用同一条中心线。每个分段宽 40vp，36vp 高的选中底板与轨道上下各留 2vp。根 `Scroll` 与顶栏共用上边缘，`bindToScrollable` 驱动 `GRADIENT_BLUR`，首项在滚动内容内留出顶栏间距。
 - **`活动`**：运行中后台 Worker 与工具调用步骤详情（聊天流本身保持零工具噪音）、待批高危队列。
 - **`它是谁`（轻览 + 快审）**：顶部人设/心境衬线摘要卡（点开推全屏细调，彻底迁离原 `progress`）、中间置顶「外部待确认记忆」支持就地改字确认/丢弃、底部 `HdsListItemCard` 入口推全屏 4 分类编年史页。
 
@@ -44,7 +45,10 @@
 
 ## 3. 聊天流、列表与 API 26 原生组件契约
 
-- **聊天消息语法**：双向轻量气泡（用户消息右对齐 `#EFF1F5`/`#1B1C20`、糯糯回复左对齐 `#FFFFFF`/`#111214` 细描边微气泡，连续回复自动合并头标）；独立审批撕票卡与 `SurfaceCard` 直接平铺不套气泡；过程态仅展示极简打字脉冲与糯糯球呼吸，严禁向聊天流倾倒工具日志。
+- **聊天消息语法与专属中性灰画布**：主聊与侧聊浅色背景统一采用 `theme.chatCanvas`（纯中性浅灰 `#F0F0F0`，零偏蓝；暗色保持 `#000000` OLED 纯黑，其他页面保持瓷白 `#F6F7FA`）。双向轻量气泡（用户消息右对齐跟随 6 组强调色 `theme.brand` / `theme.onBrand`；糯糯回复与打字脉冲泡 `TypingPulseBubble` 共享独立语义色 `theme.assistantBubble` / `theme.assistantBubbleBorder`，浅色纯白 `#FFFFFF` / 纯中性细边 `#E2E2E2`、夜间 `#2B2B2B` / 边 `#3A3A3D`，保留 0.85vp 细描边与轻阴影，连续回复自动合并头标）；浅色聊天气泡与中性灰画布内全部文字满足 WCAG AA ≥ 4.5:1（助手气泡代码块与表头底面采用纯中性 `#F5F5F5` + `theme.assistantBubbleBorder` `#E2E2E2`、代码语言小字与表头用 `theme.textSecondary` `#555966`；浅色 `#F0F0F0` 画布上的时间戳/系统提示/撤回弱文案使用 `theme.textSecondary` `#555966`；用户气泡浅色品牌底保留 `#24000000` 代码/表头底并将代码语言与表头透明度置 `0.85`、引用与列表圆点置 `0.95`），不改变暗色与非气泡 `ArtifactPreviewPage`；独立审批撕票卡与 `SurfaceCard` 直接平铺不套气泡；过程态仅展示极简打字脉冲与顶部糯糯呼吸，严禁向聊天流倾倒工具日志。
+- 展开聊天时，`HdsSideBar` 的左右区域和内容根容器均使用 `theme.chatCanvas`，浅色选中会话使用白色底和中性细边。伴随页在滚动内容与导航下铺设不透明的 `theme.canvas`，仅顶栏随滚动渐透。跟随系统外观时，仅显式深色或浅色事件更改主题，折叠或旋转回调省略颜色时保留当前外观。
+- **聊天顶栏居中形象与标准输入区（零重复糯糯形象）**：聊天页（直板与展开右栏）在原生 `HdsNavigation.titleBar` 水平居中放置直径 72.8vp 的 HDS 圆圈，官方糯糯形象采用原始尺寸的 1.3 倍（`67.6×49.4vp`），并将 `SessionStore.getAssistantName()` 可配置名称紧贴其下，轻点经 `MochiNodeBridge` 一镜到底打开伴随面板；直板左上角会话切换钮去除文字仅保留 Lucide `messages_square` 图标与 `切换会话` 无障碍语义；聊天输入区（主聊 `HdsTabs.miniBar` 与侧聊 `ChatComposerBar`）回归标准 Lucide `mic`（空草稿长按录音 / 松手转写发送 / 上滑取消）/`arrow_up`（文本或附件发送）/`square`（生成中停止）图标，录音态与聊天页 TTS/审批条均改用 Lucide 图标，绝不在聊天页重复渲染第二个糯糯形象；「动态」与「计划」Tab 保留原生 `HdsTabs.miniBar` 糯糯伴随球，侧聊顶栏右侧保留伴随面板入口。
+- **附件表面**：收发与待发卡片共用 `resolveChatAttachmentBoxStyle`。媒体圆角裁剪挂在内层；单张媒体、文件和音频在外层绘制细边与投影，多张媒体由相册外框统一投影。主聊与侧聊的待发条在横向 `Scroll` 内为两端和上下留出投影空间。
 - **文本划词与长列表**：消息正文必须包裹在 API 26 **`SelectionContainer`** 内支持跨节点自由划词复制；聊天流使用 **`LazyColumnLayout`** + `@ReusableV2` 复用池，动态成果库使用 **`LazyVWaterFlowLayout`**（实测 API 26.0.1 Beta1 需同时从 `@kit.ArkUI` 显式导入 `SelectionContainerAttribute` / `LazyColumnLayoutAttribute` / `LazyVWaterFlowLayoutAttribute`）。
 - **列表与设置项**：全部列表与设置条目强制使用 **`HdsListItem`**（含 API 26 `HdsListItemStateStylesOptions` 多态样式）与 **`HdsListItemCard`**（其 `TextOptions` 配色通过 `modifier: new TextModifier().fontColor(...)` 指定），严禁手写 `Row + Divider` 伪造列表。
 - **弹窗、标签与反馈**：优先原生 **`HdsSnackBar`**、**`PopupV2`**、**`ChipV2` / `ChipGroupV2`**、**`SwipeRefresherV2`** 及 API 26 通用 `.systemMaterial(...)`；通知设置直调 API 26 `notificationManager.openNotificationSettingsWithResult()`。
@@ -67,7 +71,9 @@
 - **全屏沉浸下标题栏避让与双色高对比**：启用 `setWindowLayoutFullScreen(true)` 后，`HdsNavigation` 与所有 `HdsNavDestination` 的 `.titleBar` 必须显式配置 `avoidLayoutSafeArea: true`（默认 `false`，否则会叠在状态栏下并导致菜单点击被状态栏吞掉），且通过 `buildHdsTitleBarStyle` 同步设置 `originalStyle` 与 `scrollEffectStyle` 的 `contentStyle` 颜色，防止 `GRADIENT_BLUR` 滚动后默认切白导致白底白字。
 - **`HdsTabs` 宽屏 `miniBar` 展开行为**：`>= 600vp` 时系统自动将 `miniBar` 切至 `HdsBarStyle.EXPAND`（忽略 `COLLAPSE` 初值），须监听 `onBarStyleChange` 在展开态渲染紧凑伴随胶囊，`< 600vp` 折叠态保持 56×56 纯大福球。
 - **手动暗色同步系统资源**：`SessionStore.recomputeTheme()` 须同步调用 `applicationContext.setColorMode(COLOR_MODE_DARK / LIGHT / NOT_SET)`，使原生 `bindSheet` 标题/关闭钮、`HdsTabs` 材质与系统弹窗同步明暗；`HdsListItem` 在 `ForEach` 中将主题状态纳入 key 以确保手动切主题时卡片对象刷新。
-- **收缩气泡与 `Scroll` 顶对齐**：`constraintSize({ maxWidth })` 的包裹式聊天气泡内，`MarkdownTextView` 须传 `shrinkWrap: true`（不写 `.width('100%')`）避免文字向气泡外溢出；二级页 `Scroll` 统一加 `.align(Alignment.Top)` 防止内容少时垂直居中悬空。
+- **收缩气泡**。主聊和侧聊按消息行的实际宽度计算用户气泡（82%）和助手气泡（88%）的上限。扣除气泡内边距和边框后，将 `maxContentWidth` 与 `shrinkWrap: true` 传给 `MarkdownTextView`。引用、列表和代码块用剩余内宽换行，避免内部的 `100%` 按整行宽度计算而裁掉行尾。
+- **宽表验收**。当当前字号下各列的文字放不进气泡时，表格在气泡内横向滚动。用 242 vp 消息行、最大字号和八列周计划验证末列可读、首列可滑回，手指从单元格纵滑时聊天仍能滚动。
+- **二级页滚动对齐**。二级页 `Scroll` 统一加 `.align(Alignment.Top)`，少量内容从顶部开始显示。
 - **禁止跨类静态初始化循环（TDZ）**：`NuonuoTheme` 静态常量构造 `new NuonuoPalette(...)` 时，构造函数严禁回调尚未完成初始化的 `NuonuoTheme.*` 静态方法，应抽为模块顶层纯函数。
 - **防双重键盘避让**：`EntryAbility.ets` 在 `loadContent` 回调中显式设置 `uiContext.setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)`；`ChatPage` / `SideChatPage` 键盘开启时底部留白仅留 `8vp`（绝不重复叠加 `winUtil.keyboardHeightVp`），并监听 `winUtil.isKeyboardOpen` 与消息数自动滚底。
 
@@ -79,30 +85,14 @@
 
 - **设计决策**：底栏 `HdsTabs.miniBar` 与全屏 `CompanionSheet` 之间的糯糯大福转场，**禁止**使用 `geometryTransition`（依赖 `animateTo` 无法 1:1 跟手拖拽，且跨 `miniBar` 独立 `ComponentContent` 子树无法配对）或双实例叠层伪造（必然出现双身或切换跳变）。统一采用 HarmonyOS 官方 **`NodeController` + `BuilderNode` 跨容器节点迁移**模式（见 `features/shell/MochiNodeBridge.ets`）。
 - **核心契约**：
-  1. **1:1 控制器隔离**：ArkUI 严格要求 **1 个 `NodeController` 只能绑定 1 个 `NodeContainer`**。`MochiNodeBridge` 维护唯一 `BuilderNode<[MochiNodeState]>` 与 8 个独立 `MochiSlotController`（`dockChat`、`dockOrb`、`dockTask`、`dockIdle`、`dockApproval`、`dockTts`、`flight`、`companion`）。
-  2. **先卸后挂防双父节点**：`migrateTo(target: MochiSlotKey)` 必须先对原宿主执行 `setOwned(false)`（触发 `rebuild()` 返回 `null`），再更新 `activeHost` 并对目标宿主执行 `setOwned(true)`；共享 `MochiMascot` 内的 `Image` 开启 `.syncLoad(true)` 防止跨容器迁移首帧白闪。
-  3. **单一进度状态机与飞行层防吞触控**：`NuonuoShell` 以单一 `companionMorphProgress ∈ [0, 1]` 统一驱动底栏上滑 1:1 跟手、单击打开、伴随页下拉 1:1 跟手收回与点击关闭；松手通过 `curves.interpolatingSpring(normVel, 1, stiffness, damping)` 继承手势初速。飞行容器 `#nuonuo_mochi_flight_layer` 保持固定 `34×34vp` 仅做 GPU `translate` + `scale`，展开卡片透明度按 `p / 0.14` 渐显，避免起手 `p = 0.01` 突现暗色实心盒。**关键红线**：ArkUI `HitTestMode.None` 仅跳过容器自身、不阻止默认 `HitTestMode.Default` 的子 `NodeContainer` 拦截下层兄弟节点触摸——必须同时对 `NodeContainer(flight)` 设置 `.hitTestBehavior(HitTestMode.None)`，并在着陆迁出 `flight` 槽后将其外层切换为 `Visibility.None`，否则会遮死伴随页内二级页左上角的返回按钮。
+  1. **1:1 控制器隔离**：ArkUI 严格要求 **1 个 `NodeController` 只能绑定 1 个 `NodeContainer`**。`MochiNodeBridge` 维护唯一 `BuilderNode<[MochiNodeState]>` 与 9 个独立 `MochiSlotController`（聊天顶栏直板/展开态 `titleChatFolded` / `titleChatUnfolded`、非聊底栏 `dockOrb` / `dockTask` / `dockIdle` / `dockApproval` / `dockTts`、`flight`、`companion`），确保聊天页与非聊页在任意时刻全屏仅存在 1 个糯糯实景节点。
+  2. **先卸后挂防双父节点**：`migrateTo(target: MochiSlotKey)` 必须先对原宿主执行 `setOwned(false)`，再更新 `activeHost` 并对目标宿主执行 `setOwned(true)`。每个槽先布局居中容器，在同一棵共享节点树上完成交接。
+  3. **单一进度状态机与飞行层防吞触控**：`NuonuoShell` 以单一 `companionMorphProgress ∈ [0, 1]` 统一驱动底栏上滑 1:1 跟手、单击打开、伴随页下拉 1:1 跟手收回与点击关闭；松手通过 `curves.interpolatingSpring(normVel, 1, stiffness, damping)` 继承手势初速。飞行容器 `#nuonuo_mochi_flight_layer` 保持与共享画布一致的固有尺寸，仅做 GPU `translate` + `scale`，展开卡片透明度按 `p / 0.14` 渐显，避免起手 `p = 0.01` 突现暗色实心盒。**关键红线**：ArkUI `HitTestMode.None` 仅跳过容器自身、不阻止默认 `HitTestMode.Default` 的子 `NodeContainer` 拦截下层兄弟节点触摸——外层与 `NodeContainer(flight)` 均使用 `.hitTestBehavior(HitTestMode.None)`，使下层详情页返回按钮始终可点。空闲时飞行层使用 `Visibility.Hidden` 保留布局，随当前槽位更新位置；打开时先核对实测位置，再交接同一个糯糯节点。
 
-### 6.2 `HdsTabs.miniBar` 坐标测量铁律（`getPositionToWindowWithTransform`）
+### 6.2 转场坐标与归位
 
-> **Warning**：`HdsTabs` 通过 C++ 渲染变换（水平 `translate`）排布 `miniBar`。调用 `ComponentUtils.getRectangleById()` 或 `FrameNode.getPositionToWindow()` **都会丢失该水平位移**（实测聊天态偏左 `225px`，动态折叠态圆球归零至 `x = 0`）。
-
-- **必须使用**：`FrameNode.getPositionToWindowWithTransform()`，并以 `uiContext.getAttachedFrameNodeById('nuonuo_shell_root')` 同步取根容器变换后窗口坐标作差，且包裹卡片起飞锚点直接由实测 Mochi 坐标经 `deriveDockCardRectFromMochi()` 反推。
-
-#### Wrong vs Correct
-
-```ts
-// ❌ Wrong: 丢失 HdsTabs.miniBar 的 C++ 水平 translate，起飞点严重偏左
-const info = uiContext.getComponentUtils().getRectangleById('nuonuo_mochi_slot_orb');
-const pos = mochiFrame.getPositionToWindow();
-
-// ✅ Correct: 包含全部祖先渲染变换的真实窗口坐标（MochiNodeBridge.measureLiveSharedMochiRelativeToRoot）
-const mochiPos = mochiFrame.getPositionToWindowWithTransform();
-const rootFrame = uiContext.getAttachedFrameNodeById('nuonuo_shell_root');
-const rootPos = rootFrame ? rootFrame.getPositionToWindowWithTransform() : { x: 0, y: 0 };
-const xVp = Number(mochiPos.x) - Number(rootPos.x);
-const yVp = Number(mochiPos.y) - Number(rootPos.y);
-```
+- 读取聊天顶栏、底栏及伴随页的实际形象槽。通过 `FrameNode.convertPosition` 将槽位的两个角转换至对应布局容器的坐标系，再计算中心与等比缩放。测量返回的物理尺寸用 `px2vp` 转换一次。
+- 保留底栏自身的水平位移，排除整页在转场中产生的缩放。窗口或侧栏宽度变化后重新测量当前目标槽。交接前后使用同一尺寸的绘制节点，避免归位第一帧短暂缩小、偏移。
 
 ### 6.3 标题栏持久化与聊天滚动交互防闪烁
 

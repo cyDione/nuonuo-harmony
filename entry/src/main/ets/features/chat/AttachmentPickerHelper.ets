@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { AttachmentItem } from '../../core/api/Models';
 import { StoreHub } from '../../core/store/StoreHub';
 import { FormatUtil } from '../../shared/utils/FormatUtil';
@@ -15,10 +16,32 @@ const CACHE_SUBDIR: string = 'nuonuo_att_cache';
  */
 export class AttachmentPickerHelper {
   private static readonly uriCache: Map<string, string> = new Map<string, string>();
+  private static readonly pathCache: Map<string, string> = new Map<string, string>();
+  private static readonly sizeCache: Map<string, number> = new Map<string, number>();
   private static readonly inflightMap: Map<string, Promise<string>> = new Map<string, Promise<string>>();
 
   public static getInstantCachedUri(attachmentId: string): string {
     return AttachmentPickerHelper.uriCache.get(attachmentId) ?? '';
+  }
+
+  public static getInstantCachedPath(attachmentId: string): string {
+    return AttachmentPickerHelper.pathCache.get(attachmentId) ?? '';
+  }
+
+  public static getCachedFileSize(attachmentId: string): number {
+    return AttachmentPickerHelper.sizeCache.get(attachmentId) ?? 0;
+  }
+
+  public static async ensureCachedFilePath(
+    hostCtx: common.Context | undefined,
+    attachmentId: string,
+    fileName: string
+  ): Promise<string> {
+    const uri: string = await AttachmentPickerHelper.ensureCachedFileUri(hostCtx, attachmentId, fileName);
+    if (uri.length === 0) {
+      return '';
+    }
+    return AttachmentPickerHelper.pathCache.get(attachmentId) ?? '';
   }
 
   public static async ensureCachedFileUri(
@@ -73,6 +96,8 @@ export class AttachmentPickerHelper {
         if (st.size > 0) {
           const existingUri: string = fileUri.getUriFromPath(localPath);
           AttachmentPickerHelper.uriCache.set(attachmentId, existingUri);
+          AttachmentPickerHelper.pathCache.set(attachmentId, localPath);
+          AttachmentPickerHelper.sizeCache.set(attachmentId, st.size);
           return existingUri;
         }
       }
@@ -100,6 +125,8 @@ export class AttachmentPickerHelper {
     }
     const resolvedUri: string = fileUri.getUriFromPath(localPath);
     AttachmentPickerHelper.uriCache.set(attachmentId, resolvedUri);
+    AttachmentPickerHelper.pathCache.set(attachmentId, localPath);
+    AttachmentPickerHelper.sizeCache.set(attachmentId, bytesBuf.byteLength);
     return resolvedUri;
   }
 
@@ -140,6 +167,32 @@ export class AttachmentPickerHelper {
     }
   }
 
+  public static async pickAndUploadMedia(
+    hostCtx: common.Context | undefined,
+    conversationId: string
+  ): Promise<boolean> {
+    if (hostCtx === undefined) {
+      return false;
+    }
+    const hub: StoreHub = StoreHub.get();
+    try {
+      const opts: photoAccessHelper.PhotoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
+      opts.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
+      opts.maxSelectNumber = 9;
+      const photoPicker: photoAccessHelper.PhotoViewPicker = new photoAccessHelper.PhotoViewPicker();
+      const result: photoAccessHelper.PhotoSelectResult = await photoPicker.select(opts);
+      const uris: Array<string> = result && result.photoUris ? result.photoUris : [];
+      if (uris.length === 0) {
+        return false;
+      }
+      return await AttachmentPickerHelper.uploadUris(uris, conversationId, true);
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '选择图片或视频失败';
+      hub.session.showSnack(msg, 'warning');
+      return false;
+    }
+  }
+
   public static async pickAndUpload(
     hostCtx: common.Context | undefined,
     conversationId: string
@@ -151,19 +204,40 @@ export class AttachmentPickerHelper {
     try {
       const docPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(hostCtx);
       const selectOpts: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
-      selectOpts.maxSelectNumber = 1;
+      selectOpts.maxSelectNumber = 5;
       const uris: Array<string> = await docPicker.select(selectOpts);
       if (uris.length === 0) {
         return false;
       }
-      const uri: string = uris[0];
+      return await AttachmentPickerHelper.uploadUris(uris, conversationId, false);
+    } catch (err) {
+      const msg: string = err instanceof Error ? err.message : '附件上传失败';
+      hub.session.showSnack(msg, 'warning');
+      return false;
+    }
+  }
+
+  private static async uploadUris(
+    uris: Array<string>,
+    conversationId: string,
+    isMediaBatch: boolean
+  ): Promise<boolean> {
+    const hub: StoreHub = StoreHub.get();
+    let uploadedCount: number = 0;
+    let lastUploadedName: string = '';
+    let oversizeSkipped: number = 0;
+    for (let i: number = 0; i < uris.length; i++) {
+      const uri: string = uris[i];
+      if (!uri || uri.length === 0) {
+        continue;
+      }
       const fileName: string = AttachmentPickerHelper.extractFileName(uri);
       const file: fileIo.File = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
       try {
         const stat: fileIo.Stat = fileIo.statSync(file.fd);
         if (stat.size <= 0 || stat.size > MAX_UPLOAD_BYTES) {
-          hub.session.showSnack('文件大小须在 25MB 以内', 'warning');
-          return false;
+          oversizeSkipped += 1;
+          continue;
         }
         const buf: ArrayBuffer = new ArrayBuffer(stat.size);
         fileIo.readSync(file.fd, buf);
@@ -175,16 +249,28 @@ export class AttachmentPickerHelper {
           conversationId
         );
         hub.chat.addPendingAttachment(uploaded);
-        hub.session.showSnack(`已添加附件 ${uploaded.name}`, 'neutral');
-        return true;
+        uploadedCount += 1;
+        lastUploadedName = uploaded.name;
       } finally {
         fileIo.closeSync(file.fd);
       }
-    } catch (err) {
-      const msg: string = err instanceof Error ? err.message : '附件上传失败';
-      hub.session.showSnack(msg, 'warning');
+    }
+    if (oversizeSkipped > 0 && uploadedCount === 0) {
+      hub.session.showSnack('文件大小须在 25MB 以内', 'warning');
       return false;
     }
+    if (uploadedCount === 1) {
+      hub.session.showSnack(`已添加附件 ${lastUploadedName}`, 'neutral');
+      return true;
+    }
+    if (uploadedCount > 1) {
+      hub.session.showSnack(
+        isMediaBatch ? `已添加 ${uploadedCount} 个图片/视频附件` : `已添加 ${uploadedCount} 个附件`,
+        'neutral'
+      );
+      return true;
+    }
+    return false;
   }
 
   private static sanitizeFileName(raw: string): string {

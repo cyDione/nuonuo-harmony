@@ -4,6 +4,7 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AssetVault, VaultReadOutcome } from '../auth/AssetVault';
 import { PairUriParser } from '../auth/PairUriParser';
+import { BrowserHelper, ImagePayloadCheck, StreamUrlClassification } from './BrowserHelper';
 import {
   AccessEnvelope,
   AccessSettings,
@@ -30,6 +31,7 @@ import {
   ClientPrefsEnvelope,
   ClientPrefsInfo,
   ClientPrefsPatchPayload,
+  CloudDesktopStreamResult,
   ComputerView,
   ComputersEnvelope,
   ConversationEnvelope,
@@ -106,6 +108,7 @@ import {
   SurfaceActionResponse,
   SurfaceCatalogResponse,
   TicketDetail,
+  TicketBrowserStateResponse,
   TicketItem,
   TicketsEnvelope,
   TranscribeResponse,
@@ -117,6 +120,10 @@ import { SseParser } from './SseParser';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'NuonuoClient';
+
+interface BrowserReturnReceipt {
+  ok: boolean;
+}
 
 export class NuonuoApiError extends Error {
   public readonly status: number;
@@ -192,7 +199,47 @@ interface HttpResultEnvelope {
 interface BinaryResultEnvelope {
   statusCode: number;
   data: ArrayBuffer;
+  contentType: string;
   errorText: string;
+}
+
+function extractBinaryBuffer(result: string | Object | ArrayBuffer): ArrayBuffer {
+  if (result instanceof ArrayBuffer) {
+    return result;
+  }
+  if (result instanceof Uint8Array) {
+    return result.buffer.slice(result.byteOffset, result.byteOffset + result.byteLength);
+  }
+  return new ArrayBuffer(0);
+}
+
+function extractHeaderContentType(header: Object | undefined): string {
+  if (header === undefined || header === null || typeof header !== 'object') {
+    return '';
+  }
+  const rec: Record<string, Object> = header as Record<string, Object>;
+  const keys: Array<string> = Object.keys(rec);
+  for (let i: number = 0; i < keys.length; i++) {
+    const k: string = keys[i];
+    if (k.toLowerCase() === 'content-type') {
+      const val: Object = rec[k];
+      return typeof val === 'string' ? val : String(val);
+    }
+  }
+  return '';
+}
+
+function decodeUtf8Preview(buf: ArrayBuffer, maxBytes: number = 1024): string {
+  if (buf.byteLength === 0) {
+    return '';
+  }
+  try {
+    const sliceLen: number = Math.min(buf.byteLength, maxBytes);
+    const dec: util.TextDecoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
+    return dec.decodeToString(new Uint8Array(buf, 0, sliceLen), { stream: false });
+  } catch (e) {
+    return '';
+  }
 }
 
 export interface SseEventCallbacks {
@@ -273,7 +320,12 @@ export interface BrowserOpenPayload {
 
 export interface BrowserInputPayload {
   key: string;
+  mode?: string;
   action: BrowserInputAction;
+}
+
+export interface CloudDesktopRequestPayload {
+  viewOnly?: boolean;
 }
 
 export interface InstructionsUpdatePayload {
@@ -996,13 +1048,24 @@ export class NuonuoClient {
 
   public async fetchBrowsers(): Promise<BrowsersOverview> {
     const text: string = await this.authorizedJson('/v1/browsers', http.RequestMethod.GET, '');
-    return JSON.parse(text) as BrowsersOverview;
+    const parsed: BrowsersOverview = JSON.parse(text) as BrowsersOverview;
+    return {
+      available: parsed.available !== false,
+      computer: parsed.computer ?? null,
+      pages: Array.isArray(parsed.pages) ? parsed.pages : []
+    };
   }
 
   public async openBrowserPage(url?: string): Promise<BrowserOpenResult> {
     const payload: BrowserOpenPayload = url && url.trim().length > 0 ? { url: url.trim() } : {};
     const text: string = await this.authorizedJson('/v1/browsers/open', http.RequestMethod.POST, JSON.stringify(payload));
-    return JSON.parse(text) as BrowserOpenResult;
+    const parsed: BrowserOpenResult = JSON.parse(text) as BrowserOpenResult;
+    return {
+      key: typeof parsed.key === 'string' ? parsed.key.trim() : '',
+      url: typeof parsed.url === 'string' ? parsed.url : undefined,
+      hasDesktop: parsed.hasDesktop,
+      computerId: typeof parsed.computerId === 'string' ? parsed.computerId : undefined
+    };
   }
 
   public async closeBrowserPage(key: string): Promise<void> {
@@ -1013,25 +1076,117 @@ export class NuonuoClient {
   public async handoffBrowserPage(key: string): Promise<BrowserHandoffResult> {
     const payload: BrowserKeyPayload = { key: key };
     const text: string = await this.authorizedJson('/v1/browsers/handoff', http.RequestMethod.POST, JSON.stringify(payload));
-    return JSON.parse(text) as BrowserHandoffResult;
+    const parsed: BrowserHandoffResult = JSON.parse(text) as BrowserHandoffResult;
+    return {
+      ok: parsed.ok === true,
+      key: typeof parsed.key === 'string' && parsed.key.trim().length > 0 ? parsed.key.trim() : undefined,
+      url: typeof parsed.url === 'string' ? parsed.url : '',
+      title: typeof parsed.title === 'string' ? parsed.title : '',
+      hasDesktop: parsed.hasDesktop === true,
+      computerId: typeof parsed.computerId === 'string' ? parsed.computerId : undefined
+    };
   }
 
   public async returnBrowserPage(key: string, note?: string): Promise<void> {
     const payload: BrowserKeyPayload = { key: key, note: note };
-    await this.authorizedJson('/v1/browsers/return', http.RequestMethod.POST, JSON.stringify(payload));
+    const text: string = await this.authorizedJson('/v1/browsers/return', http.RequestMethod.POST, JSON.stringify(payload));
+    if (text.trim().length > 0) {
+      const receipt: BrowserReturnReceipt = JSON.parse(text) as BrowserReturnReceipt;
+      if (receipt.ok !== true) {
+        throw new NuonuoApiError(200, 'return_rejected', '服务端未确认交还，请重试');
+      }
+    }
   }
 
-  public async sendBrowserInput(key: string, action: BrowserInputAction): Promise<BrowserInputResult> {
-    const payload: BrowserInputPayload = { key: key, action: action };
+  public async sendBrowserInput(
+    key: string,
+    action: BrowserInputAction,
+    mode?: string
+  ): Promise<BrowserInputResult> {
+    const payload: BrowserInputPayload = mode !== undefined && mode.length > 0
+      ? { key: key, mode: mode, action: action }
+      : { key: key, action: action };
     const text: string = await this.authorizedJson('/v1/browsers/input', http.RequestMethod.POST, JSON.stringify(payload));
     return JSON.parse(text) as BrowserInputResult;
   }
 
   public async fetchBrowserScreenshot(key: string): Promise<ArrayBuffer> {
-    return await this.authorizedBinary(
-      `/v1/browsers/screenshot?key=${encodeURIComponent(key)}`,
+    return await this.authorizedImageBinary(
+      `/v1/browsers/screenshot?key=${encodeURIComponent(key)}`
+    );
+  }
+
+  public async requestCloudDesktop(
+    computerId: string,
+    viewOnly: boolean = false
+  ): Promise<CloudDesktopStreamResult> {
+    const payload: CloudDesktopRequestPayload = { viewOnly: viewOnly };
+    const text: string = await this.authorizedJson(
+      `/v1/computers/${encodeURIComponent(computerId)}/desktop`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    const parsed: CloudDesktopStreamResult = JSON.parse(text) as CloudDesktopStreamResult;
+    return {
+      ok: parsed.ok !== false,
+      url: typeof parsed.url === 'string' && parsed.url.trim().length > 0 ? parsed.url.trim() : null,
+      expiresAt: typeof parsed.expiresAt === 'string' ? parsed.expiresAt : undefined
+    };
+  }
+
+  /**
+   * Resolves a cloud desktop stream URL safely for ArkWeb rendering:
+   * - Absolute HTTP(S) URLs are kept as-is.
+   * - Protected relative `/v1/*` paths obtain a 30-second single-path temporary ticket via
+   *   `POST /v1/auth/resource-ticket` (never embedding accessToken or refreshToken in URLs).
+   * - Other root-relative paths are resolved against the configured server baseUrl.
+   * - Unsupported or empty URLs return '' so the caller falls back cleanly to screenshot canvas.
+   */
+  public async resolveCloudDesktopStreamUrl(rawUrl: string | null | undefined): Promise<string> {
+    const classified: StreamUrlClassification = BrowserHelper.classifyStreamUrl(rawUrl);
+    if (classified.kind === 'absolute_http') {
+      return classified.normalized;
+    }
+    if (classified.kind === 'relative_v1') {
+      return await this.createResourceTicket(classified.normalized, 8);
+    }
+    if (classified.kind === 'relative_root') {
+      if (this.baseUrl.length === 0) {
+        return '';
+      }
+      return `${this.baseUrl}${classified.normalized}`;
+    }
+    return '';
+  }
+
+  public async fetchCloudDesktopScreenshot(computerId: string): Promise<ArrayBuffer> {
+    return await this.authorizedImageBinary(
+      `/v1/computers/${encodeURIComponent(computerId)}/desktop/screenshot`
+    );
+  }
+
+  public async fetchTicketBrowserState(ticketId: string): Promise<TicketBrowserStateResponse> {
+    const text: string = await this.authorizedJson(
+      `/v1/browser/${encodeURIComponent(ticketId)}/state`,
       http.RequestMethod.GET,
       ''
+    );
+    const parsed: TicketBrowserStateResponse = JSON.parse(text) as TicketBrowserStateResponse;
+    return {
+      state: parsed.state ?? null,
+      steps: Array.isArray(parsed.steps) ? parsed.steps : []
+    };
+  }
+
+  public async fetchTicketBrowserScreenshot(ticketId: string): Promise<ArrayBuffer> {
+    return await this.authorizedImageBinary(
+      `/v1/browser/${encodeURIComponent(ticketId)}/screenshot`
+    );
+  }
+
+  public async fetchTicketBrowserStepShot(ticketId: string, stepIndex: number): Promise<ArrayBuffer> {
+    return await this.authorizedImageBinary(
+      `/v1/browser/${encodeURIComponent(ticketId)}/steps/${stepIndex}`
     );
   }
 
@@ -1654,24 +1809,87 @@ export class NuonuoClient {
     return res.bodyText;
   }
 
-  private async authorizedBinary(
+  private async authorizedBinaryEnvelope(
     path: string,
     method: http.RequestMethod,
-    body: string
-  ): Promise<ArrayBuffer> {
+    body: string,
+    acceptHeader: string = '*/*'
+  ): Promise<BinaryResultEnvelope> {
     if (this.baseUrl.length === 0) {
       throw new NuonuoApiError(0, 'unconfigured', '尚未连接服务端');
     }
     if (!this.hasSessionToken()) {
       await this.refreshSingleFlight();
     }
-    let res: BinaryResultEnvelope = await this.rawBinaryRequest(`${this.baseUrl}${path}`, method, body, this.accessToken);
+    let res: BinaryResultEnvelope = await this.rawBinaryRequest(
+      `${this.baseUrl}${path}`,
+      method,
+      body,
+      this.accessToken,
+      acceptHeader
+    );
     if (res.statusCode === 401) {
       const freshToken: string = await this.refreshSingleFlight();
-      res = await this.rawBinaryRequest(`${this.baseUrl}${path}`, method, body, freshToken);
+      res = await this.rawBinaryRequest(
+        `${this.baseUrl}${path}`,
+        method,
+        body,
+        freshToken,
+        acceptHeader
+      );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw extractApiError(res.statusCode, res.errorText);
+    }
+    return res;
+  }
+
+  private async authorizedBinary(
+    path: string,
+    method: http.RequestMethod,
+    body: string
+  ): Promise<ArrayBuffer> {
+    const res: BinaryResultEnvelope = await this.authorizedBinaryEnvelope(path, method, body, '*/*');
+    return res.data;
+  }
+
+  private async authorizedImageBinary(path: string): Promise<ArrayBuffer> {
+    const res: BinaryResultEnvelope = await this.authorizedBinaryEnvelope(
+      path,
+      http.RequestMethod.GET,
+      '',
+      'image/png, image/jpeg, image/webp, image/*;q=0.9, */*;q=0.5'
+    );
+    if (res.statusCode === 204 || res.data.byteLength < 8) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'Screenshot empty payload status=%{public}d bytes=%{public}d',
+        res.statusCode,
+        res.data.byteLength
+      );
+      throw new NuonuoApiError(res.statusCode, 'empty_payload', '远端画面为空或尚未就绪');
+    }
+    const check: ImagePayloadCheck = BrowserHelper.validateImagePayload(res.data, res.contentType);
+    if (!check.valid) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'Screenshot invalid image payload status=%{public}d bytes=%{public}d reason=%{public}s ct=%{public}s',
+        res.statusCode,
+        res.data.byteLength,
+        check.reason,
+        res.contentType
+      );
+      if (check.reason === 'non_image_payload') {
+        const preview: string = decodeUtf8Preview(res.data, 1024);
+        const maybeApiErr: NuonuoApiError = extractApiError(res.statusCode, preview);
+        if (maybeApiErr.code !== 'http') {
+          throw maybeApiErr;
+        }
+        throw new NuonuoApiError(res.statusCode, 'non_image_payload', '服务端返回了非图片画面响应');
+      }
+      throw new NuonuoApiError(res.statusCode, check.reason, '暂不支持当前远端画面格式');
     }
     return res.data;
   }
@@ -1762,11 +1980,13 @@ export class NuonuoClient {
     url: string,
     method: http.RequestMethod,
     body: string,
-    token: string
+    token: string,
+    acceptHeader: string = '*/*'
   ): Promise<BinaryResultEnvelope> {
     const req: http.HttpRequest = http.createHttp();
     const headers: Record<string, string> = {
-      'Accept': '*/*',
+      'Accept': acceptHeader,
+      'Cache-Control': 'no-cache',
       'Authorization': `Bearer ${token}`
     };
     if (body.length > 0) {
@@ -1779,29 +1999,41 @@ export class NuonuoClient {
       expectDataType: http.HttpDataType.ARRAY_BUFFER,
       connectTimeout: 12000,
       readTimeout: 30000,
+      maxLimit: 20 * 1024 * 1024,
       usingCache: false
     };
     try {
       const resp: http.HttpResponse = await req.request(url, options);
-      const buf: ArrayBuffer = resp.result instanceof ArrayBuffer ? resp.result : new ArrayBuffer(0);
+      const buf: ArrayBuffer = extractBinaryBuffer(resp.result);
+      const contentType: string = extractHeaderContentType(resp.header);
       let errText: string = '';
       if (resp.responseCode < 200 || resp.responseCode >= 300) {
-        try {
-          const dec: util.TextDecoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
-          errText = dec.decodeToString(new Uint8Array(buf), { stream: false });
-        } catch (e) {
-          errText = '';
+        if (typeof resp.result === 'string') {
+          errText = resp.result;
+        } else {
+          errText = decodeUtf8Preview(buf, 2048);
         }
+        hilog.warn(
+          DOMAIN,
+          TAG,
+          'Binary HTTP non-2xx status=%{public}d bytes=%{public}d ct=%{public}s',
+          resp.responseCode,
+          buf.byteLength,
+          contentType
+        );
       }
       const env: BinaryResultEnvelope = {
         statusCode: resp.responseCode,
         data: buf,
+        contentType: contentType,
         errorText: errText
       };
       return env;
     } catch (err) {
       const be: BusinessError = err as BusinessError;
-      throw new NuonuoApiError(0, 'network', be.message ? `网络错误：${be.message}` : '无法拉取二进制数据');
+      hilog.warn(DOMAIN, TAG, 'Binary HTTP network error code=%{public}d', be.code ?? 0);
+      const msg: string = formatNetworkError(be);
+      throw new NuonuoApiError(0, 'network', msg);
     } finally {
       req.destroy();
     }

@@ -20,12 +20,14 @@ import { NuonuoApiError, NuonuoClient, SseEventCallbacks } from '../api/NuonuoCl
 import { AssetVault, VaultReadOutcome } from '../auth/AssetVault';
 import { PairUriParser, ParsedPairUri } from '../auth/PairUriParser';
 import { ServerRegistry } from '../auth/ServerRegistry';
+import { AudioAttachmentPlayer } from '../audio/AudioAttachmentPlayer';
 import { TtsPlayer } from '../audio/TtsPlayer';
 import { VoiceRecorder, VoiceRecordingResult } from '../audio/VoiceRecorder';
 import { ApprovalStore } from './ApprovalStore';
 import { ChatStore } from './ChatStore';
 import { CompanionStore, WorkerStreamPart } from './CompanionStore';
 import { SessionStore } from './SessionStore';
+import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'StoreHub';
@@ -97,6 +99,9 @@ export class StoreHub {
         kind === 'error' ? MochiStatus.ERROR : MochiStatus.SUCCESS,
         kind === 'error' ? 2200 : 1800
       );
+      if (kind === 'success' && this.inForeground) {
+        NuonuoMotion.replyDelivered3dHaptic(this.session.reduceMotion);
+      }
     });
     this.companion.setOnActiveWorkersChange(() => {
       this.syncMochiSignals();
@@ -221,6 +226,7 @@ export class StoreHub {
     const currentId: string = this.session.activeServerId;
     this.sseHasConnectedOnce = false;
     await this.stopTts();
+    await AudioAttachmentPlayer.get().stop();
     await this.cancelVoiceRecording();
     await this.client.logout();
     this.resetDomainStores();
@@ -228,6 +234,33 @@ export class StoreHub {
     if (removeProfile && currentId.length > 0) {
       await this.session.removeServer(currentId);
     }
+  }
+
+  /**
+   * Deletes a saved server connection history record and its hardware-backed refresh token.
+   * Safely disconnects first if the deleted server is currently active.
+   */
+  public async deleteServerRecord(serverId: string): Promise<boolean> {
+    if (!serverId || serverId.length === 0) {
+      return false;
+    }
+    let label: string = '';
+    for (let i: number = 0; i < this.session.servers.length; i++) {
+      if (this.session.servers[i].id === serverId) {
+        const srv: ServerProfile = this.session.servers[i];
+        label = (srv.name || srv.hostLabel || srv.baseUrl).trim();
+        break;
+      }
+    }
+    const wasActive: boolean = this.session.activeServerId === serverId;
+    if (wasActive && this.session.authenticated) {
+      await this.disconnectCurrentServer(true);
+    } else {
+      await AssetVault.deleteRefreshToken(serverId);
+      await this.session.removeServer(serverId);
+    }
+    this.session.showSnack(label.length > 0 ? `已删除记录 ${label}` : '已删除服务器记录', 'neutral');
+    return wasActive;
   }
 
   public handleIncomingPairUri(rawUri: string): ParsedPairUri | null {
@@ -275,6 +308,7 @@ export class StoreHub {
       return;
     }
     await this.stopTts();
+    await AudioAttachmentPlayer.get().stop();
     this.session.setVoiceState(true, false, 0, 0, false);
     try {
       await this.recorder.start(context, (level: number, elapsedMs: number) => {
@@ -356,6 +390,7 @@ export class StoreHub {
     if (textBody.trim().length === 0) {
       return;
     }
+    await AudioAttachmentPlayer.get().stop();
     try {
       const audioBuf: ArrayBuffer = await this.client.fetchSpeechAudio(textBody);
       await TtsPlayer.playAudioBuffer(context, messageId, audioBuf, () => {
@@ -594,6 +629,9 @@ export class StoreHub {
         if (typeof payload.conversationId === 'string' && typeof payload.callId === 'string' &&
           typeof payload.text === 'string') {
           this.chat.handleSseReplyDelta(payload.conversationId, payload.callId, payload.text);
+          if (this.inForeground && payload.text.length > 0) {
+            NuonuoMotion.replyStreamHaptic(this.session.reduceMotion);
+          }
         }
         break;
       case 'conversation.updated':

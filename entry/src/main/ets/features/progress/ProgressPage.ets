@@ -2,7 +2,8 @@ import {
   LengthMetrics,
   SegmentButtonV2Items,
   TabSegmentButtonV2,
-  TextModifier
+  TextModifier,
+  uiMaterial
 } from '@kit.ArkUI';
 import {
   HdsListItemCard,
@@ -57,9 +58,10 @@ export struct ProgressPage {
   @Local private newGoalTarget: string = '10';
   @Local private newGoalUnit: string = '次';
   @Local private showAddGoal: boolean = false;
+  @Local private savingGoal: boolean = false;
   @Local private suggestingGoalId: string = '';
   @Local private suggestedSteps: Array<GoalSuggestedStep> = [];
-  @Local private segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
+  private readonly segmentItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '长期目标' },
     { text: '点子' }
   ]);
@@ -102,10 +104,24 @@ export struct ProgressPage {
       return;
     }
     this.lastSegmentKey = nextKey;
-    this.segmentItems = new SegmentButtonV2Items([
-      { text: label0 },
-      { text: label1 }
-    ]);
+    if (this.segmentItems.length > 0) {
+      this.segmentItems[0].text = label0;
+    }
+    if (this.segmentItems.length > 1) {
+      this.segmentItems[1].text = label1;
+    }
+  }
+
+  private canSaveGoal(): boolean {
+    return this.newGoalTitle.trim().length > 0 && !this.savingGoal;
+  }
+
+  private resolveCurrentIdeaCadence(): string {
+    const raw: string = (this.companion.ideaSettings?.cadence ?? '').trim().toLowerCase();
+    if (raw === 'daily' || raw === 'weekly' || raw === 'off') {
+      return raw;
+    }
+    return 'daily';
   }
 
   private async handleRefresh(): Promise<void> {
@@ -123,11 +139,15 @@ export struct ProgressPage {
   }
 
   private async createGoal(): Promise<void> {
+    if (this.savingGoal) {
+      return;
+    }
     const title: string = this.newGoalTitle.trim();
     if (title.length === 0) {
       return;
     }
     const targetNum: number = Math.max(1, Number(this.newGoalTarget) || 1);
+    this.savingGoal = true;
     try {
       await this.companion.createGoalStep({
         title: title,
@@ -140,6 +160,8 @@ export struct ProgressPage {
       this.session.showSnack('已添加新目标', 'success');
     } catch (err) {
       this.session.showSnack('添加目标失败', 'danger');
+    } finally {
+      this.savingGoal = false;
     }
   }
 
@@ -272,7 +294,7 @@ export struct ProgressPage {
         type: ProgressType.Linear
       })
         .color(goal.status === 'done' ? this.theme.success : this.theme.brand)
-        .backgroundColor(this.theme.subtle)
+        .backgroundColor(this.theme.controlTrack)
         .width('100%')
         .height(6)
         .margin({ top: 4 })
@@ -419,6 +441,9 @@ export struct ProgressPage {
             .fontColor(this.theme.textPrimary)
             .placeholderColor(this.theme.textTertiary)
             .backgroundColor(this.theme.canvas)
+            .keyboardAppearance(this.theme.isDark
+              ? KeyboardAppearance.DARK_IMMERSIVE
+              : KeyboardAppearance.LIGHT_IMMERSIVE)
             .borderRadius(12)
             .border({ width: 0.85, color: this.theme.hairline })
             .onChange((v: string) => {
@@ -432,7 +457,11 @@ export struct ProgressPage {
               .layoutWeight(1)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.canvas)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
               .borderRadius(12)
               .border({ width: 0.85, color: this.theme.hairline })
               .onChange((v: string) => {
@@ -444,7 +473,11 @@ export struct ProgressPage {
               .layoutWeight(1)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.canvas)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
               .borderRadius(12)
               .border({ width: 0.85, color: this.theme.hairline })
               .onChange((v: string) => {
@@ -456,9 +489,19 @@ export struct ProgressPage {
               .height(42)
               .padding({ left: 18, right: 18 })
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.onBrand)
-              .backgroundColor(this.theme.brand)
-              .enabled(this.newGoalTitle.trim().length > 0)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.canSaveGoal() ? this.theme.onBrand : this.theme.textTertiary)
+              .backgroundColor(this.canSaveGoal() ? this.theme.brand : this.theme.subtle)
+              .border({
+                width: this.canSaveGoal() ? 0 : 0.85,
+                color: this.theme.hairline
+              })
+              .opacity(1)
+              .stateStyles({
+                normal: { .opacity(1) },
+                disabled: { .opacity(1) }
+              })
+              .enabled(this.canSaveGoal())
               .onClick(() => {
                 this.createGoal();
               })
@@ -466,6 +509,7 @@ export struct ProgressPage {
           .width('100%')
         }
         .width('100%')
+        .constraintSize({ maxWidth: 680 })
         .padding(NuonuoSpace.MD)
         .backgroundColor(this.theme.card)
         .borderRadius(20)
@@ -475,20 +519,25 @@ export struct ProgressPage {
 
       // Clean soft full-width capture pill
       Row({ space: 6 }) {
-        LucideIcon({ name: this.showAddGoal ? 'x' : 'plus', iconSize: 16, tintColor: this.theme.textSecondary })
+        LucideIcon({
+          name: this.showAddGoal ? 'x' : 'plus',
+          iconSize: 16,
+          tintColor: this.theme.isDark ? this.theme.textPrimary : this.theme.textSecondary
+        })
         Text(this.showAddGoal ? '收起' : '新增目标')
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(13.5))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.theme.textSecondary)
+          .fontColor(this.theme.isDark ? this.theme.textPrimary : this.theme.textSecondary)
       }
       .width('100%')
+      .constraintSize({ maxWidth: 680 })
       .height(46)
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.theme.subtle)
       .borderRadius(23)
-      .border({ width: 0.85, color: this.theme.hairline })
+      .border({ width: 0.85, color: this.theme.isDark ? this.theme.borderStrong : this.theme.hairline })
       .onClick(() => {
         this.showAddGoal = !this.showAddGoal;
       })
@@ -544,6 +593,7 @@ export struct ProgressPage {
       }
     }
     .width('100%')
+    .constraintSize({ maxWidth: 680 })
   }
 
   @Builder
@@ -557,13 +607,18 @@ export struct ProgressPage {
         ForEach(['daily', 'weekly', 'off'], (cadence: string) => {
           Text(cadence === 'daily' ? '每天' : (cadence === 'weekly' ? '每周' : '关闭'))
             .fontSize(this.theme.fs(12))
-            .fontColor(this.companion.ideaSettings?.cadence === cadence ? this.theme.onBrand : this.theme.textSecondary)
+            .fontWeight(this.resolveCurrentIdeaCadence() === cadence ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.resolveCurrentIdeaCadence() === cadence
+              ? this.theme.textPrimary
+              : this.theme.textSecondary)
             .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .backgroundColor(this.companion.ideaSettings?.cadence === cadence ? this.theme.brand : this.theme.card)
+            .backgroundColor(this.resolveCurrentIdeaCadence() === cadence
+              ? this.theme.activeNeutralBg
+              : this.theme.subtle)
             .borderRadius(NuonuoRadius.PILL)
             .border({
-              width: this.companion.ideaSettings?.cadence === cadence ? 0 : 0.75,
-              color: this.theme.hairline
+              width: this.resolveCurrentIdeaCadence() === cadence ? 1.2 : 0.85,
+              color: this.resolveCurrentIdeaCadence() === cadence ? this.theme.borderStrong : this.theme.hairline
             })
             .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
             .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
@@ -578,8 +633,17 @@ export struct ProgressPage {
           .type(ButtonType.Capsule)
           .height(32)
           .fontSize(this.theme.fs(12))
-          .fontColor(this.theme.brand)
-          .backgroundColor(this.theme.brandSoft)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.companion.loadingSection === 'ideas'
+            ? this.theme.textTertiary
+            : this.theme.textPrimary)
+          .backgroundColor(this.theme.subtle)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .opacity(1)
+          .stateStyles({
+            normal: { .opacity(1) },
+            disabled: { .opacity(1) }
+          })
           .enabled(this.companion.loadingSection !== 'ideas')
           .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
           .onClick(() => {
@@ -587,6 +651,7 @@ export struct ProgressPage {
           })
       }
       .width('100%')
+      .alignItems(VerticalAlign.Center)
 
       if (this.companion.ideaBatch === null || this.companion.ideaBatch.cards.length === 0) {
         Column({ space: 10 }) {
@@ -664,55 +729,64 @@ export struct ProgressPage {
       }
     }
     .width('100%')
+    .constraintSize({ maxWidth: 680 })
   }
 
   build() {
     Refresh({ refreshing: $$this.refreshing }) {
       Scroll(this.scroller) {
-        Column({ space: 14 }) {
-          Column() {
-            TabSegmentButtonV2({
-              items: this.segmentItems,
-              selectedIndex: this.subTab,
-              $selectedIndex: (idx: number) => {
-                if (idx !== this.subTab) {
-                  this.subTabDir = idx > this.subTab ? 1 : -1;
-                }
-                this.subTab = idx;
-                if (idx === 1 && this.session.authenticated) {
-                  this.companion.refreshIdeas().catch(() => {});
-                }
-              },
-              buttonBackgroundColor: safeColorMetrics(this.theme.subtle),
-              itemSelectedBackgroundColor: safeColorMetrics(this.theme.card),
-              itemFontColor: safeColorMetrics(this.theme.textSecondary),
-              itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
-              buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
-              itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
-            })
-          }
-          .width('100%')
-          .constraintSize({ maxWidth: 400 })
-
-          Stack({ alignContent: Alignment.TopStart }) {
-            if (this.subTab === 0) {
-              Column() {
-                this.renderGoalsTab();
-              }
-              .width('100%')
-              .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
-            } else {
-              Column() {
-                this.renderIdeasTab();
-              }
-              .width('100%')
-              .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+        Column() {
+          Column({ space: 14 }) {
+            Column() {
+              TabSegmentButtonV2({
+                items: this.segmentItems,
+                selectedIndex: this.subTab,
+                $selectedIndex: (idx: number) => {
+                  if (idx !== this.subTab) {
+                    this.subTabDir = idx > this.subTab ? 1 : -1;
+                  }
+                  this.subTab = idx;
+                  if (idx === 1 && this.session.authenticated) {
+                    this.companion.refreshIdeas().catch(() => {});
+                  }
+                },
+                backgroundSystemMaterial: uiMaterial.Material.empty,
+                buttonBackgroundColor: safeColorMetrics(this.theme.segmentTrack),
+                itemSelectedBackgroundColor: safeColorMetrics(this.theme.segmentSelected),
+                itemFontColor: safeColorMetrics(this.theme.textSecondary),
+                itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
+                buttonBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL),
+                itemBorderRadius: LengthMetrics.vp(NuonuoRadius.PILL)
+              })
             }
+            .width('100%')
+            .constraintSize({ maxWidth: 400 })
+
+            Stack({ alignContent: Alignment.TopStart }) {
+              if (this.subTab === 0) {
+                Column() {
+                  this.renderGoalsTab();
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Center)
+                .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+              } else {
+                Column() {
+                  this.renderIdeasTab();
+                }
+                .width('100%')
+                .alignItems(HorizontalAlign.Center)
+                .transition(NuonuoMotion.horizontalSwitchTransition(this.subTabDir, this.session.reduceMotion))
+              }
+            }
+            .width('100%')
           }
           .width('100%')
+          .constraintSize({ maxWidth: 680 })
+          .alignItems(HorizontalAlign.Center)
         }
         .width('100%')
-        .constraintSize({ maxWidth: 760 })
+        .alignItems(HorizontalAlign.Center)
         .padding({
           left: 18,
           right: 18,

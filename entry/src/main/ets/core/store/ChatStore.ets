@@ -274,7 +274,7 @@ export class ChatStore {
   /**
    * Foreground delta recovery: pulls missed messages using ?after=<lastServerMessageId>.
    */
-  public async catchUpConversation(conversationId: string): Promise<void> {
+  public async catchUpConversation(conversationId: string, notifyNewAssistant: boolean = false): Promise<void> {
     if (conversationId.length === 0) {
       return;
     }
@@ -284,9 +284,35 @@ export class ChatStore {
     if (fetched.length === 0) {
       return;
     }
+    let receivedNewAssistant: boolean = false;
     for (let i: number = 0; i < fetched.length; i++) {
-      this.upsertMessage(fetched[i]);
+      const msg: ChatMessage = fetched[i];
+      const existed: boolean = this.hasMessageId(conversationId, msg.id);
+      if (msg.role === 'assistant' && !msg.recalled && !existed) {
+        receivedNewAssistant = true;
+      }
+      this.upsertMessage(msg);
     }
+    if (notifyNewAssistant && receivedNewAssistant) {
+      this.removeStreamingDrafts(conversationId);
+      this.setTyping(false, '');
+      if (this.onReplyOutcomeCb !== null) {
+        this.onReplyOutcomeCb('success');
+      }
+    }
+  }
+
+  public hasMessageId(conversationId: string, messageId: string): boolean {
+    const list: Array<ObservableMessage> | undefined = this.messageCache.get(conversationId);
+    if (list === undefined) {
+      return false;
+    }
+    for (let i: number = list.length - 1; i >= 0; i--) {
+      if (list[i].id === messageId) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public async sendMessage(
@@ -558,20 +584,22 @@ export class ChatStore {
 
   public handleSseMessage(conversationId: string, messageId: string, embedded?: ChatMessage): void {
     if (embedded !== undefined) {
-      const wasActiveReply: boolean = embedded.role === 'assistant' &&
+      const isNewAssistant: boolean = embedded.role === 'assistant' && !embedded.recalled &&
+        !this.hasMessageId(conversationId, embedded.id);
+      const wasActiveReply: boolean = embedded.role === 'assistant' && !embedded.recalled &&
         (this.isAssistantTyping || this.isAssistantStreaming);
       this.removeStreamingDrafts(conversationId);
       this.upsertMessage(embedded);
       if (embedded.role === 'assistant') {
         this.setTyping(false, '');
-        if (wasActiveReply && this.onReplyOutcomeCb !== null) {
+        if ((wasActiveReply || isNewAssistant) && this.onReplyOutcomeCb !== null) {
           this.onReplyOutcomeCb('success');
         }
       }
       return;
     }
     if (conversationId === this.activeConversationId || conversationId === this.sideConversationId) {
-      this.catchUpConversation(conversationId).catch(() => {});
+      this.catchUpConversation(conversationId, true).catch(() => {});
     }
   }
 

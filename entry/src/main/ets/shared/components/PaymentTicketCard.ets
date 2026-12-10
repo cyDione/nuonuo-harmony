@@ -96,6 +96,7 @@ export struct PaymentTicketCard {
         .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .backgroundColor(this.isHighDanger() ? this.theme.dangerSoft : this.theme.brandSoft)
         .borderRadius(NuonuoRadius.PILL)
+        .border({ width: 0.75, color: this.isHighDanger() ? this.theme.dangerBorder : this.theme.brandBorder })
 
         Blank()
 

@@ -1,28 +1,34 @@
 import { common } from '@kit.AbilityKit';
-import { AttachmentItem, MochiStatus, TicketItem } from '../../core/api/Models';
+import { AttachmentItem, TicketItem } from '../../core/api/Models';
 import { ChatStore } from '../../core/store/ChatStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
-import { MochiMascot } from '../../shared/components/MochiMascot';
+import { CHAT_PENDING_MIN_EDGE_PAD_VP } from '../../shared/layout/ChatAttachmentStyle';
+import {
+  CHAT_VOICE_HOLD_THRESHOLD_MS,
+  ChatComposerActionState,
+  resolveChatComposerActionState
+} from '../../shared/layout/ChatChromePolicy';
+import { resolveHdsActionBarBlurStyle } from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
-  NuonuoRadius,
-  NuonuoTheme,
-  NuonuoTypeScale
+  NuonuoTheme
 } from '../../shared/theme/NuonuoTheme';
 import { AttachmentPickerHelper } from './AttachmentPickerHelper';
+import { ChatPendingAttachmentBar } from './ChatPendingAttachmentBar';
 
 const COMPOSER_INPUT_ID: string = 'nuonuo_composer_textarea';
 
 /**
- * Floating pill composer for unfolded chat, side chats, and folded keyboard-focused input.
- * - No standalone voice mic button: long-press the empty input field to trigger API 26
- *   noise-reduced voice recording (/v1/transcribe) with 9-bar coral waveform & slide-up cancel.
+ * Floating pill composer for SideChatPage.
+ * - Explicit Lucide mic voice key when draft & attachments are empty (hold to record, slide up to cancel, release to transcribe & send).
+ * - Switches cleanly to Send ↑ when text or attachments are ready; retains calm Stop ■ while generating.
+ * - Zero Mochi mascot graphics inside the input or recording overlay.
  * - Plus button opens HarmonyOS document/media picker (/v1/uploads).
  */
 @ComponentV2
@@ -44,6 +50,7 @@ export struct ChatComposerBar {
   private mochiHoldStartX: number = 0;
   private mochiHoldStartY: number = 0;
   private mochiHoldTimerId: number = -1;
+  private mochiVoiceTriggered: boolean = false;
   private mountedAtMs: number = 0;
 
   aboutToDisappear(): void {
@@ -82,9 +89,25 @@ export struct ChatComposerBar {
     }
   }
 
+  private isConversationBusy(): boolean {
+    const targetId: string = this.getEffectiveConversationId();
+    return this.chat.isConversationTyping(targetId) ||
+      this.companion.hasRunningTicketForConversation(targetId, this.session.getMainConversationId());
+  }
+
+  private resolveActionState(): ChatComposerActionState {
+    return resolveChatComposerActionState(
+      this.getCurrentText(),
+      this.chat.pendingAttachments.length,
+      this.uploading,
+      this.chat.sendingMessage,
+      this.session.voiceRecording,
+      this.isConversationBusy()
+    );
+  }
+
   private canSend(): boolean {
-    return (this.getCurrentText().trim().length > 0 || this.chat.pendingAttachments.length > 0) &&
-      !this.uploading && !this.chat.sendingMessage;
+    return this.resolveActionState().rightAction === 'send';
   }
 
   private getEffectiveConversationId(): string {
@@ -94,12 +117,7 @@ export struct ChatComposerBar {
   }
 
   private canShowStop(): boolean {
-    if (this.canSend() || this.session.voiceRecording) {
-      return false;
-    }
-    const targetId: string = this.getEffectiveConversationId();
-    return this.chat.isConversationTyping(targetId) ||
-      this.companion.hasRunningTicketForConversation(targetId, this.session.getMainConversationId());
+    return this.resolveActionState().showStop;
   }
 
   private resolvePlaceholder(): string {
@@ -160,6 +178,46 @@ export struct ChatComposerBar {
     }
   }
 
+  private async pickAndUploadMedia(): Promise<void> {
+    if (this.uploading) {
+      return;
+    }
+    this.uploading = true;
+    try {
+      const hostCtx = this.getUIContext().getHostContext();
+      await AttachmentPickerHelper.pickAndUploadMedia(hostCtx, this.conversationId);
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  @Builder
+  private renderAttachMenuRow(iconName: string, title: string) {
+    Row({ space: 10 }) {
+      LucideIcon({ name: iconName, iconSize: 18, tintColor: this.theme.textPrimary })
+      Text(title)
+        .fontFamily(NuonuoFont.SANS)
+        .fontSize(this.theme.fs(15))
+        .fontColor(this.theme.textPrimary)
+    }
+    .padding({ left: 12, right: 18, top: 10, bottom: 10 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private renderAttachMenu() {
+    Menu() {
+      MenuItem(this.renderAttachMenuRow('image', '图片与视频'))
+        .onClick(() => {
+          this.pickAndUploadMedia();
+        })
+      MenuItem(this.renderAttachMenuRow('file_text', '文件'))
+        .onClick(() => {
+          this.pickAndUploadDocument();
+        })
+    }
+  }
+
   private startLongPressVoice(): void {
     if (this.session.voiceRecording || this.session.voiceTranscribing) {
       return;
@@ -174,7 +232,7 @@ export struct ChatComposerBar {
     StoreHub.get().startVoiceRecording(abilityCtx).catch(() => {});
   }
 
-  private handleMochiVoiceTriggerTouch(event: TouchEvent): void {
+  private handleMicVoiceTriggerTouch(event: TouchEvent): void {
     const point: TouchObject | null = event.changedTouches.length > 0
       ? event.changedTouches[0]
       : (event.touches.length > 0 ? event.touches[0] : null);
@@ -183,6 +241,7 @@ export struct ChatComposerBar {
     }
     if (event.type === TouchType.Down) {
       this.clearMochiHoldTimer();
+      this.mochiVoiceTriggered = false;
       if (this.session.voiceRecording || this.session.voiceTranscribing) {
         return;
       }
@@ -190,13 +249,14 @@ export struct ChatComposerBar {
       this.mochiHoldStartY = point.windowY;
       this.mochiHoldTimerId = setTimeout(() => {
         this.mochiHoldTimerId = -1;
+        this.mochiVoiceTriggered = true;
         this.startLongPressVoice();
-      }, 360);
+      }, CHAT_VOICE_HOLD_THRESHOLD_MS);
       return;
     }
     if (event.type === TouchType.Move) {
       const dist: number = Math.hypot(point.windowX - this.mochiHoldStartX, point.windowY - this.mochiHoldStartY);
-      if (dist >= 9) {
+      if (dist >= 16) {
         this.clearMochiHoldTimer();
       }
       return;
@@ -207,21 +267,29 @@ export struct ChatComposerBar {
   }
 
   private handleComposerTouch(event: TouchEvent): void {
+    const point: TouchObject | null = event.touches.length > 0
+      ? event.touches[0]
+      : (event.changedTouches.length > 0 ? event.changedTouches[0] : null);
     if (event.type === TouchType.Down) {
-      this.touchStartY = event.touches.length > 0 ? event.touches[0].windowY : 0;
+      this.touchStartY = point !== null ? point.windowY : 0;
       return;
     }
     if (!this.session.voiceRecording) {
       return;
     }
     if (event.type === TouchType.Move) {
-      const curY: number = event.touches.length > 0 ? event.touches[0].windowY : this.touchStartY;
-      const slideUpPx: number = this.touchStartY - curY;
-      StoreHub.get().setVoiceCancelArmed(slideUpPx > 56);
+      const curY: number = point !== null ? point.windowY : this.touchStartY;
+      const slideUpVp: number = this.touchStartY - curY;
+      const wasArmed: boolean = this.session.voiceCancelArmed;
+      const nextArmed: boolean = slideUpVp > 52;
+      if (!wasArmed && nextArmed) {
+        NuonuoMotion.haptic('warning', this.session.reduceMotion);
+      }
+      StoreHub.get().setVoiceCancelArmed(nextArmed);
       return;
     }
     if (event.type === TouchType.Up) {
-      StoreHub.get().finishVoiceRecordingAndSend(this.conversationId).then((sentText: string) => {
+      StoreHub.get().finishVoiceRecordingAndSend(this.getEffectiveConversationId()).then((sentText: string) => {
         if (sentText.length > 0) {
           this.onSent();
         }
@@ -248,7 +316,7 @@ export struct ChatComposerBar {
   }
 
   build() {
-    Column({ space: 8 }) {
+    Column({ space: 0 }) {
       // Floating voice cancel hint pill while holding input to record
       if (this.session.voiceRecording) {
         Row() {
@@ -268,44 +336,25 @@ export struct ChatComposerBar {
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
+        .margin({ bottom: 8 })
       }
 
-      // Pending attachment chips
+      // Pending attachment chips (shared component with unclipped top/bottom/end shadow clearance)
       if (this.chat.pendingAttachments.length > 0) {
-        Scroll() {
-          Row({ space: 8 }) {
-            ForEach(this.chat.pendingAttachments, (att: AttachmentItem) => {
-              Row({ space: 6 }) {
-                LucideIcon({ name: 'file_text', iconSize: 14, tintColor: this.theme.brand })
-                Text(att.name)
-                  .fontFamily(NuonuoFont.SANS)
-                  .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                  .fontColor(this.theme.textPrimary)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .constraintSize({ maxWidth: 150 })
-                LucideIcon({ name: 'x', iconSize: 13, tintColor: this.theme.textTertiary })
-              }
-              .padding({ left: 10, right: 8, top: 6, bottom: 6 })
-              .backgroundColor(this.theme.card)
-              .borderRadius(NuonuoRadius.PILL)
-              .border({ width: 0.65, color: this.theme.hairline })
-              .onClick(() => {
-                this.chat.removePendingAttachment(att.id, true);
-              })
-            }, (att: AttachmentItem) => att.id)
+        ChatPendingAttachmentBar({
+          items: this.chat.pendingAttachments,
+          stripId: 'nuonuo_side_pending_att_strip',
+          horizontalEdgePadding: CHAT_PENDING_MIN_EDGE_PAD_VP,
+          onRemove: (attachmentId: string) => {
+            this.chat.removePendingAttachment(attachmentId, true);
           }
-          .padding({ left: 4, right: 4 })
-        }
-        .scrollable(ScrollDirection.Horizontal)
-        .scrollBar(BarState.Off)
-        .width('100%')
+        })
       }
 
-      // Sleek 48vp air capsule (plus button + native TextArea + Send/Stop/Mochi long-press voice slot)
+      // Sleek 48vp air capsule (plus button + native TextArea + Send/Stop/Mic long-press voice slot)
       Stack({ alignContent: Alignment.Center }) {
         Row({ space: 6 }) {
-          // Bare plus attachment button (36x36)
+          // Bare plus attachment button (36x36) with native menu choosing Photo/Video vs File
           Stack({ alignContent: Alignment.Center }) {
             LucideIcon({
               name: 'plus',
@@ -318,10 +367,8 @@ export struct ChatComposerBar {
           .borderRadius(18)
           .backgroundColor(Color.Transparent)
           .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-          .accessibilityText('添加附件')
-          .onClick(() => {
-            this.pickAndUploadDocument();
-          })
+          .accessibilityText('添加图片或文件')
+          .bindMenu(this.renderAttachMenu(), { offset: { x: 0, y: -12 } })
 
           // Input area: pure native TextArea (preserves full long-press text selection & paste menu)
           TextArea({
@@ -336,6 +383,7 @@ export struct ChatComposerBar {
             .fontColor(this.theme.textPrimary)
             .placeholderColor(this.session.voiceTranscribing ? this.theme.brand : this.theme.textTertiary)
             .caretColor(this.theme.brand)
+            .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
             .backgroundColor(Color.Transparent)
             .padding({ left: 2, right: 8, top: 7, bottom: 7 })
             .onChange((val: string) => {
@@ -377,7 +425,7 @@ export struct ChatComposerBar {
           .hitTestBehavior(this.canShowStop() ? HitTestMode.Default : HitTestMode.None)
           .animation(NuonuoMotion.activityFlowCurve(this.session.reduceMotion))
 
-          // Right slot: 36x36 coral Send ↑ when text/attachments ready, else 36x36 Mochi (long-press for voice input)
+          // Right slot: 36x36 brand Send ↑ when text/attachments ready, else explicit 36x36 Mic voice key
           Stack({ alignContent: Alignment.Center }) {
             if (this.canSend()) {
               Button({ type: ButtonType.Circle, stateEffect: true }) {
@@ -386,6 +434,7 @@ export struct ChatComposerBar {
               .id('nuonuo_composer_send_btn')
               .width(36)
               .height(36)
+              .responseRegion({ x: -6, y: -6, width: 48, height: 48 })
               .backgroundColor(this.theme.brand)
               .focusOnTouch(false)
               .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
@@ -396,27 +445,38 @@ export struct ChatComposerBar {
               .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
             } else {
               Stack({ alignContent: Alignment.Center }) {
-                MochiMascot({
-                  status: this.session.mochiStatus,
-                  orbSize: 26,
-                  enableGlow: false,
-                  reduceMotion: this.session.reduceMotion
+                LucideIcon({
+                  name: 'mic',
+                  iconSize: 17,
+                  tintColor: this.session.voiceTranscribing ? this.theme.brand : this.theme.textPrimary
                 })
               }
-              .id('nuonuo_composer_mochi_btn')
+              .id('nuonuo_composer_mic_btn')
               .width(36)
               .height(36)
+              .responseRegion({ x: -6, y: -6, width: 48, height: 48 })
               .borderRadius(18)
-              .backgroundColor(this.theme.isDark ? '#12FFFFFF' : '#0A14151A')
-              .accessibilityText(`长按${this.session.getAssistantName()}语音输入`)
+              .backgroundColor(this.session.voiceTranscribing
+                ? this.theme.brandSoft
+                : (this.theme.isDark ? '#1FFFFFFF' : '#1214151A'))
+              .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+              .accessibilityText('按住麦克风说话，上滑取消')
               .onTouch((event: TouchEvent) => {
-                this.handleMochiVoiceTriggerTouch(event);
+                this.handleMicVoiceTriggerTouch(event);
+              })
+              .onClick(() => {
+                if (this.mochiVoiceTriggered || this.session.voiceRecording || this.session.voiceTranscribing) {
+                  this.mochiVoiceTriggered = false;
+                  return;
+                }
+                this.session.showSnack('按住麦克风说话，上滑取消', 'neutral');
               })
               .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
             }
           }
           .width(36)
           .height(36)
+          .responseRegion({ x: -6, y: -6, width: 48, height: 48 })
         }
         .width('100%')
         .alignItems(VerticalAlign.Bottom)
@@ -425,13 +485,17 @@ export struct ChatComposerBar {
 
         if (this.session.voiceRecording) {
           Row({ space: 8 }) {
-            MochiMascot({
-              status: MochiStatus.LISTENING,
-              orbSize: 26,
-              enableGlow: false,
-              reduceMotion: this.session.reduceMotion,
-              voiceLevel: this.session.voiceLevel
-            })
+            Stack({ alignContent: Alignment.Center }) {
+              LucideIcon({
+                name: 'mic',
+                iconSize: 14,
+                tintColor: this.session.voiceCancelArmed ? this.theme.danger : this.theme.brand
+              })
+            }
+            .width(26)
+            .height(26)
+            .borderRadius(13)
+            .backgroundColor(this.session.voiceCancelArmed ? this.theme.dangerSoft : this.theme.brandSoft)
 
             Text(`正在收音 ${this.formatVoiceTimer()}`)
               .fontFamily(NuonuoFont.SANS)
@@ -465,7 +529,8 @@ export struct ChatComposerBar {
       }
       .width('100%')
       .padding({ left: 6, right: 7, top: 6, bottom: 6 })
-      .backgroundColor(this.theme.topBarButtonBg)
+      .backgroundColor(this.theme.glassTint)
+      .backgroundBlurStyle(resolveHdsActionBarBlurStyle(this.session.hdsMaterialTier))
       .borderRadius(24)
       .border({
         width: this.session.voiceRecording ? 1.15 : 0.85,

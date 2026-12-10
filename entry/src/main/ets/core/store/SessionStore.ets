@@ -58,6 +58,7 @@ export class SessionStore {
   @Trace public briefEnabled: boolean = true;
   @Trace public briefWeekdaysOnly: boolean = true;
   @Trace public localPreviewMode: boolean = false;
+  @Trace public hdsMaterialTier: string = 'high'; // 'low' (SMOOTH) | 'medium' (GENTLE) | 'high' (EXQUISITE)
   @Trace public isDarkQuietMode: boolean = false;
   @Trace public palette: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
 
@@ -81,6 +82,8 @@ export class SessionStore {
   private readonly client: NuonuoClient;
   private appContext: common.ApplicationContext | null = null;
   private lastAppliedColorMode: number = -999;
+  private syncingAppColorMode: boolean = false;
+  private pendingRecomputeAfterColorSync: boolean = false;
   private dirtyClientPrefs: Array<string> = [];
   private handMode: string = 'auto';
   private userSplitWidthVp: number = 320;
@@ -101,11 +104,22 @@ export class SessionStore {
     this.client = client;
   }
 
+  public setAppContext(ctx: common.ApplicationContext | null): void {
+    if (this.appContext === ctx) {
+      return;
+    }
+    this.appContext = ctx;
+    this.lastAppliedColorMode = -999;
+    if (this.appContext !== null && this.initialized) {
+      this.syncAppColorMode();
+    }
+  }
+
   public async loadPersistedState(context: common.Context): Promise<void> {
     try {
-      this.appContext = context.getApplicationContext();
+      this.setAppContext(context.getApplicationContext());
     } catch (err) {
-      this.appContext = null;
+      this.setAppContext(null);
     }
     await this.registry.init(context);
     const loadedServers: Array<ServerProfile> = await this.registry.loadServers();
@@ -132,6 +146,9 @@ export class SessionStore {
     this.briefEnabled = prefs.briefEnabled !== false;
     this.briefWeekdaysOnly = prefs.briefWeekdaysOnly !== false;
     this.localPreviewMode = prefs.localPreviewMode === true;
+    this.hdsMaterialTier = (prefs.hdsMaterialTier === 'low' || prefs.hdsMaterialTier === 'medium' || prefs.hdsMaterialTier === 'high')
+      ? prefs.hdsMaterialTier
+      : 'high';
     this.dirtyClientPrefs = prefs.dirtyClientPrefs ? prefs.dirtyClientPrefs.slice() : [];
 
     this.recomputeAssistantName();
@@ -313,31 +330,59 @@ export class SessionStore {
     this.recomputeMochiState();
   }
 
-  public recomputeTheme(): void {
-    let dark: boolean = false;
+  public resolveKeyboardAppearance(): KeyboardAppearance {
+    return this.isDarkQuietMode ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE;
+  }
+
+  private resolveEffectiveDark(): boolean {
     if (this.themeModeOverride === 'dark') {
-      dark = true;
-    } else if (this.themeModeOverride === 'light') {
-      dark = false;
-    } else {
-      dark = WindowUtil.get().isSystemDark || this.isInsideQuietGuardWindow();
+      return true;
     }
+    if (this.themeModeOverride === 'light') {
+      return false;
+    }
+    return WindowUtil.get().isSystemDark || this.isInsideQuietGuardWindow();
+  }
+
+  public recomputeTheme(): void {
+    if (this.syncingAppColorMode) {
+      this.pendingRecomputeAfterColorSync = true;
+      return;
+    }
+    const dark: boolean = this.resolveEffectiveDark();
     this.isDarkQuietMode = dark;
     this.palette = NuonuoTheme.resolve(dark, this.activeAccent, this.fontScaleStep);
     WindowUtil.get().syncSystemBarStyle(dark);
-    if (this.appContext !== null) {
-      let targetMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
-      if (this.themeModeOverride === 'dark' || (this.themeModeOverride === 'auto' && this.isInsideQuietGuardWindow())) {
-        targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
-      } else if (this.themeModeOverride === 'light') {
-        targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+    this.syncAppColorMode();
+  }
+
+  private syncAppColorMode(): void {
+    if (this.appContext === null || this.syncingAppColorMode) {
+      return;
+    }
+    let targetMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+    if (this.themeModeOverride === 'dark' || (this.themeModeOverride === 'auto' && this.isInsideQuietGuardWindow())) {
+      targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    } else if (this.themeModeOverride === 'light') {
+      targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+    }
+    const targetValue: number = targetMode as number;
+    if (this.lastAppliedColorMode !== targetValue) {
+      const prevMode: number = this.lastAppliedColorMode;
+      this.lastAppliedColorMode = targetValue;
+      this.syncingAppColorMode = true;
+      this.pendingRecomputeAfterColorSync = false;
+      try {
+        this.appContext.setColorMode(targetMode);
+      } catch (err) {
+        this.lastAppliedColorMode = prevMode;
+      } finally {
+        this.syncingAppColorMode = false;
       }
-      if (this.lastAppliedColorMode !== (targetMode as number)) {
-        this.lastAppliedColorMode = targetMode as number;
-        try {
-          this.appContext.setColorMode(targetMode);
-        } catch (err) {
-          // ignore if colorMode unavailable
+      if (this.pendingRecomputeAfterColorSync) {
+        this.pendingRecomputeAfterColorSync = false;
+        if (this.resolveEffectiveDark() !== this.isDarkQuietMode) {
+          this.recomputeTheme();
         }
       }
     }
@@ -403,6 +448,15 @@ export class SessionStore {
 
   public async setLocalPreviewMode(enabled: boolean): Promise<void> {
     this.localPreviewMode = enabled;
+    await this.persistUiPrefs();
+  }
+
+  public async setHdsMaterialTier(tier: string): Promise<void> {
+    const normalized: string = (tier === 'low' || tier === 'medium' || tier === 'high') ? tier : 'high';
+    if (this.hdsMaterialTier === normalized) {
+      return;
+    }
+    this.hdsMaterialTier = normalized;
     await this.persistUiPrefs();
   }
 
@@ -686,6 +740,7 @@ export class SessionStore {
       briefEnabled: this.briefEnabled,
       briefWeekdaysOnly: this.briefWeekdaysOnly,
       localPreviewMode: this.localPreviewMode,
+      hdsMaterialTier: this.hdsMaterialTier,
       dirtyClientPrefs: this.dirtyClientPrefs.slice()
     };
     await this.registry.saveUiPrefs(prefs);

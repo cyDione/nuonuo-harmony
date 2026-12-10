@@ -108,6 +108,9 @@ export struct MemoriesPage {
                 .fontColor(this.theme.textPrimary)
                 .placeholderColor(this.theme.textTertiary)
                 .backgroundColor(Color.Transparent)
+                .keyboardAppearance(this.theme.isDark
+                  ? KeyboardAppearance.DARK_IMMERSIVE
+                  : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .onChange((v: string) => {
                   this.searchText = v;
                 })
@@ -138,10 +141,15 @@ export struct MemoriesPage {
                 ForEach(MEMORY_CATEGORIES.slice(1), (cat: MemoryCategoryDef) => {
                   Text(cat.label)
                     .fontSize(this.theme.fs(12))
-                    .fontColor(this.newMemoryKind === cat.key ? this.theme.onBrand : this.theme.textSecondary)
+                    .fontWeight(this.newMemoryKind === cat.key ? FontWeight.Medium : FontWeight.Normal)
+                    .fontColor(this.newMemoryKind === cat.key ? this.theme.textPrimary : this.theme.textSecondary)
                     .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                    .backgroundColor(this.newMemoryKind === cat.key ? this.theme.brand : this.theme.subtle)
+                    .backgroundColor(this.newMemoryKind === cat.key ? this.theme.activeNeutralBg : this.theme.subtle)
                     .borderRadius(NuonuoRadius.PILL)
+                    .border({
+                      width: this.newMemoryKind === cat.key ? 1.2 : 0.85,
+                      color: this.newMemoryKind === cat.key ? this.theme.borderStrong : this.theme.hairline
+                    })
                     .onClick(() => {
                       this.newMemoryKind = cat.key;
                     })
@@ -152,8 +160,13 @@ export struct MemoriesPage {
                 .height(46)
                 .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                 .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textTertiary)
                 .backgroundColor(this.theme.subtle)
+                .keyboardAppearance(this.theme.isDark
+                  ? KeyboardAppearance.DARK_IMMERSIVE
+                  : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .borderRadius(NuonuoRadius.SM)
+                .border({ width: 0.85, color: this.theme.hairline })
                 .onChange((v: string) => {
                   this.newMemoryText = v;
                 })
@@ -162,8 +175,18 @@ export struct MemoriesPage {
                 .type(ButtonType.Capsule)
                 .width('100%')
                 .height(42)
-                .fontColor(this.theme.onBrand)
-                .backgroundColor(this.theme.brand)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.newMemoryText.trim().length > 0 ? this.theme.onBrand : this.theme.textTertiary)
+                .backgroundColor(this.newMemoryText.trim().length > 0 ? this.theme.brand : this.theme.subtle)
+                .border({
+                  width: this.newMemoryText.trim().length > 0 ? 0 : 0.85,
+                  color: this.theme.hairline
+                })
+                .opacity(1)
+                .stateStyles({
+                  normal: { .opacity(1) },
+                  disabled: { .opacity(1) }
+                })
                 .enabled(this.newMemoryText.trim().length > 0)
                 .onClick(() => {
                   this.submitNewMemory();
@@ -183,10 +206,14 @@ export struct MemoriesPage {
                 Text(cat.label)
                   .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                   .fontWeight(this.selectedKind === cat.key ? FontWeight.Medium : FontWeight.Normal)
-                  .fontColor(this.selectedKind === cat.key ? this.theme.onBrand : this.theme.textSecondary)
+                  .fontColor(this.selectedKind === cat.key ? this.theme.textPrimary : this.theme.textSecondary)
                   .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-                  .backgroundColor(this.selectedKind === cat.key ? this.theme.brand : this.theme.subtle)
+                  .backgroundColor(this.selectedKind === cat.key ? this.theme.activeNeutralBg : this.theme.subtle)
                   .borderRadius(NuonuoRadius.PILL)
+                  .border({
+                    width: this.selectedKind === cat.key ? 1.2 : 0.85,
+                    color: this.selectedKind === cat.key ? this.theme.borderStrong : this.theme.hairline
+                  })
                   .onClick(() => {
                     this.selectedKind = cat.key;
                   })
@@ -263,9 +290,9 @@ export struct MemoriesPage {
                 Column({ space: 4 }) {
                   Text(this.kindBadgeLabel(mem.kind))
                     .fontSize(this.theme.fs(11))
-                    .fontColor(this.theme.brand)
+                    .fontColor(this.theme.textSecondary)
                     .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                    .backgroundColor(this.theme.brandSoft)
+                    .backgroundColor(this.theme.subtle)
                     .borderRadius(NuonuoRadius.PILL)
 
                   Text(mem.text)

@@ -1,4 +1,4 @@
-import { ContainerReader, Size } from '@kit.ArkUI';
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   NuonuoSurface,
   SurfaceActionItem,
@@ -31,7 +31,7 @@ import { LucideIcon } from './LucideIcon';
 /**
  * Nuonuo Surface v1 (A2UI v1.0 wire-compatible) generative UI card renderer.
  * Supports all 14 standard components with deterministic zero-eval expression binding
- * and API 26 ContainerReader responsive layout.
+ * and adaptive bounded card width.
  */
 @ComponentV2
 export struct SurfaceCard {
@@ -42,8 +42,7 @@ export struct SurfaceCard {
   @Event onSubmitAction: (surfaceId: string, actionId: string, values: SurfaceDataMap) => void = () => {};
 
   @Local private dataModel: SurfaceDataMap = {};
-  @Local private containerSize: Size = { width: 340, height: 0 };
-  @Local private widthBp: WidthBreakpoint = WidthBreakpoint.WIDTH_SM;
+  @Local private containerWidth: number = 340;
   private boundSurfaceId: string = '';
 
   aboutToAppear(): void {
@@ -73,7 +72,24 @@ export struct SurfaceCard {
   }
 
   private isWideContainer(): boolean {
-    return this.widthBp >= WidthBreakpoint.WIDTH_MD || this.containerSize.width >= 480;
+    return this.containerWidth >= 420;
+  }
+
+  private resolveRowGap(gap?: string): number {
+    if (gap === 'sm') {
+      return NuonuoSpace.SM;
+    }
+    if (gap === 'lg') {
+      return NuonuoSpace.BASE;
+    }
+    return NuonuoSpace.MD;
+  }
+
+  private resolveRowJustify(align?: string): FlexAlign {
+    if (align === 'between' || align === 'space-between') {
+      return FlexAlign.SpaceBetween;
+    }
+    return FlexAlign.Start;
   }
 
   private findNode(nodeId: string): SurfaceComponentNode | null {
@@ -108,6 +124,15 @@ export struct SurfaceCard {
     if (t === 'danger' || t === 'error') return this.theme.dangerSoft;
     if (t === 'accent' || t === 'brand') return this.theme.brandSoft;
     return this.theme.subtle;
+  }
+
+  private resolveToneBorder(tone?: string): string {
+    const t: string = (tone ?? '').toLowerCase();
+    if (t === 'success' || t === 'positive') return this.theme.successBorder;
+    if (t === 'warning' || t === 'warn') return this.theme.warningBorder;
+    if (t === 'danger' || t === 'error') return this.theme.dangerBorder;
+    if (t === 'accent' || t === 'brand') return this.theme.brandBorder;
+    return this.theme.hairline;
   }
 
   private isChoiceSelected(bindPath: string, optionValue: string, multiple: boolean): boolean {
@@ -219,6 +244,7 @@ export struct SurfaceCard {
                 .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                 .backgroundColor(this.resolveToneSoftBg(node.tone || 'accent'))
                 .borderRadius(NuonuoRadius.PILL)
+                .border({ width: 0.75, color: this.resolveToneBorder(node.tone || 'accent') })
             }
           }
           .width('100%')
@@ -245,7 +271,7 @@ export struct SurfaceCard {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-    } else if (node.component === 'Stack') {
+    } else if (node.component === 'Stack' || node.component === 'Column') {
       Column({ space: node.gap === 'lg' ? NuonuoSpace.BASE : (node.gap === 'sm' ? 6 : NuonuoSpace.MD) }) {
         this.renderChildren(node.children);
       }
@@ -254,9 +280,13 @@ export struct SurfaceCard {
     } else if (node.component === 'Row') {
       Flex({
         direction: FlexDirection.Row,
-        wrap: node.wrap === true || !this.isWideContainer() ? FlexWrap.Wrap : FlexWrap.NoWrap,
-        justifyContent: FlexAlign.SpaceBetween,
-        alignItems: ItemAlign.Center
+        wrap: node.wrap === false && this.isWideContainer() ? FlexWrap.NoWrap : FlexWrap.Wrap,
+        justifyContent: this.resolveRowJustify(node.align),
+        alignItems: node.align === 'start' ? ItemAlign.Start : ItemAlign.Center,
+        space: {
+          main: LengthMetrics.vp(this.resolveRowGap(node.gap)),
+          cross: LengthMetrics.vp(NuonuoSpace.SM)
+        }
       }) {
         this.renderChildren(node.children);
       }
@@ -278,6 +308,7 @@ export struct SurfaceCard {
         .padding({ left: 10, right: 10, top: 4, bottom: 4 })
         .backgroundColor(this.resolveToneSoftBg(node.tone || 'accent'))
         .borderRadius(NuonuoRadius.PILL)
+        .border({ width: 0.75, color: this.resolveToneBorder(node.tone || 'accent') })
     } else if (node.component === 'Divider') {
       Row()
         .width('100%')
@@ -306,7 +337,6 @@ export struct SurfaceCard {
       .backgroundColor(this.theme.subtle)
       .borderRadius(NuonuoRadius.SM)
       .alignItems(HorizontalAlign.Start)
-      .margin({ bottom: 6 })
     } else if (node.component === 'KeyValue') {
       Row({ space: NuonuoSpace.SM }) {
         Text(this.evalText(node.label))
@@ -392,7 +422,10 @@ export struct SurfaceCard {
           .width('100%')
           .alignItems(VerticalAlign.Top)
           .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .backgroundColor(item.highlight === true ? this.theme.brandSoft : this.theme.subtle)
+          .backgroundColor(item.highlight === true ? this.theme.activeNeutralBg : this.theme.subtle)
+          .border(item.highlight === true
+            ? { width: 0.85, color: this.theme.borderStrong }
+            : { width: 0, color: Color.Transparent })
           .borderRadius(NuonuoRadius.SM)
         }, (item: SurfaceTimelineItem, idx: number) => `${idx}_${item.time}_${item.title}`)
       }
@@ -492,9 +525,15 @@ export struct SurfaceCard {
           .width('100%')
           .padding({ left: NuonuoSpace.MD, right: NuonuoSpace.MD, top: 10, bottom: 10 })
           .backgroundColor(this.isChoiceSelected(node.bind as string, opt.value, node.multiple === true)
-            ? this.theme.brandSoft
+            ? this.theme.activeNeutralBg
             : this.theme.subtle)
           .borderRadius(NuonuoRadius.SM)
+          .border({
+            width: this.isChoiceSelected(node.bind as string, opt.value, node.multiple === true) ? 1.15 : 0.85,
+            color: this.isChoiceSelected(node.bind as string, opt.value, node.multiple === true)
+              ? this.theme.borderStrong
+              : this.theme.hairline
+          })
           .animation(NuonuoMotion.colorAnimation(this.reduceMotion))
           .clickEffect(NuonuoMotion.clickCard(this.reduceMotion))
           .onClick(() => {
@@ -567,7 +606,7 @@ export struct SurfaceCard {
         step: node.step ?? 1
       })
         .selectedColor(this.theme.brand)
-        .trackColor(this.theme.subtle)
+        .trackColor(this.theme.controlTrack)
         .enabled(!this.isSubmitted() && this.surface.interactive)
         .onChange((val: number) => {
           if (node.bind) {
@@ -594,8 +633,11 @@ export struct SurfaceCard {
         .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
         .fontColor(this.theme.textPrimary)
         .placeholderColor(this.theme.textTertiary)
+        .caretColor(this.theme.brand)
+        .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
         .backgroundColor(this.theme.subtle)
         .borderRadius(NuonuoRadius.SM)
+        .border({ width: 0.85, color: this.theme.hairline })
         .height(44)
         .enabled(!this.isSubmitted() && this.surface.interactive)
         .onChange((val: string) => {
@@ -619,8 +661,16 @@ export struct SurfaceCard {
             .layoutWeight(act.style === 'primary' ? 1.3 : 1)
             .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
             .fontWeight(FontWeight.Medium)
-            .fontColor(act.style === 'primary' ? this.theme.onBrand : this.theme.textPrimary)
-            .backgroundColor(act.style === 'primary' ? this.theme.brand : this.theme.subtle)
+            .fontColor(this.submitting
+              ? this.theme.textTertiary
+              : (act.style === 'primary' ? this.theme.onBrand : this.theme.textPrimary))
+            .backgroundColor(this.submitting
+              ? this.theme.subtle
+              : (act.style === 'primary' ? this.theme.brand : this.theme.activeNeutralBg))
+            .border({
+              width: (act.style === 'primary' && !this.submitting) ? 0 : 0.85,
+              color: this.submitting ? this.theme.hairline : this.theme.borderStrong
+            })
             .enabled(!this.submitting)
             .clickEffect(NuonuoMotion.clickButton(this.reduceMotion))
             .onClick(() => {
@@ -634,22 +684,23 @@ export struct SurfaceCard {
   }
 
   build() {
-    Column() {
-      ContainerReader({
-        size: this.containerSize!!,
-        widthBreakpoint: this.widthBp!!
-      }) {
-        Column() {
-          this.renderNodeById(this.surface.root);
-        }
-        .width('100%')
+    if (this.findNode(this.surface.root) !== null) {
+      Column() {
+        this.renderNodeById(this.surface.root);
       }
       .width('100%')
+      .constraintSize({ minWidth: 220, maxWidth: 460 })
+      .alignItems(HorizontalAlign.Start)
+      .padding(NuonuoSpace.BASE)
+      .backgroundColor(this.theme.card)
+      .borderRadius(NuonuoRadius.LG)
+      .border({ width: 0.65, color: this.theme.hairline })
+      .onAreaChange((_oldVal: Area, newVal: Area) => {
+        const w: number = Number(newVal.width);
+        if (Number.isFinite(w) && w > 0) {
+          this.containerWidth = w;
+        }
+      })
     }
-    .width('100%')
-    .padding(NuonuoSpace.BASE)
-    .backgroundColor(this.theme.card)
-    .borderRadius(NuonuoRadius.LG)
-    .border({ width: 0.65, color: this.theme.hairline })
   }
 }

@@ -4,13 +4,16 @@ import { ChatStore } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
+import { buildHdsCapsuleMaterial, isNativeImmersiveMaterialSupported } from '../../shared/theme/HdsThemeHelper';
 import {
+  ChatSidebarColorStyle,
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
   NuonuoSpace,
   NuonuoTheme,
-  NuonuoTypeScale
+  NuonuoTypeScale,
+  resolveChatSidebarColors
 } from '../../shared/theme/NuonuoTheme';
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 
@@ -94,6 +97,52 @@ export struct ThreadQuickList {
     return '';
   }
 
+  private resolveSidebarColors(): ChatSidebarColorStyle {
+    return resolveChatSidebarColors(this.theme);
+  }
+
+  private resolveRowTitleColor(isActive: boolean): string {
+    if (this.embeddedSidebar) {
+      const style: ChatSidebarColorStyle = this.resolveSidebarColors();
+      return isActive ? style.activeTitleColor : style.inactiveTitleColor;
+    }
+    return isActive ? this.theme.textPrimary : this.theme.textSecondary;
+  }
+
+  private resolveRowMetaColor(): string {
+    if (this.embeddedSidebar) {
+      return this.resolveSidebarColors().metaColor;
+    }
+    return this.theme.textTertiary;
+  }
+
+  private resolveRowBackgroundColor(isActive: boolean): ResourceColor {
+    if (!isActive) {
+      return Color.Transparent;
+    }
+    if (this.embeddedSidebar) {
+      return this.resolveSidebarColors().activeRowBg;
+    }
+    return this.theme.isDark ? '#2EFFFFFF' : '#B8FFFFFF';
+  }
+
+  private resolveRowBorderColor(isActive: boolean): ResourceColor {
+    if (!isActive) {
+      return Color.Transparent;
+    }
+    if (this.embeddedSidebar) {
+      return this.resolveSidebarColors().activeRowBorder;
+    }
+    return this.theme.isDark ? this.theme.borderStrong : this.theme.hairline;
+  }
+
+  private resolveHeaderButtonBorderColor(): string {
+    if (this.embeddedSidebar) {
+      return this.resolveSidebarColors().activeRowBorder;
+    }
+    return this.theme.hairline;
+  }
+
   @Builder
   private renderThreadRow(
     title: string,
@@ -105,7 +154,7 @@ export struct ThreadQuickList {
   ) {
     Column({ space: 4 }) {
       Row({ space: 6 }) {
-        if (isMain && !this.embeddedSidebar) {
+        if ((isMain && !this.embeddedSidebar) || (isActive && this.embeddedSidebar)) {
           Circle()
             .width(6)
             .height(6)
@@ -115,7 +164,7 @@ export struct ThreadQuickList {
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
           .fontWeight(isActive ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(isActive ? this.theme.textPrimary : this.theme.textSecondary)
+          .fontColor(this.resolveRowTitleColor(isActive))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
@@ -124,7 +173,7 @@ export struct ThreadQuickList {
           Text(timeLabel)
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(11))
-            .fontColor(this.theme.textTertiary)
+            .fontColor(this.resolveRowMetaColor())
             .fontFeature(NuonuoFont.TABULAR_NUMS)
             .maxLines(1)
         }
@@ -136,7 +185,7 @@ export struct ThreadQuickList {
         Text(preview)
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(12))
-          .fontColor(this.theme.textTertiary)
+          .fontColor(this.resolveRowMetaColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
@@ -145,13 +194,15 @@ export struct ThreadQuickList {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 13, right: 13, top: 10, bottom: 10 })
-    .backgroundColor(isActive ? this.theme.card : Color.Transparent)
+    .backgroundColor(this.resolveRowBackgroundColor(isActive))
     .borderRadius(14)
     .border({
-      width: isActive ? 0.85 : 0,
-      color: isActive ? this.theme.hairline : Color.Transparent
+      width: isActive ? 1 : 0,
+      color: this.resolveRowBorderColor(isActive)
     })
-    .shadow(isActive ? this.theme.cardShadow() : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 })
+    .shadow(isActive && this.embeddedSidebar
+      ? this.theme.cardShadow()
+      : { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 })
     .onClick(() => {
       onTap();
     })
@@ -169,21 +220,39 @@ export struct ThreadQuickList {
 
           Blank()
 
-          // Figma v27 clean 32x32 circular white-bordered "+" button
-          Stack({ alignContent: Alignment.Center }) {
-            LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
+          // Clean circular "+" button — native HDS capsule inside translucent sheet
+          if (!this.embeddedSidebar && isNativeImmersiveMaterialSupported()) {
+            Stack({ alignContent: Alignment.Center }) {
+              LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
+            }
+            .width(34)
+            .height(34)
+            .borderRadius(17)
+            .systemMaterial(buildHdsCapsuleMaterial(this.session.hdsMaterialTier, this.theme.isDark))
+            .enabled(!this.creating)
+            .accessibilityText('新建侧聊')
+            .onClick(() => {
+              this.createAndOpenSideChat();
+              this.onCreateSide();
+            })
+          } else {
+            Stack({ alignContent: Alignment.Center }) {
+              LucideIcon({ name: 'plus', iconSize: 16, tintColor: this.theme.textPrimary })
+            }
+            .width(32)
+            .height(32)
+            .borderRadius(16)
+            .backgroundColor(this.embeddedSidebar
+              ? this.resolveSidebarColors().activeRowBg
+              : (this.theme.isDark ? '#26FFFFFF' : '#B8FFFFFF'))
+            .border({ width: 0.85, color: this.resolveHeaderButtonBorderColor() })
+            .enabled(!this.creating)
+            .accessibilityText('新建侧聊')
+            .onClick(() => {
+              this.createAndOpenSideChat();
+              this.onCreateSide();
+            })
           }
-          .width(32)
-          .height(32)
-          .borderRadius(16)
-          .backgroundColor(this.theme.card)
-          .border({ width: 0.85, color: this.theme.hairline })
-          .enabled(!this.creating)
-          .accessibilityText('新建侧聊')
-          .onClick(() => {
-            this.createAndOpenSideChat();
-            this.onCreateSide();
-          })
         }
         .width('100%')
         .padding({ left: 16, right: 16, top: this.embeddedSidebar ? 8 : 10, bottom: 2 })

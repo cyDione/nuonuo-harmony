@@ -22,12 +22,18 @@ export function resolveLucideResource(name: string): Resource {
     case 'copy': return $r('app.media.ic_lucide_copy');
     case 'eye': return $r('app.media.ic_lucide_eye');
     case 'file_text': return $r('app.media.ic_lucide_file_text');
+    case 'film': return $r('app.media.ic_lucide_film');
     case 'globe': return $r('app.media.ic_lucide_globe');
+    case 'image': return $r('app.media.ic_lucide_image');
+    case 'info': return $r('app.media.ic_lucide_info');
     case 'message_circle': return $r('app.media.ic_lucide_message_circle');
+    case 'messages_square': return $r('app.media.ic_lucide_messages_square');
     case 'mic': return $r('app.media.ic_lucide_mic');
+    case 'music': return $r('app.media.ic_lucide_music');
     case 'palette': return $r('app.media.ic_lucide_palette');
     case 'paperclip': return $r('app.media.ic_lucide_paperclip');
     case 'pause': return $r('app.media.ic_lucide_pause');
+    case 'play': return $r('app.media.ic_lucide_play');
     case 'plus': return $r('app.media.ic_lucide_plus');
     case 'refresh_cw': return $r('app.media.ic_lucide_refresh_cw');
     case 'scan_line': return $r('app.media.ic_lucide_scan_line');

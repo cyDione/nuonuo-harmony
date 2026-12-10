@@ -117,6 +117,10 @@ export struct MoodDetailPage {
     }
   }
 
+  private canSave(): boolean {
+    return !this.saving && this.session.authenticated;
+  }
+
   private roleLabel(code: string): string {
     if (code === 'life') return '生活陪伴';
     if (code === 'work') return '工作协理';
@@ -147,7 +151,7 @@ export struct MoodDetailPage {
         step: 5
       })
         .selectedColor(this.theme.brand)
-        .trackColor(this.theme.subtle)
+        .trackColor(this.theme.controlTrack)
         .onChange((raw: number) => {
           onChange(raw / 100);
         })
@@ -192,8 +196,8 @@ export struct MoodDetailPage {
           // Persona settings
           Column({ space: NuonuoSpace.MD }) {
             Text('身份与性格')
-              .fontFamily(NuonuoFont.SERIF)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.SECTION_TITLE))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
 
@@ -201,8 +205,13 @@ export struct MoodDetailPage {
               .height(46)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.subtle)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
               .borderRadius(NuonuoRadius.SM)
+              .border({ width: 0.85, color: this.theme.hairline })
               .onChange((v: string) => {
                 this.nameDraft = v;
               })
@@ -211,10 +220,15 @@ export struct MoodDetailPage {
               ForEach(['all', 'life', 'work', 'study'], (roleCode: string) => {
                 Text(this.roleLabel(roleCode))
                   .fontSize(this.theme.fs(12))
-                  .fontColor(this.roleDraft === roleCode ? this.theme.onBrand : this.theme.textSecondary)
+                  .fontWeight(this.roleDraft === roleCode ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.roleDraft === roleCode ? this.theme.textPrimary : this.theme.textSecondary)
                   .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-                  .backgroundColor(this.roleDraft === roleCode ? this.theme.brand : this.theme.subtle)
+                  .backgroundColor(this.roleDraft === roleCode ? this.theme.activeNeutralBg : this.theme.subtle)
                   .borderRadius(NuonuoRadius.PILL)
+                  .border({
+                    width: this.roleDraft === roleCode ? 1.2 : 0.85,
+                    color: this.roleDraft === roleCode ? this.theme.borderStrong : this.theme.hairline
+                  })
                   .onClick(() => {
                     this.roleDraft = roleCode;
                   })
@@ -229,8 +243,13 @@ export struct MoodDetailPage {
               .height(88)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.subtle)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
               .borderRadius(NuonuoRadius.SM)
+              .border({ width: 0.85, color: this.theme.hairline })
               .onChange((v: string) => {
                 this.personalityDraft = v;
               })
@@ -239,9 +258,19 @@ export struct MoodDetailPage {
               .type(ButtonType.Capsule)
               .width('100%')
               .height(46)
-              .fontColor(this.theme.onBrand)
-              .backgroundColor(this.theme.brand)
-              .enabled(!this.saving && this.session.authenticated)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.canSave() ? this.theme.onBrand : this.theme.textTertiary)
+              .backgroundColor(this.canSave() ? this.theme.brand : this.theme.subtle)
+              .border({
+                width: this.canSave() ? 0 : 0.85,
+                color: this.theme.hairline
+              })
+              .opacity(1)
+              .stateStyles({
+                normal: { .opacity(1) },
+                disabled: { .opacity(1) }
+              })
+              .enabled(this.canSave())
               .onClick(() => {
                 this.savePersona();
               })
@@ -257,8 +286,8 @@ export struct MoodDetailPage {
           Column({ space: NuonuoSpace.MD }) {
             Row() {
               Text('心境维度')
-                .fontFamily(NuonuoFont.SERIF)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.SECTION_TITLE))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
               Blank()
@@ -285,10 +314,20 @@ export struct MoodDetailPage {
             Button('应用心境微调')
               .type(ButtonType.Capsule)
               .width('100%')
-              .height(44)
-              .fontColor(this.theme.brand)
-              .backgroundColor(this.theme.brandSoft)
-              .enabled(!this.saving && this.session.authenticated)
+              .height(46)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.canSave() ? this.theme.onBrand : this.theme.textTertiary)
+              .backgroundColor(this.canSave() ? this.theme.brand : this.theme.subtle)
+              .border({
+                width: this.canSave() ? 0 : 0.85,
+                color: this.theme.hairline
+              })
+              .opacity(1)
+              .stateStyles({
+                normal: { .opacity(1) },
+                disabled: { .opacity(1) }
+              })
+              .enabled(this.canSave())
               .onClick(() => {
                 this.saveMoodValues();
               })
@@ -304,8 +343,8 @@ export struct MoodDetailPage {
           if (this.companion.mood !== null && this.companion.mood.diary.length > 0) {
             Column({ space: NuonuoSpace.SM }) {
               Text('心境日记')
-                .fontFamily(NuonuoFont.SERIF)
-                .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.SECTION_TITLE))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
 
@@ -351,8 +390,8 @@ export struct MoodDetailPage {
           // Long-term guidelines
           Column({ space: NuonuoSpace.MD }) {
             Text('长期准则')
-              .fontFamily(NuonuoFont.SERIF)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.SECTION_TITLE))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.theme.textPrimary)
 
@@ -360,8 +399,13 @@ export struct MoodDetailPage {
               .height(140)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
               .backgroundColor(this.theme.subtle)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
               .borderRadius(NuonuoRadius.SM)
+              .border({ width: 0.85, color: this.theme.hairline })
               .onChange((v: string) => {
                 this.soulDraft = v;
               })
@@ -369,10 +413,20 @@ export struct MoodDetailPage {
             Button('保存准则')
               .type(ButtonType.Capsule)
               .width('100%')
-              .height(44)
-              .fontColor(this.theme.textPrimary)
-              .backgroundColor(this.theme.subtle)
-              .enabled(!this.saving && this.session.authenticated)
+              .height(46)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.canSave() ? this.theme.onBrand : this.theme.textTertiary)
+              .backgroundColor(this.canSave() ? this.theme.brand : this.theme.subtle)
+              .border({
+                width: this.canSave() ? 0 : 0.85,
+                color: this.theme.hairline
+              })
+              .opacity(1)
+              .stateStyles({
+                normal: { .opacity(1) },
+                disabled: { .opacity(1) }
+              })
+              .enabled(this.canSave())
               .onClick(() => {
                 this.saveSoulInstructions();
               })

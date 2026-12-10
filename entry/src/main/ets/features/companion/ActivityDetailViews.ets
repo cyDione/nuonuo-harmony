@@ -19,8 +19,11 @@ import {
   SmoothCrossfadeText,
   VerticalToolReel
 } from '../../shared/components/ActivityLivePrimitives';
+import { BrowserHandoffCard } from '../../shared/components/BrowserHandoffCard';
 import { LiveIndeterminateBar, LivePulseDot } from '../../shared/components/LiveIndeterminateBar';
 import { LucideIcon } from '../../shared/components/LucideIcon';
+import { BrowserTakeoverLaunchSpec } from './BrowserPaneView';
+import { BrowserWatchCard } from './BrowserWatchCard';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
@@ -244,6 +247,7 @@ export struct ActivityDetailPage {
   @Require @Param ticketId: string;
   @Event onSelectStep: (ticketId: string, step: TimelineStepItem) => void = () => {};
   @Event onOpenArtifact: (artifactId: string, title: string) => void = () => {};
+  @Event onOpenBrowser: (spec: BrowserTakeoverLaunchSpec) => void = () => {};
 
   @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private session: SessionStore = StoreHub.get().session;
@@ -899,10 +903,45 @@ export struct ActivityDetailPage {
         .backgroundColor(this.theme.card)
         .borderRadius(NuonuoRadius.LG)
         .border({
-          width: this.uiIsRunning ? 1 : 0.65,
-          color: this.uiIsRunning ? this.theme.brandSoft : this.theme.hairline
+          width: this.uiIsRunning ? 1.1 : 0.75,
+          color: this.uiIsRunning ? this.theme.brandBorder : this.theme.hairline
         })
         .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+
+        // Task-initiated Browser Handoff Banner ("需要你在浏览器里操作一下")
+        if (this.currentDetail.ticket.attention !== undefined &&
+          this.currentDetail.ticket.attention !== null &&
+          this.currentDetail.ticket.attention.kind === 'handoff') {
+          BrowserHandoffCard({
+            ticket: this.currentDetail.ticket,
+            onOpenBrowser: (t: TicketItem) => {
+              this.onOpenBrowser({
+                targetKey: '',
+                ticketId: t.id,
+                reason: t.attention !== undefined && t.attention !== null ? t.attention.question : ''
+              });
+            }
+          })
+            .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+        }
+
+        // Read-only Task Browser Watch ("看它的浏览器")
+        if (this.currentDetail.browser || this.uiIsRunning) {
+          BrowserWatchCard({
+            ticketId: this.ticketId,
+            ticketRunning: this.uiIsRunning,
+            onTakeover: () => {
+              const reason: string = this.currentDetail?.ticket.attention?.kind === 'handoff'
+                ? (this.currentDetail.ticket.attention.question ?? '')
+                : '';
+              this.onOpenBrowser({
+                targetKey: '',
+                ticketId: this.ticketId,
+                reason: reason
+              });
+            }
+          })
+        }
 
         // 2. Chronological Downward-Extending Execution Trace Card
         Column({ space: NuonuoSpace.MD }) {

@@ -1,228 +1,143 @@
 import { SelectionContainer, SelectionContainerAttribute } from '@kit.ArkUI';
 import {
+  BULLET_SHRINK_GAP,
+  buildMarkdownBlockKey,
+  buildTableCellKey,
+  buildTableRowKey,
+  CODE_BLOCK_BORDER_W,
+  CODE_BLOCK_INSET_H,
+  CODE_BLOCK_PAD_H,
+  computeInnerBlockMaxWidth,
+  DEFAULT_MARKDOWN_TABLE_LAYOUT,
+  MarkdownBlock,
+  MarkdownTableLayout,
+  parseMarkdownBlocks,
+  QUOTE_BLOCK_BORDER_LEFT,
+  QUOTE_BLOCK_INSET_H,
+  QUOTE_BLOCK_PAD_LEFT,
+  resolveBulletMarkerWidth,
+  resolveEffectiveFontSizeVp,
+  resolveMarkdownTableLayout,
+  TABLE_CELL_BORDER_W,
+  TABLE_OUTER_BORDER_W,
+  TABLE_TWO_COL_FIRST_WEIGHT,
+  TABLE_TWO_COL_SECOND_WEIGHT
+} from '../layout/MarkdownBubbleLayout';
+import {
+  MarkdownBubbleColorStyle,
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
   NuonuoRadius,
   NuonuoSpace,
   NuonuoTheme,
-  NuonuoTypeScale
+  NuonuoTypeScale,
+  resolveMarkdownBubbleColors
 } from '../theme/NuonuoTheme';
-
-interface MarkdownBlock {
-  kind: string; // 'heading' | 'quote' | 'bullet' | 'code' | 'table' | 'paragraph'
-  text: string;
-  level: number;
-  lang: string;
-  rows: Array<Array<string>>;
-}
-
-function parseTableCells(line: string): Array<string> {
-  let trimmed: string = line.trim();
-  if (trimmed.indexOf('|') < 0) {
-    return [];
-  }
-  if (trimmed.startsWith('|')) {
-    trimmed = trimmed.substring(1);
-  }
-  if (trimmed.endsWith('|')) {
-    trimmed = trimmed.substring(0, trimmed.length - 1);
-  }
-  const parts: Array<string> = trimmed.split('|');
-  const cells: Array<string> = [];
-  for (let i: number = 0; i < parts.length; i++) {
-    cells.push(stripInlineMarks(parts[i].trim()));
-  }
-  return cells;
-}
-
-function isTableSeparatorLine(line: string): boolean {
-  const trimmed: string = line.trim();
-  if (trimmed.indexOf('|') < 0 || trimmed.indexOf('-') < 0) {
-    return false;
-  }
-  const rawCells: Array<string> = parseTableCells(trimmed);
-  if (rawCells.length < 2) {
-    return false;
-  }
-  for (let i: number = 0; i < rawCells.length; i++) {
-    if (!/^:?-+:?$/.test(rawCells[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function normalizeTableRow(cells: Array<string>, colCount: number): Array<string> {
-  const row: Array<string> = [];
-  for (let i: number = 0; i < colCount; i++) {
-    if (i < cells.length) {
-      row.push(cells[i]);
-    } else {
-      row.push('');
-    }
-  }
-  return row;
-}
-
-function parseMarkdownBlocks(raw: string): Array<MarkdownBlock> {
-  const blocks: Array<MarkdownBlock> = [];
-  if (!raw || raw.length === 0) {
-    return blocks;
-  }
-  const normalized: string = raw.replace(/\r\n/g, '\n');
-  const lines: Array<string> = normalized.split('\n');
-  let inCode: boolean = false;
-  let codeLang: string = '';
-  let codeLines: Array<string> = [];
-  let paraLines: Array<string> = [];
-
-  const flushParagraph = (): void => {
-    if (paraLines.length > 0) {
-      blocks.push({
-        kind: 'paragraph',
-        text: paraLines.join('\n'),
-        level: 0,
-        lang: '',
-        rows: []
-      });
-      paraLines = [];
-    }
-  };
-
-  for (let i: number = 0; i < lines.length; i++) {
-    const line: string = lines[i];
-    const trimmed: string = line.trim();
-
-    if (trimmed.startsWith('```')) {
-      if (inCode) {
-        blocks.push({
-          kind: 'code',
-          text: codeLines.join('\n'),
-          level: 0,
-          lang: codeLang,
-          rows: []
-        });
-        codeLines = [];
-        codeLang = '';
-        inCode = false;
-      } else {
-        flushParagraph();
-        inCode = true;
-        codeLang = trimmed.substring(3).trim();
-      }
-      continue;
-    }
-
-    if (inCode) {
-      codeLines.push(line);
-      continue;
-    }
-
-    if (trimmed.length === 0) {
-      flushParagraph();
-      continue;
-    }
-
-    // GFM pipe table detection (header row + separator row + body rows)
-    if (i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
-      const headerCells: Array<string> = parseTableCells(trimmed);
-      if (headerCells.length >= 2) {
-        flushParagraph();
-        const colCount: number = headerCells.length;
-        const rows: Array<Array<string>> = [headerCells];
-        let j: number = i + 2;
-        while (j < lines.length) {
-          const nextTrim: string = lines[j].trim();
-          if (nextTrim.length === 0 || nextTrim.indexOf('|') < 0) {
-            break;
-          }
-          if (isTableSeparatorLine(nextTrim)) {
-            j += 1;
-            continue;
-          }
-          const bodyCells: Array<string> = parseTableCells(nextTrim);
-          if (bodyCells.length < 2) {
-            break;
-          }
-          rows.push(normalizeTableRow(bodyCells, colCount));
-          j += 1;
-        }
-        blocks.push({
-          kind: 'table',
-          text: `table_${rows.length}x${colCount}`,
-          level: colCount,
-          lang: '',
-          rows: rows
-        });
-        i = j - 1;
-        continue;
-      }
-    }
-
-    if (trimmed.startsWith('### ')) {
-      flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(4)), level: 3, lang: '', rows: [] });
-      continue;
-    }
-    if (trimmed.startsWith('## ')) {
-      flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(3)), level: 2, lang: '', rows: [] });
-      continue;
-    }
-    if (trimmed.startsWith('# ')) {
-      flushParagraph();
-      blocks.push({ kind: 'heading', text: stripInlineMarks(trimmed.substring(2)), level: 1, lang: '', rows: [] });
-      continue;
-    }
-    if (trimmed.startsWith('> ')) {
-      flushParagraph();
-      blocks.push({ kind: 'quote', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '', rows: [] });
-      continue;
-    }
-    if (trimmed.startsWith('- ') || trimmed.startsWith('* ') || trimmed.startsWith('• ')) {
-      flushParagraph();
-      blocks.push({ kind: 'bullet', text: stripInlineMarks(trimmed.substring(2)), level: 0, lang: '', rows: [] });
-      continue;
-    }
-    paraLines.push(stripInlineMarks(line));
-  }
-
-  if (inCode && codeLines.length > 0) {
-    blocks.push({ kind: 'code', text: codeLines.join('\n'), level: 0, lang: codeLang, rows: [] });
-  }
-  flushParagraph();
-  return blocks;
-}
-
-function stripInlineMarks(text: string): string {
-  return text
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1');
-}
 
 /**
  * Selectable rich-text renderer backed by HarmonyOS API 26 SelectionContainer.
  * Enables smooth cross-paragraph text selection and copy inside chat bubbles and briefings.
+ *
+ * When `shrinkWrap` is true inside a chat bubble, callers pass the bubble's real inner content width
+ * (`maxContentWidth` in vp) so every block (paragraphs, headings, quotes, lists, fenced code, and tables)
+ * wraps cleanly inside the actual content area without resolving `width('100%')` against outer row ancestors.
  */
 @ComponentV2
 export struct MarkdownTextView {
   @Consumer(NUONUO_THEME_KEY) theme: NuonuoPalette = NuonuoTheme.DEFAULT_LIGHT;
+  @Env(WritableEnvKey.FONT_SCALE) envFontScale: number;
   @Require @Param content: string;
   @Param textColor: string = '';
   @Param baseFontSize: number = NuonuoTypeScale.BODY;
   @Param useSerifHeadings: boolean = false;
   @Param shrinkWrap: boolean = false;
+  @Param onAssistantBubble: boolean = false;
+  @Param invertedOnBrand: boolean = false;
+  @Param maxContentWidth: number = 0;
+
+  @Computed
+  get blocks(): Array<MarkdownBlock> {
+    return parseMarkdownBlocks(this.content);
+  }
+
+  @Computed
+  get tableLayouts(): Array<MarkdownTableLayout> {
+    const effectiveCellFontVp: number = resolveEffectiveFontSizeVp(
+      this.theme.fs(this.baseFontSize - 1.5),
+      this.envFontScale
+    );
+    const boundedWidth: number = this.hasBoundedShrinkWidth() ? this.maxContentWidth : 0;
+    const layouts: Array<MarkdownTableLayout> = [];
+    for (let i: number = 0; i < this.blocks.length; i++) {
+      const block: MarkdownBlock = this.blocks[i];
+      if (block.kind === 'table') {
+        layouts.push(resolveMarkdownTableLayout(block.level, boundedWidth, effectiveCellFontVp));
+      } else {
+        layouts.push(DEFAULT_MARKDOWN_TABLE_LAYOUT);
+      }
+    }
+    return layouts;
+  }
+
+  @Computed
+  get colorStyle(): MarkdownBubbleColorStyle {
+    return resolveMarkdownBubbleColors(
+      this.theme,
+      this.onAssistantBubble,
+      this.invertedOnBrand,
+      this.getEffectiveTextColor()
+    );
+  }
 
   private getEffectiveTextColor(): string {
     return this.textColor.length > 0 ? this.textColor : this.theme.textPrimary;
   }
 
+  private hasBoundedShrinkWidth(): boolean {
+    return this.shrinkWrap && Number.isFinite(this.maxContentWidth) && this.maxContentWidth > 0;
+  }
+
+  private resolveBlockConstraint(horizontalInsetVp: number): ConstraintSizeOptions {
+    if (!this.hasBoundedShrinkWidth()) {
+      return {};
+    }
+    return { maxWidth: computeInnerBlockMaxWidth(this.maxContentWidth, horizontalInsetVp) };
+  }
+
+  private resolveTableWidth(): Length {
+    if (this.hasBoundedShrinkWidth()) {
+      return this.maxContentWidth;
+    }
+    return '100%';
+  }
+
+  private getTableLayout(idx: number): MarkdownTableLayout {
+    const layouts: Array<MarkdownTableLayout> = this.tableLayouts;
+    if (idx >= 0 && idx < layouts.length) {
+      return layouts[idx];
+    }
+    return DEFAULT_MARKDOWN_TABLE_LAYOUT;
+  }
+
+  private resolveTableColumnWeight(colCount: number, colIdx: number): number {
+    if (colCount === 2) {
+      return colIdx === 0 ? TABLE_TWO_COL_FIRST_WEIGHT : TABLE_TWO_COL_SECOND_WEIGHT;
+    }
+    return 1;
+  }
+
+  private getTableScrollBarColor(): string {
+    if (this.invertedOnBrand) {
+      return this.theme.onBrand === '#FFFFFF' ? '#59FFFFFF' : '#4D000000';
+    }
+    return this.theme.isDark ? '#66F4F4F5' : '#4D14151A';
+  }
+
   build() {
     SelectionContainer() {
       Column({ space: 6 }) {
-        ForEach(parseMarkdownBlocks(this.content), (block: MarkdownBlock, idx: number) => {
+        ForEach(this.blocks, (block: MarkdownBlock, idx: number) => {
           if (block.kind === 'heading') {
             Text(block.text)
               .fontFamily(this.useSerifHeadings ? NuonuoFont.SERIF : NuonuoFont.SANS)
@@ -230,60 +145,134 @@ export struct MarkdownTextView {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.getEffectiveTextColor())
               .lineHeight(this.theme.fs(this.baseFontSize + 9))
+              .wordBreak(WordBreak.BREAK_WORD)
               .width(this.shrinkWrap ? undefined : '100%')
+              .constraintSize(this.resolveBlockConstraint(0))
           } else if (block.kind === 'code') {
             Column({ space: 4 }) {
               if (block.lang.length > 0) {
                 Text(block.lang)
                   .fontFamily(NuonuoFont.SANS)
                   .fontSize(this.theme.fs(11))
-                  .fontColor(this.theme.textTertiary)
+                  .fontColor(this.colorStyle.codeLangColor)
+                  .opacity(this.colorStyle.codeLangOpacity)
+                  .wordBreak(WordBreak.BREAK_WORD)
+                  .constraintSize(this.resolveBlockConstraint(CODE_BLOCK_INSET_H))
               }
               Text(block.text)
                 .fontFamily('monospace')
                 .fontSize(this.theme.fs(13))
-                .fontColor(this.theme.textPrimary)
+                .fontColor(this.invertedOnBrand ? this.getEffectiveTextColor() : this.theme.textPrimary)
                 .lineHeight(this.theme.fs(19))
-                .width('100%')
+                .wordBreak(WordBreak.BREAK_WORD)
+                .width(this.shrinkWrap ? undefined : '100%')
+                .constraintSize(this.resolveBlockConstraint(CODE_BLOCK_INSET_H))
             }
-            .width('100%')
+            .width(this.shrinkWrap ? undefined : '100%')
+            .constraintSize(this.resolveBlockConstraint(0))
             .alignItems(HorizontalAlign.Start)
-            .padding({ left: NuonuoSpace.MD, right: NuonuoSpace.MD, top: NuonuoSpace.SM, bottom: NuonuoSpace.SM })
-            .backgroundColor(this.theme.subtle)
+            .padding({
+              left: CODE_BLOCK_PAD_H,
+              right: CODE_BLOCK_PAD_H,
+              top: NuonuoSpace.SM,
+              bottom: NuonuoSpace.SM
+            })
+            .backgroundColor(this.colorStyle.codeBg)
             .borderRadius(NuonuoRadius.SM)
-            .border({ width: 0.65, color: this.theme.hairline })
+            .border({ width: CODE_BLOCK_BORDER_W, color: this.colorStyle.codeBorder })
           } else if (block.kind === 'table') {
             Column() {
-              ForEach(block.rows, (row: Array<string>, rIdx: number) => {
-                Row() {
-                  ForEach(row, (cell: string, cIdx: number) => {
-                    Text(cell)
-                      .fontFamily(NuonuoFont.SANS)
-                      .fontSize(this.theme.fs(this.baseFontSize - 1.5))
-                      .fontWeight(rIdx === 0 ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(rIdx === 0 ? this.theme.textSecondary : this.getEffectiveTextColor())
-                      .fontFeature(NuonuoFont.TABULAR_NUMS)
-                      .lineHeight(this.theme.fs(this.baseFontSize + 5))
-                      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-                      .layoutWeight(row.length === 2 ? (cIdx === 0 ? 4 : 6) : 1)
+              if (this.getTableLayout(idx).scrollable) {
+                Scroll() {
+                  Column() {
+                    ForEach(block.rows, (row: Array<string>, rIdx: number) => {
+                      Row() {
+                        ForEach(row, (cell: string, cIdx: number) => {
+                          Text(cell)
+                            .fontFamily(NuonuoFont.SANS)
+                            .fontSize(this.theme.fs(this.baseFontSize - 1.5))
+                            .fontWeight(rIdx === 0 ? FontWeight.Medium : FontWeight.Normal)
+                            .fontColor(rIdx === 0 ? this.colorStyle.tableHeaderTextColor : this.getEffectiveTextColor())
+                            .opacity(rIdx === 0 ? this.colorStyle.tableHeaderOpacity : 1)
+                            .fontFeature(NuonuoFont.TABULAR_NUMS)
+                            .lineHeight(this.theme.fs(this.baseFontSize + 5))
+                            .wordBreak(WordBreak.BREAK_WORD)
+                            .padding({
+                              left: this.getTableLayout(idx).cellPaddingH,
+                              right: this.getTableLayout(idx).cellPaddingH,
+                              top: 8,
+                              bottom: 8
+                            })
+                            .layoutWeight(this.resolveTableColumnWeight(row.length, cIdx))
+                            .border({
+                              width: { left: cIdx > 0 ? TABLE_CELL_BORDER_W : 0 },
+                              color: this.colorStyle.codeBorder
+                            })
+                        }, (cell: string, cIdx: number) => buildTableCellKey(rIdx, cIdx, cell))
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Top)
+                      .backgroundColor(rIdx === 0 ? this.colorStyle.tableHeaderBg : Color.Transparent)
                       .border({
-                        width: { left: cIdx > 0 ? 0.5 : 0 },
-                        color: this.theme.hairline
+                        width: { top: rIdx > 0 ? TABLE_CELL_BORDER_W : 0 },
+                        color: this.colorStyle.codeBorder
                       })
-                  }, (_cell: string, cIdx: number) => `c_${rIdx}_${cIdx}`)
+                    }, (row: Array<string>, rIdx: number) => buildTableRowKey(idx, rIdx, row))
+                  }
+                  .width(this.getTableLayout(idx).contentWidth)
+                  .alignItems(HorizontalAlign.Start)
                 }
                 .width('100%')
-                .alignItems(VerticalAlign.Top)
-                .backgroundColor(rIdx === 0 ? this.theme.subtle : Color.Transparent)
-                .border({
-                  width: { top: rIdx > 0 ? 0.5 : 0 },
-                  color: this.theme.hairline
+                .align(Alignment.TopStart)
+                .scrollable(ScrollDirection.Horizontal)
+                .scrollBar(BarState.Auto)
+                .scrollBarWidth(3)
+                .scrollBarColor(this.getTableScrollBarColor())
+                .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false })
+                .nestedScroll({
+                  scrollForward: NestedScrollMode.SELF_ONLY,
+                  scrollBackward: NestedScrollMode.SELF_ONLY
                 })
-              }, (_row: Array<string>, rIdx: number) => `r_${idx}_${rIdx}`)
+              } else {
+                ForEach(block.rows, (row: Array<string>, rIdx: number) => {
+                  Row() {
+                    ForEach(row, (cell: string, cIdx: number) => {
+                      Text(cell)
+                        .fontFamily(NuonuoFont.SANS)
+                        .fontSize(this.theme.fs(this.baseFontSize - 1.5))
+                        .fontWeight(rIdx === 0 ? FontWeight.Medium : FontWeight.Normal)
+                        .fontColor(rIdx === 0 ? this.colorStyle.tableHeaderTextColor : this.getEffectiveTextColor())
+                        .opacity(rIdx === 0 ? this.colorStyle.tableHeaderOpacity : 1)
+                        .fontFeature(NuonuoFont.TABULAR_NUMS)
+                        .lineHeight(this.theme.fs(this.baseFontSize + 5))
+                        .wordBreak(WordBreak.BREAK_WORD)
+                        .padding({
+                          left: this.getTableLayout(idx).cellPaddingH,
+                          right: this.getTableLayout(idx).cellPaddingH,
+                          top: 8,
+                          bottom: 8
+                        })
+                        .layoutWeight(this.resolveTableColumnWeight(row.length, cIdx))
+                        .border({
+                          width: { left: cIdx > 0 ? TABLE_CELL_BORDER_W : 0 },
+                          color: this.colorStyle.codeBorder
+                        })
+                    }, (cell: string, cIdx: number) => buildTableCellKey(rIdx, cIdx, cell))
+                  }
+                  .width('100%')
+                  .alignItems(VerticalAlign.Top)
+                  .backgroundColor(rIdx === 0 ? this.colorStyle.tableHeaderBg : Color.Transparent)
+                  .border({
+                    width: { top: rIdx > 0 ? TABLE_CELL_BORDER_W : 0 },
+                    color: this.colorStyle.codeBorder
+                  })
+                }, (row: Array<string>, rIdx: number) => buildTableRowKey(idx, rIdx, row))
+              }
             }
-            .width('100%')
+            .width(this.resolveTableWidth())
+            .constraintSize(this.resolveBlockConstraint(0))
             .borderRadius(NuonuoRadius.SM)
-            .border({ width: 0.65, color: this.theme.hairline })
+            .border({ width: TABLE_OUTER_BORDER_W, color: this.colorStyle.codeBorder })
             .clip(true)
             .margin({ top: 2, bottom: 2 })
           } else if (block.kind === 'quote') {
@@ -291,45 +280,104 @@ export struct MarkdownTextView {
               Text(block.text)
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(this.baseFontSize - 0.5))
-                .fontColor(this.theme.textSecondary)
+                .fontColor(this.colorStyle.quoteTextColor)
+                .opacity(this.colorStyle.quoteOpacity)
                 .lineHeight(this.theme.fs(this.baseFontSize + 7))
-                .width('100%')
+                .wordBreak(WordBreak.BREAK_WORD)
+                .width(this.shrinkWrap ? undefined : '100%')
+                .constraintSize(this.resolveBlockConstraint(QUOTE_BLOCK_INSET_H))
             }
-            .width('100%')
+            .width(this.shrinkWrap ? undefined : '100%')
+            .constraintSize(this.resolveBlockConstraint(0))
             .alignItems(HorizontalAlign.Start)
-            .padding({ left: NuonuoSpace.MD, top: 2, bottom: 2 })
-            .border({ width: { left: 2.5 }, color: this.theme.brand })
+            .padding({ left: QUOTE_BLOCK_PAD_LEFT, top: 2, bottom: 2 })
+            .border({
+              width: { left: QUOTE_BLOCK_BORDER_LEFT },
+              color: this.invertedOnBrand ? this.getEffectiveTextColor() : this.theme.brand
+            })
           } else if (block.kind === 'bullet') {
-            Row({ space: 8 }) {
-              Text('·')
-                .fontSize(this.theme.fs(this.baseFontSize))
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.theme.textSecondary)
-              Text(block.text)
-                .fontFamily(NuonuoFont.SANS)
-                .fontSize(this.theme.fs(this.baseFontSize))
-                .fontColor(this.getEffectiveTextColor())
-                .lineHeight(this.theme.fs(this.baseFontSize + 8))
-                .layoutWeight(1)
+            if (this.hasBoundedShrinkWidth()) {
+              Row({ space: BULLET_SHRINK_GAP }) {
+                Text('·')
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.colorStyle.bulletMarkerColor)
+                  .opacity(this.colorStyle.bulletMarkerOpacity)
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                  .width(resolveBulletMarkerWidth(this.theme.fs(this.baseFontSize)))
+                  .textAlign(TextAlign.Center)
+                Text(block.text)
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontColor(this.getEffectiveTextColor())
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                  .wordBreak(WordBreak.BREAK_WORD)
+                  .constraintSize(this.resolveBlockConstraint(
+                    resolveBulletMarkerWidth(this.theme.fs(this.baseFontSize)) + BULLET_SHRINK_GAP
+                  ))
+              }
+              .constraintSize(this.resolveBlockConstraint(0))
+              .alignItems(VerticalAlign.Top)
+            } else if (this.shrinkWrap) {
+              Flex({ direction: FlexDirection.Row, alignItems: ItemAlign.Start }) {
+                Text('·')
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.colorStyle.bulletMarkerColor)
+                  .opacity(this.colorStyle.bulletMarkerOpacity)
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                  .margin({ right: BULLET_SHRINK_GAP })
+                  .flexShrink(0)
+                Text(block.text)
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontColor(this.getEffectiveTextColor())
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                  .wordBreak(WordBreak.BREAK_WORD)
+                  .flexShrink(1)
+              }
+            } else {
+              Row({ space: 8 }) {
+                Text('·')
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.colorStyle.bulletMarkerColor)
+                  .opacity(this.colorStyle.bulletMarkerOpacity)
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                Text(block.text)
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(this.baseFontSize))
+                  .fontColor(this.getEffectiveTextColor())
+                  .lineHeight(this.theme.fs(this.baseFontSize + 8))
+                  .wordBreak(WordBreak.BREAK_WORD)
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
             }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
           } else {
             Text(block.text)
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(this.baseFontSize))
               .fontColor(this.getEffectiveTextColor())
               .lineHeight(this.theme.fs(this.baseFontSize + 8))
+              .wordBreak(WordBreak.BREAK_WORD)
               .width(this.shrinkWrap ? undefined : '100%')
+              .constraintSize(this.resolveBlockConstraint(0))
           }
-        }, (block: MarkdownBlock, idx: number) => `${idx}_${block.kind}_${block.text.length}`)
+        }, (block: MarkdownBlock, idx: number) => buildMarkdownBlockKey(block, idx))
       }
       .width(this.shrinkWrap ? undefined : '100%')
+      .constraintSize(this.resolveBlockConstraint(0))
       .alignItems(HorizontalAlign.Start)
     }
+    .align(Alignment.TopStart)
     .copyOption(CopyOptions.LocalDevice)
-    .caretColor(this.theme.brand)
-    .selectedBackgroundColor(this.theme.brandSoft)
+    .caretColor(this.invertedOnBrand ? this.getEffectiveTextColor() : this.theme.brand)
+    .selectedBackgroundColor(this.invertedOnBrand
+      ? (this.theme.onBrand === '#FFFFFF' ? '#40FFFFFF' : '#33000000')
+      : this.theme.brandSoft)
     .width(this.shrinkWrap ? undefined : '100%')
+    .constraintSize(this.resolveBlockConstraint(0))
   }
 }

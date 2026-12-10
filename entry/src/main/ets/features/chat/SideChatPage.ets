@@ -1,16 +1,32 @@
-import { LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics } from '@kit.ArkUI';
-import { HdsNavDestination } from '@kit.UIDesignKit';
-import { ApprovalItem, MochiStatus } from '../../core/api/Models';
+import { ColorMetrics, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics } from '@kit.ArkUI';
+import {
+  ActionBarButton,
+  ActionBarStyle,
+  BlurStrategy,
+  HdsActionBar,
+  HdsNavDestination,
+  HdsNavigationMenuContentOptions,
+  HdsNavigationMenuItemOptions
+} from '@kit.UIDesignKit';
+import { ApprovalItem, CompanionSheetTab, TicketItem } from '../../core/api/Models';
+import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
+import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
-import { LucideIcon } from '../../shared/components/LucideIcon';
+import { BrowserHandoffCard } from '../../shared/components/BrowserHandoffCard';
+import { resolveLucideResource } from '../../shared/components/LucideIcon';
 import { MochiMascot } from '../../shared/components/MochiMascot';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { TypingPulseBubble } from '../../shared/components/TypingPulseBubble';
+import { ChatStreamLayoutMetrics, computeStreamRowWidth } from '../../shared/layout/MarkdownBubbleLayout';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
-import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
+import {
+  buildHdsTitleBarStyle,
+  resolveHdsActionBarBgColor,
+  resolveHdsActionBarBlurStyle
+} from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
   NUONUO_THEME_KEY,
@@ -19,7 +35,8 @@ import {
   NuonuoRadius,
   NuonuoSpace,
   NuonuoTheme,
-  NuonuoTypeScale
+  NuonuoTypeScale,
+  safeColorMetrics
 } from '../../shared/theme/NuonuoTheme';
 import { ChatBubbleRow } from './ChatBubbleRow';
 import { ChatComposerBar } from './ChatComposerBar';
@@ -36,6 +53,7 @@ export struct SideChatPage {
 
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
+  @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private winUtil: WindowUtil = WindowUtil.get();
   @Local private showScrollToBottom: boolean = false;
@@ -47,15 +65,65 @@ export struct SideChatPage {
   private pendingInstantBottom: boolean = true;
   private viewportHeight: number = 0;
   private contentHeight: number = 0;
+  private measuredStreamLayoutWidthVp: number = 0;
+  private readonly streamLayout: ChatStreamLayoutMetrics = new ChatStreamLayoutMetrics();
   private revealTimerId: number = -1;
   private safetyTimerId: number = -1;
   private autoScrollResetTimerId: number = -1;
   private liveBubbleCutoffTs: number = Date.now();
+  private readonly scrollToBottomBtn: ActionBarButton = new ActionBarButton({
+    baseIcon: resolveLucideResource('arrow_down'),
+    width: LengthMetrics.vp(40),
+    iconSize: LengthMetrics.vp(18),
+    shadowStyle: ShadowStyle.OUTER_DEFAULT_SM,
+    accessibilityText: '回到底部',
+    onClick: () => {
+      NuonuoMotion.haptic('soft', this.session.reduceMotion);
+      this.userScrolledUp = false;
+      this.showScrollToBottom = false;
+      this.scrollToBottomSmooth(0);
+    }
+  });
+  private readonly scrollToBottomBarStyle: ActionBarStyle = new ActionBarStyle({
+    height: LengthMetrics.vp(40),
+    margin: LengthMetrics.vp(0),
+    backgroundBlurStyle: resolveHdsActionBarBlurStyle(this.session.hdsMaterialTier),
+    backgroundColor: resolveHdsActionBarBgColor(this.theme, this.session.hdsMaterialTier)
+  });
+
+  private syncScrollActionBarAppearance(): void {
+    const tier: string = this.session.hdsMaterialTier;
+    const bgColor: ColorMetrics = resolveHdsActionBarBgColor(this.theme, tier);
+    this.scrollToBottomBtn.iconFillColor = safeColorMetrics(this.theme.textPrimary);
+    this.scrollToBottomBtn.backgroundColor = bgColor;
+    this.scrollToBottomBarStyle.backgroundBlurStyle = resolveHdsActionBarBlurStyle(tier);
+    this.scrollToBottomBarStyle.backgroundColor = bgColor;
+  }
+
+  @Monitor('session.hdsMaterialTier', 'theme')
+  onScrollActionBarThemeChanged(): void {
+    this.syncScrollActionBarAppearance();
+  }
+
+  private syncStreamRowWidth(): void {
+    const layoutWidth: number = this.measuredStreamLayoutWidthVp > 0
+      ? Math.min(this.measuredStreamLayoutWidthVp, 720)
+      : Math.min(this.winUtil.windowWidthVp, 720);
+    this.streamLayout.updateRowWidth(computeStreamRowWidth(layoutWidth, NuonuoSpace.BASE));
+  }
+
+  @Monitor('winUtil.windowWidthVp')
+  onStreamWindowWidthChanged(): void {
+    this.measuredStreamLayoutWidthVp = 0;
+    this.syncStreamRowWidth();
+  }
 
   aboutToAppear(): void {
     this.pendingInstantBottom = true;
     this.liveBubbleCutoffTs = Date.now();
     this.streamOpacity = 0;
+    this.syncScrollActionBarAppearance();
+    this.syncStreamRowWidth();
     if (this.conversationId.length > 0) {
       this.chat.loadConversation(this.conversationId, true).catch(() => {});
     }
@@ -104,36 +172,6 @@ export struct SideChatPage {
   private isSideTypingHere(): boolean {
     return this.chat.isAssistantTyping && !this.chat.isAssistantStreaming &&
       this.chat.typingConversationId === this.conversationId;
-  }
-
-  private isTailAssistantHeader(index: number): boolean {
-    const msgs: Array<ObservableMessage> = this.chat.sideMessages;
-    if (index < 0 || index >= msgs.length || this.isSideTypingHere()) {
-      return false;
-    }
-    let tail: number = msgs.length - 1;
-    while (tail >= 0 && (msgs[tail].role === 'system' || msgs[tail].role === 'event')) {
-      tail -= 1;
-    }
-    if (tail < 0 || msgs[tail].role !== 'assistant') {
-      return false;
-    }
-    while (tail > 0 && msgs[tail].role === 'assistant' && this.shouldMergeHeader(tail)) {
-      tail -= 1;
-    }
-    return index === tail;
-  }
-
-  private shouldShowTypingHeader(): boolean {
-    const msgs: Array<ObservableMessage> = this.chat.sideMessages;
-    if (msgs.length === 0) {
-      return true;
-    }
-    const last: ObservableMessage = msgs[msgs.length - 1];
-    if (last.role !== 'assistant') {
-      return true;
-    }
-    return Math.abs(Date.now() - last.createdAt) >= 180000;
   }
 
   private resolveContentHeightVp(): number {
@@ -306,6 +344,26 @@ export struct SideChatPage {
       msg.createdAt > this.liveBubbleCutoffTs;
   }
 
+  private buildSideTitleBarMenus(): HdsNavigationMenuContentOptions {
+    const items: Array<HdsNavigationMenuItemOptions> = [
+      {
+        content: {
+          label: '伴随面板',
+          icon: resolveLucideResource('sparkles'),
+          action: () => {
+            try {
+              this.getUIContext().getFocusController().clearFocus();
+            } catch (err) {
+              // ignore
+            }
+            this.session.openCompanion(CompanionSheetTab.ACTIVITY);
+          }
+        }
+      }
+    ];
+    return { value: items };
+  }
+
   build() {
     HdsNavDestination() {
       Column() {
@@ -330,6 +388,26 @@ export struct SideChatPage {
               }, (item: ApprovalItem) => item.id)
             }
 
+            if (this.companion.getHandoffTickets(this.conversationId, this.session.getMainConversationId()).length > 0) {
+              ForEach(
+                this.companion.getHandoffTickets(this.conversationId, this.session.getMainConversationId()),
+                (handoffTicket: TicketItem) => {
+                  Column() {
+                    BrowserHandoffCard({
+                      ticket: handoffTicket,
+                      onOpenBrowser: (t: TicketItem) => {
+                        const q: string = t.attention !== undefined && t.attention !== null ? t.attention.question : '';
+                        AppRouter.get().openBrowserTakeover('', q, '', false, '', t.id);
+                      }
+                    })
+                  }
+                  .width('100%')
+                  .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+                },
+                (handoffTicket: TicketItem) => `side_handoff_${handoffTicket.id}`
+              )
+            }
+
             if (this.chat.sideMessages.length === 0 && !this.chat.loadingMessages) {
               Column({ space: 8 }) {
                 MochiMascot({
@@ -351,9 +429,8 @@ export struct SideChatPage {
                 ChatBubbleRow({
                   message: msg,
                   mergeHeader: this.shouldMergeHeader(index),
-                  assistantName: this.session.getAssistantName(),
                   animateEntrance: this.shouldAnimateLiveMessage(msg),
-                  isTailAssistantHeader: this.isTailAssistantHeader(index),
+                  streamLayout: this.streamLayout,
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.conversationId, localId).catch(() => {});
                   },
@@ -368,31 +445,12 @@ export struct SideChatPage {
             }
 
             if (this.isSideTypingHere()) {
-              Column({ space: 6 }) {
-                if (this.shouldShowTypingHeader()) {
-                  Row({ space: 6 }) {
-                    MochiMascot({
-                      status: this.session.mochiStatus === MochiStatus.WORKING
-                        ? MochiStatus.WORKING
-                        : MochiStatus.THINKING,
-                      orbSize: 18,
-                      enableGlow: false,
-                      reduceMotion: this.session.reduceMotion
-                    })
-                    Text(this.session.getAssistantName())
-                      .fontFamily(NuonuoFont.SANS)
-                      .fontSize(this.theme.fs(11.5))
-                      .fontColor(this.theme.textTertiary)
-                  }
-                  .padding({ left: 2 })
-                  .alignItems(VerticalAlign.Center)
-                }
-
+              Column() {
                 TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
-              .padding({ top: this.shouldShowTypingHeader() ? 8 : 2, bottom: 2 })
+              .padding({ top: 6, bottom: 2 })
               .transition(NuonuoMotion.typingSlotTransition(this.session.reduceMotion))
             }
           }
@@ -406,6 +464,11 @@ export struct SideChatPage {
               bottom: 16
             })
             .onAreaChange((_oldVal: Area, newVal: Area) => {
+              const nextW: number = Number(newVal.width);
+              if (Number.isFinite(nextW) && nextW > 0 && Math.abs(this.measuredStreamLayoutWidthVp - nextW) >= 0.5) {
+                this.measuredStreamLayoutWidthVp = nextW;
+                this.syncStreamRowWidth();
+              }
               const nextH: number = Number(newVal.height);
               if (Number.isFinite(nextH) && nextH >= 0) {
                 this.contentHeight = nextH;
@@ -442,28 +505,10 @@ export struct SideChatPage {
 
           if (this.showScrollToBottom) {
             Column() {
-              Button({ type: ButtonType.Circle, stateEffect: true }) {
-                LucideIcon({ name: 'arrow_down', iconSize: 18, tintColor: this.theme.textPrimary })
-              }
-              .width(38)
-              .height(38)
-              .backgroundColor(this.theme.topBarButtonBg)
-              .border({ width: 0.85, color: this.theme.hairline })
-              .shadow(this.theme.floatingShadow())
-              .stateStyles({
-                normal: {
-                  .scale({ x: 1.0, y: 1.0 })
-                },
-                pressed: {
-                  .scale(this.session.reduceMotion ? { x: 1.0, y: 1.0 } : { x: 0.90, y: 0.90 })
-                }
-              })
-              .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
-              .accessibilityText('回到底部')
-              .onClick(() => {
-                this.userScrolledUp = false;
-                this.showScrollToBottom = false;
-                this.scrollToBottomSmooth(0);
+              HdsActionBar({
+                primaryButton: this.scrollToBottomBtn,
+                actionBarStyle: this.scrollToBottomBarStyle,
+                blurStrategy: BlurStrategy.ADAPTIVE
               })
             }
             .margin({ bottom: 10 })
@@ -499,7 +544,7 @@ export struct SideChatPage {
       .width('100%')
       .height('100%')
       .alignItems(HorizontalAlign.Center)
-      .backgroundColor(this.theme.canvas)
+      .backgroundColor(this.theme.chatCanvas)
     }
     .bindToScrollable([this.sideScroller])
     .titleBar({
@@ -507,10 +552,11 @@ export struct SideChatPage {
       content: {
         title: {
           mainTitle: this.title
-        }
+        },
+        menu: this.buildSideTitleBarMenus()
       },
-      style: buildHdsTitleBarStyle(this.theme)
+      style: buildHdsTitleBarStyle(this.theme, undefined, '#E6F0F0F0')
     })
-    .backgroundColor(this.theme.canvas)
+    .backgroundColor(this.theme.chatCanvas)
   }
 }

@@ -6,8 +6,6 @@ import { NUONUO_THEME_KEY, NuonuoPalette, NuonuoTheme } from '../theme/NuonuoThe
 
 const VIEW_W: number = 36.0;
 const VIEW_H: number = 26.0;
-const COLOR_BODY: string = '#C83B4E';
-const COLOR_EYE: string = '#FFFFFF';
 const COLOR_ALERT_DOT: string = '#F59E0B';
 
 // 27-float unified cubic-bezier topology:
@@ -157,6 +155,7 @@ export struct MochiMascot {
   @Param reduceMotion: boolean = false;
   @Param voiceLevel: number = 0;
   @Param themeOverride: NuonuoPalette | null = null;
+  @Param attachSeq: number = 0;
 
   @Local private componentActive: boolean = true;
 
@@ -269,6 +268,34 @@ export struct MochiMascot {
       this.lastFrameSec = -1;
       this.syncDisplaySync();
     }
+  }
+
+  @Monitor('attachSeq')
+  onAttachSeqChanged(): void {
+    this.visibleRatio = 1.0;
+    this.componentActive = true;
+    this.lastFrameSec = -1;
+    if (this.canvasReady) {
+      if (this.reduceMotion) {
+        this.snapToModePose(this.activeMode);
+        this.renderVector(0);
+      } else {
+        this.renderVector((Date.now() - this.clockBaseMs) / 1000.0);
+        this.syncDisplaySync();
+      }
+    }
+  }
+
+  @Monitor('theme', 'themeOverride')
+  onThemeChanged(): void {
+    this.renderFrame();
+  }
+
+  private renderFrame(): void {
+    if (!this.canvasReady) {
+      return;
+    }
+    this.renderVector(this.reduceMotion ? 0 : (Date.now() - this.clockBaseMs) / 1000.0);
   }
 
   private static normalizeMode(raw: string): string {
@@ -683,6 +710,10 @@ export struct MochiMascot {
       return;
     }
 
+    const activePalette: NuonuoPalette = this.activeTheme();
+    const bodyColor: string = activePalette.brand;
+    const eyeColor: string = (activePalette.isDark && activePalette.accentKey === 'ink') ? '#14151A' : '#FFFFFF';
+
     ctx.clearRect(0, 0, cw, ch);
 
     const scale: number = Math.min(cw / VIEW_W, ch / VIEW_H);
@@ -715,7 +746,7 @@ export struct MochiMascot {
         const rs: number = 0.95 + ringP * 0.21;
         ctx.save();
         ctx.globalAlpha = ringAlpha;
-        ctx.strokeStyle = COLOR_BODY;
+        ctx.strokeStyle = bodyColor;
         ctx.lineWidth = 1.2;
         ctx.translate(18.0, 13.0);
         ctx.scale(rs, rs);
@@ -737,12 +768,12 @@ export struct MochiMascot {
 
     // Mochi body
     ctx.globalAlpha = 1.0;
-    ctx.fillStyle = COLOR_BODY;
+    ctx.fillStyle = bodyColor;
     this.drawMochiBodyPath(ctx, this.bodyPos);
     ctx.fill();
 
     // 3 spring-morphed eye/bar/dot blobs
-    ctx.fillStyle = COLOR_EYE;
+    ctx.fillStyle = eyeColor;
     for (let k: number = 0; k < 3; k++) {
       const o: number = k * 6;
       const op: number = clamp01(this.blobPos[o + 5]);
@@ -764,7 +795,7 @@ export struct MochiMascot {
       const sc: number = 0.75 + 0.25 * succOp;
       ctx.save();
       ctx.globalAlpha = succOp;
-      ctx.strokeStyle = COLOR_EYE;
+      ctx.strokeStyle = eyeColor;
       ctx.lineWidth = 1.5;
       ctx.translate(19.55, 12.7);
       ctx.scale(sc, sc);
@@ -783,7 +814,7 @@ export struct MochiMascot {
       const sc: number = 0.75 + 0.25 * errOp;
       ctx.save();
       ctx.globalAlpha = errOp;
-      ctx.strokeStyle = COLOR_EYE;
+      ctx.strokeStyle = eyeColor;
       ctx.lineWidth = 1.45;
       ctx.translate(19.5, 12.7);
       ctx.scale(sc, sc);
@@ -807,7 +838,7 @@ export struct MochiMascot {
       const sleepEyeY: number = 3.4 + sleepBr * 0.8;
       ctx.save();
       ctx.globalAlpha = slpOp;
-      ctx.strokeStyle = COLOR_EYE;
+      ctx.strokeStyle = eyeColor;
       ctx.lineWidth = 1.4;
       ctx.translate(0, sleepEyeY);
       ctx.beginPath();
@@ -825,7 +856,7 @@ export struct MochiMascot {
     if (arcsOp > 0.01) {
       const arc1P: number = this.reduceMotion ? 0.45 : ((g % 1.1) / 1.1);
       const arc2P: number = this.reduceMotion ? 0.80 : (((g + 0.55) % 1.1) / 1.1);
-      ctx.strokeStyle = COLOR_BODY;
+      ctx.strokeStyle = bodyColor;
       ctx.lineWidth = 1.35;
 
       const a1Op: number = arcsOp * Math.sin(arc1P * Math.PI) * 0.9;
@@ -864,7 +895,7 @@ export struct MochiMascot {
       const sparkP: number = this.reduceMotion
         ? 1.0
         : (0.6 + 0.55 * (0.5 - 0.5 * Math.cos((g * Math.PI * 2.0) / 1.7)));
-      ctx.fillStyle = COLOR_BODY;
+      ctx.fillStyle = bodyColor;
       ctx.globalAlpha = sparksOp;
 
       ctx.save();
@@ -900,7 +931,7 @@ export struct MochiMascot {
     if (zzzOp > 0.01) {
       const z1P: number = this.reduceMotion ? 0.35 : ((g % 2.8) / 2.8);
       const z2P: number = this.reduceMotion ? 0.72 : (((g + 1.4) % 2.8) / 2.8);
-      ctx.strokeStyle = COLOR_BODY;
+      ctx.strokeStyle = bodyColor;
 
       const z1Op: number = zzzOp * Math.sin(z1P * Math.PI) * 0.9;
       if (z1Op > 0.01) {

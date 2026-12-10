@@ -3,6 +3,7 @@ import {
   ParsedActivityDetail,
   TimelineStepItem
 } from '../api/ActivityTimeline';
+import { BrowserHelper } from '../api/BrowserHelper';
 import {
   AccessSettings,
   ActivityEnvelope,
@@ -15,6 +16,7 @@ import {
   BrowserOpenResult,
   BrowsersOverview,
   CatalogResponse,
+  CloudDesktopStreamResult,
   ComputerView,
   CreateGoalStepRequest,
   DeviceSummary,
@@ -33,6 +35,7 @@ import {
   MoodView,
   NotifySettings,
   NuonuoSurface,
+  OpenPageItem,
   PatchGoalRequest,
   PersonaInfo,
   ProactiveEnvelope,
@@ -46,6 +49,7 @@ import {
   SessionSummary,
   SkillItem,
   SourceInfo,
+  TicketBrowserStateResponse,
   TicketDetail,
   TicketItem,
   UsageRow
@@ -144,6 +148,12 @@ export class CompanionStore {
   private detailRefreshInFlight: boolean = false;
   private detailRefreshPending: boolean = false;
   private detailRefreshSeq: number = 0;
+  private browsersRefreshTimer: number = -1;
+  private browsersRefreshInFlight: boolean = false;
+  private browsersRefreshPending: boolean = false;
+  private browsersRefreshSeq: number = 0;
+  private browserSessionGeneration: number = 0;
+  private browsersBgRunId: number = 0;
 
   constructor(client: NuonuoClient) {
     this.client = client;
@@ -169,6 +179,7 @@ export class CompanionStore {
   }
 
   public clear(): void {
+    this.browserSessionGeneration += 1;
     this.clearActivityTimers();
     this.workerStateMap.clear();
     this.workerTextMap.clear();
@@ -181,6 +192,10 @@ export class CompanionStore {
     this.detailRefreshInFlight = false;
     this.detailRefreshPending = false;
     this.detailRefreshSeq += 1;
+    this.browsersRefreshInFlight = false;
+    this.browsersRefreshPending = false;
+    this.browsersRefreshSeq += 1;
+    this.browsersBgRunId += 1;
     this.feedItems = [];
     this.feedUnseen = 0;
     this.artifacts = [];
@@ -361,6 +376,10 @@ export class CompanionStore {
     if (this.detailRefreshTimer >= 0) {
       clearTimeout(this.detailRefreshTimer);
       this.detailRefreshTimer = -1;
+    }
+    if (this.browsersRefreshTimer >= 0) {
+      clearTimeout(this.browsersRefreshTimer);
+      this.browsersRefreshTimer = -1;
     }
   }
 
@@ -885,41 +904,322 @@ export class CompanionStore {
   }
 
   public async refreshBrowsers(): Promise<void> {
-    this.browsers = await this.client.fetchBrowsers();
+    const seq: number = ++this.browsersRefreshSeq;
+    const next: BrowsersOverview = await this.client.fetchBrowsers();
+    if (seq === this.browsersRefreshSeq) {
+      this.browsers = next;
+    }
+  }
+
+  public scheduleBrowsersRefresh(delayMs: number = 0): void {
+    if (this.browsersRefreshInFlight) {
+      this.browsersRefreshPending = true;
+      return;
+    }
+    if (this.browsersRefreshTimer >= 0) {
+      if (delayMs > 0) {
+        return;
+      }
+      clearTimeout(this.browsersRefreshTimer);
+      this.browsersRefreshTimer = -1;
+    }
+    const waitMs: number = Math.max(0, delayMs);
+    this.browsersRefreshTimer = setTimeout(() => {
+      this.browsersRefreshTimer = -1;
+      this.runBackgroundBrowsersRefresh();
+    }, waitMs);
+  }
+
+  private runBackgroundBrowsersRefresh(): void {
+    if (this.browsersRefreshInFlight) {
+      this.browsersRefreshPending = true;
+      return;
+    }
+    this.browsersRefreshInFlight = true;
+    const runId: number = ++this.browsersBgRunId;
+    const seq: number = ++this.browsersRefreshSeq;
+    this.client.fetchBrowsers()
+      .then((next: BrowsersOverview) => {
+        if (runId === this.browsersBgRunId && seq === this.browsersRefreshSeq) {
+          this.browsers = next;
+        }
+      })
+      .catch(() => {
+        // Non-blocking background refresh must not overturn or delay confirmed POST mutations.
+      })
+      .finally(() => {
+        if (runId !== this.browsersBgRunId) {
+          return;
+        }
+        this.browsersRefreshInFlight = false;
+        if (this.browsersRefreshPending) {
+          this.browsersRefreshPending = false;
+          this.scheduleBrowsersRefresh(60);
+        }
+      });
+  }
+
+  private cloneOpenPage(
+    page: OpenPageItem,
+    key: string,
+    url: string,
+    title: string,
+    handoff: boolean,
+    hasDesktop: boolean,
+    computerId?: string
+  ): OpenPageItem {
+    return {
+      key: key,
+      kind: page.kind,
+      computerId: computerId,
+      browser: page.browser,
+      tab: page.tab,
+      title: title,
+      url: url,
+      handoff: handoff,
+      hasDesktop: hasDesktop
+    };
+  }
+
+  private applyBrowserPageOpened(res: BrowserOpenResult): void {
+    this.browsersRefreshSeq += 1;
+    const key: string = (res.key ?? '').trim();
+    if (key.length === 0 || this.browsers === null) {
+      return;
+    }
+    const cur: BrowsersOverview = this.browsers;
+    const nextPages: Array<OpenPageItem> = [];
+    let matched: boolean = false;
+    for (let i: number = 0; i < cur.pages.length; i++) {
+      const p: OpenPageItem = cur.pages[i];
+      if (p.key === key) {
+        matched = true;
+        const nextUrl: string = (res.url !== undefined && res.url.length > 0) ? res.url : p.url;
+        const nextHasDesktop: boolean = res.hasDesktop !== undefined ? res.hasDesktop : p.hasDesktop;
+        const nextCompId: string | undefined = (res.computerId !== undefined && res.computerId.length > 0)
+          ? res.computerId
+          : p.computerId;
+        nextPages.push(this.cloneOpenPage(p, p.key, nextUrl, p.title, p.handoff, nextHasDesktop, nextCompId));
+      } else {
+        nextPages.push(p);
+      }
+    }
+    if (!matched) {
+      const isCloud: boolean = BrowserHelper.isCloudKey(key);
+      const parsedComp: string = BrowserHelper.parseCloudComputerId(key);
+      const compId: string | undefined = (res.computerId !== undefined && res.computerId.length > 0)
+        ? res.computerId
+        : (parsedComp.length > 0 ? parsedComp : undefined);
+      const colonIdx: number = key.lastIndexOf(':');
+      const tabId: string = colonIdx >= 0 ? key.substring(colonIdx + 1) : key;
+      nextPages.push({
+        key: key,
+        kind: isCloud ? 'cloud' : 'local',
+        computerId: compId,
+        browser: isCloud ? (key.split(':')[2] ?? '') : 'local',
+        tab: tabId,
+        title: '',
+        url: res.url ?? '',
+        handoff: false,
+        hasDesktop: res.hasDesktop === true
+      });
+    }
+    this.browsers = {
+      available: cur.available,
+      computer: cur.computer,
+      pages: nextPages
+    };
+  }
+
+  private applyBrowserPageHandoff(requestedKey: string, res: BrowserHandoffResult): void {
+    this.browsersRefreshSeq += 1;
+    if (!res.ok || this.browsers === null) {
+      return;
+    }
+    const effectiveKey: string = (res.key !== undefined && res.key.trim().length > 0)
+      ? res.key.trim()
+      : requestedKey;
+    const cur: BrowsersOverview = this.browsers;
+    const nextPages: Array<OpenPageItem> = [];
+    let matched: boolean = false;
+    for (let i: number = 0; i < cur.pages.length; i++) {
+      const p: OpenPageItem = cur.pages[i];
+      if (p.key === requestedKey || p.key === effectiveKey) {
+        matched = true;
+        const nextUrl: string = res.url.length > 0 ? res.url : p.url;
+        const nextTitle: string = res.title.length > 0 ? res.title : p.title;
+        const nextHasDesktop: boolean = res.hasDesktop || p.hasDesktop;
+        const nextCompId: string | undefined = (res.computerId !== undefined && res.computerId.length > 0)
+          ? res.computerId
+          : p.computerId;
+        nextPages.push(this.cloneOpenPage(p, effectiveKey, nextUrl, nextTitle, true, nextHasDesktop, nextCompId));
+      } else {
+        nextPages.push(p);
+      }
+    }
+    if (matched) {
+      this.browsers = {
+        available: cur.available,
+        computer: cur.computer,
+        pages: nextPages
+      };
+    }
+  }
+
+  private applyBrowserPageReturned(key: string): void {
+    this.browsersRefreshSeq += 1;
+    if (this.browsers === null) {
+      return;
+    }
+    const cur: BrowsersOverview = this.browsers;
+    const nextPages: Array<OpenPageItem> = [];
+    let changed: boolean = false;
+    for (let i: number = 0; i < cur.pages.length; i++) {
+      const p: OpenPageItem = cur.pages[i];
+      if (p.key === key && p.handoff) {
+        changed = true;
+        nextPages.push(this.cloneOpenPage(p, p.key, p.url, p.title, false, p.hasDesktop, p.computerId));
+      } else {
+        nextPages.push(p);
+      }
+    }
+    if (changed) {
+      this.browsers = {
+        available: cur.available,
+        computer: cur.computer,
+        pages: nextPages
+      };
+    }
+  }
+
+  private applyBrowserPageClosed(key: string): void {
+    this.browsersRefreshSeq += 1;
+    if (this.browsers === null) {
+      return;
+    }
+    const cur: BrowsersOverview = this.browsers;
+    const nextPages: Array<OpenPageItem> = [];
+    let removed: boolean = false;
+    for (let i: number = 0; i < cur.pages.length; i++) {
+      if (cur.pages[i].key === key) {
+        removed = true;
+      } else {
+        nextPages.push(cur.pages[i]);
+      }
+    }
+    if (removed) {
+      this.browsers = {
+        available: cur.available,
+        computer: cur.computer,
+        pages: nextPages
+      };
+    }
   }
 
   public async refreshComputers(): Promise<void> {
     this.computers = await this.client.fetchComputers();
   }
 
+  private async browserSessionResult<T>(request: Promise<T>): Promise<T> {
+    const generation: number = this.browserSessionGeneration;
+    const result: T = await request;
+    if (generation !== this.browserSessionGeneration) {
+      throw new Error('浏览器操作所属会话已切换');
+    }
+    return result;
+  }
+
   public async openBrowserPage(url?: string): Promise<BrowserOpenResult> {
-    const res: BrowserOpenResult = await this.client.openBrowserPage(url);
-    await this.refreshBrowsers();
+    const res: BrowserOpenResult = await this.browserSessionResult(this.client.openBrowserPage(url));
+    this.applyBrowserPageOpened(res);
+    this.scheduleBrowsersRefresh(0);
     return res;
   }
 
   public async closeBrowserPage(key: string): Promise<void> {
-    await this.client.closeBrowserPage(key);
-    await this.refreshBrowsers();
+    await this.browserSessionResult(this.client.closeBrowserPage(key));
+    this.applyBrowserPageClosed(key);
+    this.scheduleBrowsersRefresh(0);
   }
 
   public async handoffBrowserPage(key: string): Promise<BrowserHandoffResult> {
-    const res: BrowserHandoffResult = await this.client.handoffBrowserPage(key);
-    await this.refreshBrowsers();
+    const res: BrowserHandoffResult = await this.browserSessionResult(this.client.handoffBrowserPage(key));
+    this.applyBrowserPageHandoff(key, res);
+    this.scheduleBrowsersRefresh(0);
     return res;
   }
 
   public async returnBrowserPage(key: string, note?: string): Promise<void> {
-    await this.client.returnBrowserPage(key, note);
-    await this.refreshBrowsers();
+    await this.browserSessionResult(this.client.returnBrowserPage(key, note));
+    this.applyBrowserPageReturned(key);
+    this.scheduleTicketsRefresh(80);
+    this.scheduleBrowsersRefresh(0);
   }
 
-  public async sendBrowserInput(key: string, action: BrowserInputAction): Promise<BrowserInputResult> {
-    return await this.client.sendBrowserInput(key, action);
+  public async sendBrowserInput(
+    key: string,
+    action: BrowserInputAction,
+    mode?: string
+  ): Promise<BrowserInputResult> {
+    return await this.client.sendBrowserInput(key, action, mode);
   }
 
   public async fetchBrowserScreenshot(key: string): Promise<ArrayBuffer> {
     return await this.client.fetchBrowserScreenshot(key);
+  }
+
+  public async requestCloudDesktop(
+    computerId: string,
+    viewOnly: boolean = false
+  ): Promise<CloudDesktopStreamResult> {
+    return await this.client.requestCloudDesktop(computerId, viewOnly);
+  }
+
+  public async resolveCloudDesktopStreamUrl(rawUrl: string | null | undefined): Promise<string> {
+    return await this.client.resolveCloudDesktopStreamUrl(rawUrl);
+  }
+
+  public async fetchCloudDesktopScreenshot(computerId: string): Promise<ArrayBuffer> {
+    return await this.client.fetchCloudDesktopScreenshot(computerId);
+  }
+
+  public async fetchTicketBrowserState(ticketId: string): Promise<TicketBrowserStateResponse> {
+    return await this.client.fetchTicketBrowserState(ticketId);
+  }
+
+  public async fetchTicketBrowserScreenshot(ticketId: string): Promise<ArrayBuffer> {
+    return await this.client.fetchTicketBrowserScreenshot(ticketId);
+  }
+
+  public async fetchTicketBrowserStepShot(ticketId: string, stepIndex: number): Promise<ArrayBuffer> {
+    return await this.client.fetchTicketBrowserStepShot(ticketId, stepIndex);
+  }
+
+  public getHandoffTickets(conversationId: string = '', mainConversationId: string = ''): Array<TicketItem> {
+    const resolvedId: string = (conversationId === 'main' && mainConversationId.length > 0)
+      ? mainConversationId
+      : conversationId;
+    const matched: Array<TicketItem> = [];
+    for (let i: number = 0; i < this.tickets.length; i++) {
+      const item: TicketItem = this.tickets[i];
+      const isDone: boolean = (item.ended !== null && item.ended !== undefined) ||
+        item.stage === 'ended' || item.stage.startsWith('ended/');
+      if (isDone) {
+        continue;
+      }
+      if (item.attention === undefined || item.attention === null || item.attention.kind !== 'handoff') {
+        continue;
+      }
+      if (conversationId.length === 0) {
+        matched.push(item);
+        continue;
+      }
+      const itemConv: string = item.conversationId ?? '';
+      if (itemConv === conversationId || (resolvedId.length > 0 && itemConv === resolvedId)) {
+        matched.push(item);
+      }
+    }
+    return matched;
   }
 
   public async wakeComputer(computerId: string): Promise<void> {

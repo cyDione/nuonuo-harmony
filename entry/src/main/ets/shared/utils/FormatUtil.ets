@@ -120,14 +120,23 @@ export class FormatUtil {
     if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (lower.endsWith('.mp3')) return 'audio/mpeg';
     if (lower.endsWith('.wav')) return 'audio/wav';
-    if (lower.endsWith('.mp4')) return 'video/mp4';
+    if (lower.endsWith('.m4a')) return 'audio/mp4';
+    if (lower.endsWith('.aac')) return 'audio/aac';
+    if (lower.endsWith('.ogg')) return 'audio/ogg';
+    if (lower.endsWith('.flac')) return 'audio/flac';
+    if (lower.endsWith('.opus')) return 'audio/opus';
+    if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
+    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.endsWith('.mkv')) return 'video/x-matroska';
+    if (lower.endsWith('.webm')) return 'video/webm';
+    if (lower.endsWith('.ts')) return 'video/mp2t';
     return 'application/octet-stream';
   }
 
   public static isImageAttachment(mime: string, fileName: string): boolean {
     const m: string = (mime || '').toLowerCase();
     if (m === 'image/png' || m === 'image/jpeg' || m === 'image/webp' ||
-      m === 'image/gif' || m === 'image/svg+xml') {
+      m === 'image/gif' || m === 'image/svg+xml' || m.startsWith('image/')) {
       return true;
     }
     const lower: string = (fileName || '').toLowerCase();
@@ -135,7 +144,54 @@ export class FormatUtil {
       lower.endsWith('.webp') || lower.endsWith('.gif') || lower.endsWith('.svg');
   }
 
+  public static isSvgAttachment(mime: string, fileName: string): boolean {
+    const m: string = (mime || '').toLowerCase();
+    const lower: string = (fileName || '').toLowerCase();
+    return m === 'image/svg+xml' || lower.endsWith('.svg');
+  }
+
+  public static isVideoAttachment(mime: string, fileName: string): boolean {
+    const m: string = (mime || '').toLowerCase();
+    if (m.startsWith('video/')) {
+      return true;
+    }
+    const lower: string = (fileName || '').toLowerCase();
+    return lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.mkv') ||
+      lower.endsWith('.webm') || lower.endsWith('.m4v');
+  }
+
+  public static isAudioAttachment(mime: string, fileName: string): boolean {
+    const m: string = (mime || '').toLowerCase();
+    if (m.startsWith('audio/')) {
+      return true;
+    }
+    const lower: string = (fileName || '').toLowerCase();
+    return lower.endsWith('.mp3') || lower.endsWith('.wav') || lower.endsWith('.m4a') ||
+      lower.endsWith('.aac') || lower.endsWith('.ogg') || lower.endsWith('.flac') ||
+      lower.endsWith('.opus');
+  }
+
+  public static formatDurationMs(durationMs: number): string {
+    if (!Number.isFinite(durationMs) || durationMs <= 0) {
+      return '0:00';
+    }
+    const totalSec: number = Math.max(0, Math.round(durationMs / 1000));
+    const hrs: number = Math.floor(totalSec / 3600);
+    const mins: number = Math.floor((totalSec % 3600) / 60);
+    const secs: number = totalSec % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  }
+
   public static fileIconName(mime: string, fileName: string): string {
+    if (FormatUtil.isAudioAttachment(mime, fileName)) {
+      return 'music';
+    }
+    if (FormatUtil.isVideoAttachment(mime, fileName)) {
+      return 'film';
+    }
     const m: string = (mime || '').toLowerCase();
     const lower: string = (fileName || '').toLowerCase();
     if (m.indexOf('csv') >= 0 || m.indexOf('sheet') >= 0 || m.indexOf('excel') >= 0 ||

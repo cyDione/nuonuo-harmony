@@ -1,26 +1,40 @@
-import { ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
-import { HdsSideBar } from '@kit.UIDesignKit';
-import { ApprovalItem, AttachmentItem, ConversationItem, MochiStatus } from '../../core/api/Models';
+import { ColorMetrics, ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
+import { ActionBarButton, ActionBarStyle, BlurStrategy, HdsActionBar, HdsSideBar } from '@kit.UIDesignKit';
+import { ApprovalItem, ConversationItem, TicketItem } from '../../core/api/Models';
+import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
+import { CompanionStore } from '../../core/store/CompanionStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
-import { LucideIcon } from '../../shared/components/LucideIcon';
-import { MochiMascot } from '../../shared/components/MochiMascot';
+import { BrowserHandoffCard } from '../../shared/components/BrowserHandoffCard';
+import { resolveLucideResource } from '../../shared/components/LucideIcon';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { TypingPulseBubble } from '../../shared/components/TypingPulseBubble';
+import {
+  CHAT_PENDING_ATTACH_EXTRA_MARGIN_VP,
+  CHAT_PENDING_SHADOW_PAD_BOTTOM_VP
+} from '../../shared/layout/ChatAttachmentStyle';
+import { ChatStreamLayoutMetrics, computeStreamRowWidth } from '../../shared/layout/MarkdownBubbleLayout';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
+import {
+  resolveHdsActionBarBgColor,
+  resolveHdsActionBarBlurStyle
+} from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 import {
+  ChatSidebarColorStyle,
   NUONUO_THEME_KEY,
   NuonuoFont,
   NuonuoPalette,
-  NuonuoRadius,
   NuonuoSpace,
   NuonuoTheme,
-  NuonuoTypeScale
+  NuonuoTypeScale,
+  resolveChatSidebarColors,
+  safeColorMetrics
 } from '../../shared/theme/NuonuoTheme';
 import { ChatBubbleRow } from './ChatBubbleRow';
+import { ChatPendingAttachmentBar } from './ChatPendingAttachmentBar';
 import { ThreadQuickList } from './ThreadQuickSheet';
 
 /**
@@ -40,6 +54,7 @@ export struct ChatPage {
 
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
+  @Local private companion: CompanionStore = StoreHub.get().companion;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private winUtil: WindowUtil = WindowUtil.get();
   @Local private showSideBar: boolean = true;
@@ -53,13 +68,69 @@ export struct ChatPage {
   private pendingInstantBottom: boolean = true;
   private scrollViewportHeight: number = 0;
   private streamContentHeight: number = 0;
+  private measuredStreamLayoutWidthVp: number = 0;
+  private readonly streamLayout: ChatStreamLayoutMetrics = new ChatStreamLayoutMetrics();
   private revealTimerId: number = -1;
   private safetyRevealTimerId: number = -1;
   private autoScrollResetTimerId: number = -1;
   private liveBubbleCutoffTs: number = Date.now();
+  private readonly scrollToBottomBtn: ActionBarButton = new ActionBarButton({
+    baseIcon: resolveLucideResource('arrow_down'),
+    width: LengthMetrics.vp(40),
+    iconSize: LengthMetrics.vp(18),
+    shadowStyle: ShadowStyle.OUTER_DEFAULT_SM,
+    accessibilityText: '回到底部',
+    onClick: () => {
+      NuonuoMotion.haptic('soft', this.session.reduceMotion);
+      this.userScrolledUp = false;
+      this.showScrollToBottom = false;
+      this.scrollToBottomSmooth(0);
+    }
+  });
+  private readonly scrollToBottomBarStyle: ActionBarStyle = new ActionBarStyle({
+    height: LengthMetrics.vp(40),
+    margin: LengthMetrics.vp(0),
+    backgroundBlurStyle: resolveHdsActionBarBlurStyle(this.session.hdsMaterialTier),
+    backgroundColor: resolveHdsActionBarBgColor(this.theme, this.session.hdsMaterialTier)
+  });
+
+  private syncScrollActionBarAppearance(): void {
+    const tier: string = this.session.hdsMaterialTier;
+    const bgColor: ColorMetrics = resolveHdsActionBarBgColor(this.theme, tier);
+    this.scrollToBottomBtn.iconFillColor = safeColorMetrics(this.theme.textPrimary);
+    this.scrollToBottomBtn.backgroundColor = bgColor;
+    this.scrollToBottomBarStyle.backgroundBlurStyle = resolveHdsActionBarBlurStyle(tier);
+    this.scrollToBottomBarStyle.backgroundColor = bgColor;
+  }
+
+  @Monitor('session.hdsMaterialTier', 'theme')
+  onScrollActionBarThemeChanged(): void {
+    this.syncScrollActionBarAppearance();
+  }
+
+  private syncStreamRowWidth(): void {
+    const hPad: number = this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE;
+    const panelWidth: number = this.containerSize.height > 0 && this.containerSize.width > 0
+      ? Math.min(this.containerSize.width, this.winUtil.windowWidthVp)
+      : (this.winUtil.isUnfolded && this.showSideBar
+          ? Math.max(240, this.winUtil.windowWidthVp - this.winUtil.chatSideBarWidthVp)
+          : this.winUtil.windowWidthVp);
+    const layoutWidth: number = this.measuredStreamLayoutWidthVp > 0
+      ? Math.min(this.measuredStreamLayoutWidthVp, 640)
+      : Math.min(panelWidth, 640);
+    this.streamLayout.updateRowWidth(computeStreamRowWidth(layoutWidth, hPad));
+  }
+
+  @Monitor('containerSize', 'winUtil.windowWidthVp', 'winUtil.isUnfolded', 'winUtil.chatSideBarWidthVp', 'showSideBar')
+  onStreamLayoutBoundsChanged(): void {
+    this.measuredStreamLayoutWidthVp = 0;
+    this.syncStreamRowWidth();
+  }
 
   aboutToAppear(): void {
     this.liveBubbleCutoffTs = Date.now();
+    this.syncScrollActionBarAppearance();
+    this.syncStreamRowWidth();
     if (this.chat.activeMessages.length > 0) {
       this.pendingInstantBottom = true;
       this.scheduleInstantBottomAndReveal(24);
@@ -217,11 +288,11 @@ export struct ChatPage {
 
   private resolveScrollToBottomMargin(): number {
     if (this.foldedInputFocused && this.winUtil.isKeyboardOpen) {
-      const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? 46 : 0;
+      const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? CHAT_PENDING_ATTACH_EXTRA_MARGIN_VP : 0;
       return 10 + 56 + 12 + attachExtraVp;
     }
     const dockTopVp: number = Math.max(14, Math.round(this.winUtil.bottomSafeAreaVp)) + 56;
-    const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? 46 : 0;
+    const attachExtraVp: number = this.chat.pendingAttachments.length > 0 ? CHAT_PENDING_ATTACH_EXTRA_MARGIN_VP : 0;
     return dockTopVp + 12 + attachExtraVp;
   }
 
@@ -316,36 +387,6 @@ export struct ChatPage {
         this.chat.typingConversationId === this.chat.activeConversationId);
   }
 
-  private isTailAssistantHeader(index: number): boolean {
-    const msgs: Array<ObservableMessage> = this.chat.activeMessages;
-    if (index < 0 || index >= msgs.length || this.isMainTypingHere()) {
-      return false;
-    }
-    let tail: number = msgs.length - 1;
-    while (tail >= 0 && (msgs[tail].role === 'system' || msgs[tail].role === 'event')) {
-      tail -= 1;
-    }
-    if (tail < 0 || msgs[tail].role !== 'assistant') {
-      return false;
-    }
-    while (tail > 0 && msgs[tail].role === 'assistant' && this.shouldMergeHeader(tail)) {
-      tail -= 1;
-    }
-    return index === tail;
-  }
-
-  private shouldShowTypingHeader(): boolean {
-    const msgs: Array<ObservableMessage> = this.chat.activeMessages;
-    if (msgs.length === 0) {
-      return true;
-    }
-    const last: ObservableMessage = msgs[msgs.length - 1];
-    if (last.role !== 'assistant') {
-      return true;
-    }
-    return Math.abs(Date.now() - last.createdAt) >= 180000;
-  }
-
   private shouldShowTimeDivider(index: number): boolean {
     if (index < 0 || index >= this.chat.activeMessages.length) {
       return false;
@@ -377,14 +418,7 @@ export struct ChatPage {
 
   @Builder
   private renderEmptyState() {
-    Column({ space: NuonuoSpace.MD }) {
-      MochiMascot({
-        status: this.session.mochiStatus,
-        orbSize: 72,
-        enableGlow: false,
-        reduceMotion: this.session.reduceMotion
-      })
-
+    Column({ space: NuonuoSpace.SM }) {
       Text(this.session.authenticated
         ? `和${this.session.getAssistantName()}聊聊`
         : '本地预览模式')
@@ -397,11 +431,11 @@ export struct ChatPage {
         Text('前往设置连接服务端')
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-          .fontColor(this.theme.textTertiary)
+          .fontColor(this.theme.isDark ? this.theme.textTertiary : this.theme.textSecondary)
       }
     }
     .width('100%')
-    .padding({ top: 72, bottom: 48, left: NuonuoSpace.XL, right: NuonuoSpace.XL })
+    .padding({ top: 96, bottom: 48, left: NuonuoSpace.XL, right: NuonuoSpace.XL })
     .alignItems(HorizontalAlign.Center)
   }
 
@@ -436,6 +470,27 @@ export struct ChatPage {
               }, (item: ApprovalItem) => item.id)
             }
 
+            // Task-initiated Browser Handoff cards for this conversation
+            if (this.companion.getHandoffTickets(this.chat.activeConversationId, this.session.getMainConversationId()).length > 0) {
+              ForEach(
+                this.companion.getHandoffTickets(this.chat.activeConversationId, this.session.getMainConversationId()),
+                (handoffTicket: TicketItem) => {
+                  Column() {
+                    BrowserHandoffCard({
+                      ticket: handoffTicket,
+                      onOpenBrowser: (t: TicketItem) => {
+                        const q: string = t.attention !== undefined && t.attention !== null ? t.attention.question : '';
+                        AppRouter.get().openBrowserTakeover('', q, '', false, '', t.id);
+                      }
+                    })
+                  }
+                  .width('100%')
+                  .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+                },
+                (handoffTicket: TicketItem) => `chat_handoff_${handoffTicket.id}`
+              )
+            }
+
             if (this.chat.activeMessages.length === 0 && !this.chat.loadingMessages) {
               this.renderEmptyState();
             } else {
@@ -444,9 +499,8 @@ export struct ChatPage {
                   message: msg,
                   mergeHeader: this.shouldMergeHeader(index),
                   showTimeDivider: this.shouldShowTimeDivider(index),
-                  assistantName: this.session.getAssistantName(),
                   animateEntrance: this.shouldAnimateLiveMessage(msg),
-                  isTailAssistantHeader: this.isTailAssistantHeader(index),
+                  streamLayout: this.streamLayout,
                   onRetryFailed: (localId: string) => {
                     this.chat.retryFailedMessage(this.chat.activeConversationId, localId).catch(() => {});
                   },
@@ -460,33 +514,14 @@ export struct ChatPage {
               }, (msg: ObservableMessage) => msg.id)
             }
 
-            // Minimal 58x30 3-dot wave typing pulse + live thinking/working Mochi header — ZERO text or tool noise
+            // Minimal 58x30 3-dot wave typing pulse — clean 1:1 IM stream without repeated avatar/name header
             if (this.isMainTypingHere()) {
-              Column({ space: 6 }) {
-                if (this.shouldShowTypingHeader()) {
-                  Row({ space: 6 }) {
-                    MochiMascot({
-                      status: this.session.mochiStatus === MochiStatus.WORKING
-                        ? MochiStatus.WORKING
-                        : MochiStatus.THINKING,
-                      orbSize: 18,
-                      enableGlow: false,
-                      reduceMotion: this.session.reduceMotion
-                    })
-                    Text(this.session.getAssistantName())
-                      .fontFamily(NuonuoFont.SANS)
-                      .fontSize(this.theme.fs(11.5))
-                      .fontColor(this.theme.textTertiary)
-                  }
-                  .padding({ left: 2 })
-                  .alignItems(VerticalAlign.Center)
-                }
-
+              Column() {
                 TypingPulseBubble({ reduceMotion: this.session.reduceMotion })
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
-              .padding({ top: this.shouldShowTypingHeader() ? 8 : 2, bottom: 2 })
+              .padding({ top: 6, bottom: 2 })
               .transition(NuonuoMotion.typingSlotTransition(this.session.reduceMotion))
             }
           }
@@ -500,6 +535,11 @@ export struct ChatPage {
               bottom: this.chat.pendingAttachments.length > 0 ? 12 : this.resolveStreamBottomPadding()
             })
             .onAreaChange((_oldVal: Area, newVal: Area) => {
+              const nextW: number = Number(newVal.width);
+              if (Number.isFinite(nextW) && nextW > 0 && Math.abs(this.measuredStreamLayoutWidthVp - nextW) >= 0.5) {
+                this.measuredStreamLayoutWidthVp = nextW;
+                this.syncStreamRowWidth();
+              }
               const nextH: number = Number(newVal.height);
               if (Number.isFinite(nextH) && nextH >= 0) {
                 this.streamContentHeight = nextH;
@@ -539,82 +579,52 @@ export struct ChatPage {
 
           // Pending attachment chip strip floating right above the native HdsTabs miniBar input capsule
           if (this.chat.pendingAttachments.length > 0) {
-            Scroll() {
-              Row({ space: 8 }) {
-                ForEach(this.chat.pendingAttachments, (att: AttachmentItem) => {
-                  Row({ space: 6 }) {
-                    LucideIcon({ name: 'file_text', iconSize: 14, tintColor: this.theme.brand })
-                    Text(att.name)
-                      .fontFamily(NuonuoFont.SANS)
-                      .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-                      .fontColor(this.theme.textPrimary)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .constraintSize({ maxWidth: 150 })
-                    LucideIcon({ name: 'x', iconSize: 13, tintColor: this.theme.textTertiary })
-                  }
-                  .padding({ left: 10, right: 8, top: 6, bottom: 6 })
-                  .backgroundColor(this.theme.card)
-                  .borderRadius(NuonuoRadius.PILL)
-                  .border({ width: 0.65, color: this.theme.hairline })
-                  .onClick(() => {
-                    this.chat.removePendingAttachment(att.id, true);
-                  })
-                }, (att: AttachmentItem) => att.id)
-              }
-              .padding({
-                left: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
-                right: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE
+            Column() {
+              ChatPendingAttachmentBar({
+                items: this.chat.pendingAttachments,
+                stripId: 'nuonuo_main_pending_att_strip',
+                horizontalEdgePadding: this.winUtil.isUnfolded ? NuonuoSpace.XL : NuonuoSpace.BASE,
+                onRemove: (attachmentId: string) => {
+                  this.chat.removePendingAttachment(attachmentId, true);
+                }
               })
             }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
             .width('100%')
             .constraintSize({ maxWidth: 640 })
-            .padding({ top: 4, bottom: this.resolveStreamBottomPadding() })
+            .padding({
+              bottom: Math.max(0, this.resolveStreamBottomPadding() - CHAT_PENDING_SHADOW_PAD_BOTTOM_VP)
+            })
           }
         }
         .width('100%')
         .height('100%')
         .alignItems(HorizontalAlign.Center)
 
-        // Floating "back to bottom" button centered right above the input capsule when scrolling up history
+        // Floating native HdsActionBar "back to bottom" button centered right above the input capsule
         if (this.showScrollToBottom && !this.session.voiceRecording) {
           Column() {
-            Button({ type: ButtonType.Circle, stateEffect: true }) {
-              LucideIcon({ name: 'arrow_down', iconSize: 18, tintColor: this.theme.textPrimary })
-            }
-            .id('nuonuo_scroll_to_bottom_btn')
-            .width(38)
-            .height(38)
-            .backgroundColor(this.theme.topBarButtonBg)
-            .border({ width: 0.85, color: this.theme.hairline })
-            .shadow(this.theme.floatingShadow())
-            .stateStyles({
-              normal: {
-                .scale({ x: 1.0, y: 1.0 })
-              },
-              pressed: {
-                .scale(this.session.reduceMotion ? { x: 1.0, y: 1.0 } : { x: 0.90, y: 0.90 })
-              }
-            })
-            .animation(NuonuoMotion.snappySpring(this.session.reduceMotion))
-            .accessibilityText('回到底部')
-            .onClick(() => {
-              this.userScrolledUp = false;
-              this.showScrollToBottom = false;
-              this.scrollToBottomSmooth(0);
+            HdsActionBar({
+              primaryButton: this.scrollToBottomBtn,
+              actionBarStyle: this.scrollToBottomBarStyle,
+              blurStrategy: BlurStrategy.ADAPTIVE
             })
           }
+          .id('nuonuo_scroll_to_bottom_btn')
           .margin({ bottom: this.resolveScrollToBottomMargin() })
           .transition(NuonuoMotion.floatingButtonTransition(this.session.reduceMotion, 8))
         }
       }
       .width('100%')
       .height('100%')
+      .backgroundColor(this.theme.chatCanvas)
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.theme.chatCanvas)
+  }
+
+  private resolveSidebarColors(): ChatSidebarColorStyle {
+    return resolveChatSidebarColors(this.theme);
   }
 
   @Builder
@@ -635,7 +645,11 @@ export struct ChatPage {
     .width('100%')
     .height('100%')
     .padding({ top: this.topContentPadding - 6, bottom: this.resolveStreamBottomPadding() })
-    .backgroundColor(this.theme.canvas)
+    .backgroundColor(this.resolveSidebarColors().panelBg)
+    .border({
+      width: { right: 0.75 },
+      color: this.resolveSidebarColors().dividerColor
+    })
     .onAreaChange((_oldVal: Area, newVal: Area) => {
       this.winUtil.setChatSideBarWidth(Number(newVal.width));
     })
@@ -651,6 +665,8 @@ export struct ChatPage {
           this.renderChatCanvas();
         },
         sideBarContainerType: SideBarContainerType.Embed,
+        sideBarColor: this.resolveSidebarColors().panelBg,
+        contentColor: this.resolveSidebarColors().contentBg,
         sideBarWidth: 256,
         minSideBarWidth: 252,
         maxSideBarWidth: 340,
@@ -663,6 +679,9 @@ export struct ChatPage {
           this.showSideBar = val;
         }
       })
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.resolveSidebarColors().panelBg)
     } else {
       this.renderChatCanvas();
     }

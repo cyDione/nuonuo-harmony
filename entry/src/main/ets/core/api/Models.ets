@@ -48,6 +48,7 @@ export class SecondaryRoutes {
   public static readonly USAGE: string = 'settings_usage';
   public static readonly NOTIFICATIONS: string = 'settings_notifications';
   public static readonly ROUTINES: string = 'settings_routines';
+  public static readonly BROWSER_TAKEOVER: string = 'browser_takeover';
 }
 
 export interface TranscribeResponse {
@@ -69,6 +70,7 @@ export interface LocalUiPrefs {
   briefEnabled?: boolean;
   briefWeekdaysOnly?: boolean;
   localPreviewMode?: boolean;
+  hdsMaterialTier?: string; // 'low' | 'medium' | 'high' (default 'high' = EXQUISITE)
   dirtyClientPrefs?: Array<string>;
 }
 
@@ -76,6 +78,14 @@ export interface NavRouteParam {
   conversationId: string;
   title: string;
   artifactId?: string;
+  fileSize?: number;
+  mime?: string;
+  browserKey?: string;
+  browserReason?: string;
+  browserInitialUrl?: string;
+  browserHasDesktop?: boolean;
+  browserComputerId?: string;
+  ticketId?: string;
 }
 
 // ── Auth & Server Registry ───────────────────────────────────────────────────
@@ -810,6 +820,7 @@ export interface BrowserOpenResult {
 
 export interface BrowserHandoffResult {
   ok: boolean;
+  key?: string;
   url: string;
   title: string;
   hasDesktop: boolean;
@@ -817,11 +828,17 @@ export interface BrowserHandoffResult {
 }
 
 export interface BrowserInputAction {
-  type: string; // 'click' | 'scroll' | 'type' | 'paste' | 'key' | 'goto' | 'reload'
+  type: string; // 'click' | 'drag' | 'scroll' | 'type' | 'paste' | 'key' | 'goto' | 'reload'
   x?: number;
   y?: number;
-  button?: string;
+  button?: string; // 'left' | 'right' | 'middle'
+  double?: boolean;
+  fromX?: number;
+  fromY?: number;
+  toX?: number;
+  toY?: number;
   dy?: number;
+  dx?: number;
   text?: string;
   key?: string;
   url?: string;
@@ -832,6 +849,32 @@ export interface BrowserInputResult {
   url?: string;
   title?: string;
   key?: string;
+}
+
+export interface CloudDesktopStreamResult {
+  ok: boolean;
+  url: string | null;
+  expiresAt?: string;
+}
+
+export interface TicketBrowserPageState {
+  url: string;
+  title: string;
+  handoff: boolean;
+}
+
+export interface BrowserStepItem {
+  n: number;
+  at: number;
+  action: string;
+  url: string;
+  title: string;
+  shot: boolean;
+}
+
+export interface TicketBrowserStateResponse {
+  state: TicketBrowserPageState | null;
+  steps: Array<BrowserStepItem>;
 }
 
 export interface ComputerView {

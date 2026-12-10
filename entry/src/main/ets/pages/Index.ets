@@ -1,8 +1,10 @@
 import { WithEnv } from '@kit.ArkUI';
+import { LIGHTBOX_ROOT_ID, MediaLightboxStore } from '../core/store/MediaLightboxStore';
 import { SessionStore } from '../core/store/SessionStore';
 import { StoreHub } from '../core/store/StoreHub';
 import { NuonuoShell } from '../features/shell/NuonuoShell';
 import { WelcomeView } from '../features/welcome/WelcomeView';
+import { MediaLightboxOverlay } from '../shared/components/MediaLightboxOverlay';
 import {
   NUONUO_THEME_KEY,
   NuonuoFont,
@@ -29,6 +31,9 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (MediaLightboxStore.get().handleBackPress()) {
+      return true;
+    }
     return this.session.handleCompanionBackPress();
   }
 
@@ -40,7 +45,9 @@ struct Index {
         } else {
           WelcomeView()
         }
+        MediaLightboxOverlay()
       }
+      .id(LIGHTBOX_ROOT_ID)
       .width('100%')
       .height('100%')
       .backgroundColor(this.theme.canvas)
