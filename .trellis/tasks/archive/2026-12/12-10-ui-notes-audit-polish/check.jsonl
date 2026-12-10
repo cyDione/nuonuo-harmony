@@ -1,0 +1,6 @@
+{"file": "design-system/nuonuo-harmony/UI-SPEC.md", "reason": "ui-review 三轮（Pass 1 Foundation -> Pass 2 Usage & Craft -> Pass 3 Anti-Slop）验收清单"}
+{"file": "design-system/nuonuo-harmony/MASTER.md", "reason": "视觉 Token 与 WCAG AA 对比度核验基线"}
+{"file": ".trellis/spec/arkui/index.md", "reason": "ArkUI 终检门禁清单"}
+{"file": ".trellis/spec/arkui/arkts-type-safety.md", "reason": "ArkTS 严格类型合规核查"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "HDS-First 与 API 26 运行时护栏核查"}
+{"file": ".trellis/spec/arkui/quality-and-testing.md", "reason": "assembleHap 构建、Hypium 单测与安全红线终检"}

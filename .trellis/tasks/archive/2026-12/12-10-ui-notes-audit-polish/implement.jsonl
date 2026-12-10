@@ -1,0 +1,6 @@
+{"file": "design-system/nuonuo-harmony/UI-SPEC.md", "reason": "可检查 UI 工程规范（基础底线、去 AI 味、17 类 HDS 控件选型与 12 条 API 26 细节打磨）"}
+{"file": "design-system/nuonuo-harmony/MASTER.md", "reason": "Nuonuo Harmony v2 视觉单一真相（清透瓷白 x Grok OLED 色板与 HDS 强制映射）"}
+{"file": ".trellis/spec/arkui/index.md", "reason": "ArkUI 开发前必读索引与质量门禁"}
+{"file": ".trellis/spec/arkui/arkts-type-safety.md", "reason": "ArkTS V2 严格类型规范（零 any/unknown、零 V1 装饰器、显式接口字面量）"}
+{"file": ".trellis/spec/arkui/layout-and-theme.md", "reason": "API 26 HDS-First 布局、LazyColumnLayout 防崩溃红线与 NuonuoMotion 动效契约"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "跨组件公共能力复用准则"}

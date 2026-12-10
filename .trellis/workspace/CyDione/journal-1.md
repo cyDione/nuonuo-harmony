@@ -126,3 +126,37 @@ Extended native HdsTabs miniBar composer to right screen edge with focus stretch
 ### Status
 
 [OK] **Completed**
+
+
+## Session 5: UI Notes 规范建制与全站三轮闭环精修
+<!-- trellis-session: v=2 fp=154ef3609b807f9d -->
+
+**Date**: 2026-12-10
+**Task**: UI Notes 规范建制与全站三轮闭环精修
+**Branch**: `feat/v2-hds-redesign`
+
+### Summary
+
+全局安装 jz0ojiang/ui-notes-skills，结合鸿蒙 API 26 HDS-First 体系建立可逐条检查的 UI-SPEC.md，统筹三路 AGY Neon Extra High 并行完成全站零横跳锁宽、48vp 热区、大字号弹性、码点安全中部截断、三级空态与去 AI 味精修，并通过 assembleHap 与单测验收。
+
+### Main Changes
+
+- 新增 design-system/nuonuo-harmony/UI-SPEC.md 并将零横跳 Stack 锁宽、48vp responseRegion 热区与码点安全中部截断沉淀入 .trellis/spec/arkui/
+- 实现 FormatUtil.middleTruncate 与 Hypium 单测，接入待发附件芯片、文件卡与成果标题，并为音频播放圆钮增加 +1.5vp 光学重心补偿
+- 消除分类/节奏胶囊与历史连接行边框及字重跳变，为探测/连接/换一批/记一条实现同格 Stack 锁宽，补齐新增目标可见标签、连接失败重试主按钮、可选设备名弹簧折叠与长期记忆两步防误删
+- 清理全站单句提示、空态与欢迎语末尾中文句号，升级含文本控件为 constraintSize({ minHeight }) 兼容 1.28x 大字号
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b5ceb01` | docs(design,spec): add checkable UI Notes spec and ArkUI V2 zero-jitter patterns |
+| `6908f1f` | feat(ui): apply UI Notes foundation, craft, and anti-slop polish across views |
+
+### Testing
+
+- [OK] hvigorw assembleHap --no-daemon 编译零错误通过；FormatUtilTest 等纯逻辑单元测试全部通过；全仓正则扫描 0 处 any/unknown、V1 装饰器、Curve.EaseIn 与单句尾句号
+
+### Status
+
+[OK] **Completed**
