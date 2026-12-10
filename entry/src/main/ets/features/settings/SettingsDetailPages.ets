@@ -242,7 +242,7 @@ export struct AppearanceSettingsPage {
             backgroundSystemMaterial: uiMaterial.Material.empty
           })
 
-          Text('调用系统原生 HDS 材质档位（SMOOTH / GENTLE / EXQUISITE），默认启用最高精美档位。')
+          Text('调用系统原生 HDS 材质档位（SMOOTH / GENTLE / EXQUISITE），默认启用最高精美档位')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12))
             .fontColor(this.theme.textTertiary)
@@ -767,7 +767,7 @@ export struct DevicesSessionsPage {
           SettingsEmptyNoticeCard({
             icon: 'smartphone',
             title: '未连接到服务端',
-            detail: '请先在「服务连接」完成配对，以查看并管理已配对设备与活跃会话。'
+            detail: '请先在「服务连接」完成配对，以查看并管理已配对设备与活跃会话'
           })
         } else {
           Text(`已配对设备 (${this.companion.devices.length})`)
@@ -928,8 +928,8 @@ export struct ModelRoutingPage {
             icon: 'sliders',
             title: this.session.authenticated ? '暂无模型路由配置' : '未连接到服务端',
             detail: this.session.authenticated
-              ? '服务端尚未返回 12 层角色模型映射。'
-              : '请先在「服务连接」完成配对，以查看 12 层角色模型路由。'
+              ? '服务端尚未返回 12 层角色模型映射'
+              : '请先在「服务连接」完成配对，以查看 12 层角色模型路由'
           })
         } else {
           ForEach(this.companion.catalogRoles, (role: RoleSpec) => {
@@ -1026,7 +1026,7 @@ export struct ProvidersUsagePage {
           SettingsEmptyNoticeCard({
             icon: 'server',
             title: '未连接到服务端',
-            detail: '请先在「服务连接」完成配对，以查看模型供应商状态与近 30 天用量账本。'
+            detail: '请先在「服务连接」完成配对，以查看模型供应商状态与近 30 天用量账本'
           })
         } else {
           Text(`已接入供应商 (${this.companion.providers.length})`)
@@ -1161,7 +1161,7 @@ export struct SourcesRoutinesPage {
           SettingsEmptyNoticeCard({
             icon: 'activity',
             title: '未连接到服务端',
-            detail: '请先在「服务连接」完成配对，以查看渠道来源与定时例行任务。'
+            detail: '请先在「服务连接」完成配对，以查看渠道来源与定时例行任务'
           })
         } else {
           Text(`渠道来源 (${this.companion.sources.length})`)
@@ -1333,8 +1333,8 @@ export struct SkillsSettingsPage {
             icon: 'sparkles',
             title: this.session.authenticated ? '暂无自定义技能' : '未连接到服务端',
             detail: this.session.authenticated
-              ? '服务端尚未配置自定义技能与插件。'
-              : '请先在「服务连接」完成配对，以查看并管理技能与插件。'
+              ? '服务端尚未配置自定义技能与插件'
+              : '请先在「服务连接」完成配对，以查看并管理技能与插件'
           })
         } else {
           ForEach(this.companion.skills, (skill: SkillItem) => {
@@ -1506,8 +1506,8 @@ export struct ProactiveSettingsPage {
             icon: 'sparkles',
             title: this.session.authenticated ? '暂未加载到主动策略' : '未连接到服务端',
             detail: this.session.authenticated
-              ? '请稍后下拉或重新打开以同步服务端主动介入策略。'
-              : '请先在「服务连接」完成配对，以查看并调整主动介入档位。'
+              ? '请稍后下拉或重新打开以同步服务端主动介入策略'
+              : '请先在「服务连接」完成配对，以查看并调整主动介入档位'
           })
         }
       }

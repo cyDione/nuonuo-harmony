@@ -84,6 +84,49 @@ export class FormatUtil {
     return name.substring(idx + 1).toUpperCase().slice(0, 5);
   }
 
+  /**
+   * Middle-truncates a filename or long identifier by Unicode code points so both the leading stem
+   * and the trailing extension/version suffix remain legible without splitting surrogate pairs.
+   */
+  public static middleTruncate(raw: string, maxChars: number = 24): string {
+    if (!raw || raw.length === 0) {
+      return '';
+    }
+    const limit: number = Number.isFinite(maxChars) ? Math.floor(maxChars) : 24;
+    const codePoints: Array<string> = Array.from(raw);
+    if (codePoints.length <= limit) {
+      return raw;
+    }
+    if (limit < 9) {
+      const keep: number = Math.max(1, limit - 1);
+      return `${codePoints.slice(0, keep).join('')}\u2026`;
+    }
+
+    let lastDotIdx: number = -1;
+    for (let i: number = codePoints.length - 1; i >= 0; i--) {
+      if (codePoints[i] === '.') {
+        lastDotIdx = i;
+        break;
+      }
+    }
+
+    const extLen: number = lastDotIdx > 0 ? codePoints.length - 1 - lastDotIdx : 0;
+    const hasValidExt: boolean = lastDotIdx > 0 && extLen >= 1 && extLen <= 8;
+
+    let tailLen: number;
+    if (hasValidExt) {
+      const extWithDotCodePointLen: number = extLen + 1;
+      tailLen = Math.min(Math.max(extWithDotCodePointLen + 3, 7), Math.floor((limit - 1) / 2));
+    } else {
+      tailLen = Math.max(4, Math.floor((limit - 1) * 0.35));
+    }
+
+    const headLen: number = Math.max(3, limit - 1 - tailLen);
+    const head: string = codePoints.slice(0, headLen).join('');
+    const tail: string = codePoints.slice(codePoints.length - tailLen).join('');
+    return `${head}\u2026${tail}`;
+  }
+
   public static artifactCategory(name: string, isText: boolean): string {
     const lower: string = name.toLowerCase();
     if (lower.endsWith('.html') || lower.endsWith('.htm')) {

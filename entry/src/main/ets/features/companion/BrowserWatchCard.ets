@@ -402,7 +402,7 @@ export struct BrowserWatchCard {
               .alignItems(VerticalAlign.Center)
             }, (step: BrowserStepItem) => `${this.ticketId}_bstep_${step.n}_${step.shot ? '1' : '0'}`)
 
-            Text('点步骤右边的小图，能放大看那一刻的截图。')
+            Text('点步骤右边的小图，能放大看那一刻的截图')
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(11))
               .fontColor(this.theme.textTertiary)

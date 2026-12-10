@@ -31,7 +31,7 @@ export struct BrowserHandoffCard {
       this.ticket.attention.question.trim().length > 0) {
       return this.ticket.attention.question.trim();
     }
-    return '请打开浏览器完成登录或确认，完成后交还继续执行。';
+    return '请打开浏览器完成登录或确认，完成后交还继续执行';
   }
 
   build() {
@@ -72,6 +72,7 @@ export struct BrowserHandoffCard {
           .backgroundColor(this.theme.warningSoft)
           .borderRadius(NuonuoRadius.PILL)
           .border({ width: 0.75, color: this.theme.warningBorder })
+          .flexShrink(0)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -86,8 +87,9 @@ export struct BrowserHandoffCard {
       Row({ space: 10 }) {
         Button(this.session.isAdmin() ? '打开浏览器' : '查看接管说明')
           .type(ButtonType.Capsule)
-          .height(36)
-          .padding({ left: 18, right: 18 })
+          .controlSize(ControlSize.SMALL)
+          .constraintSize({ minHeight: 36 })
+          .padding({ left: 18, right: 18, top: 8, bottom: 8 })
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(13))
           .fontWeight(FontWeight.Medium)
@@ -97,6 +99,7 @@ export struct BrowserHandoffCard {
             width: this.session.isAdmin() ? 0 : 0.75,
             color: this.theme.hairline
           })
+          .responseRegion({ x: 0, y: -6, width: '100%', height: 48 })
           .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
           .onClick(() => {
             NuonuoMotion.haptic('soft', this.session.reduceMotion);
@@ -108,6 +111,7 @@ export struct BrowserHandoffCard {
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(11.5))
             .fontColor(this.theme.textTertiary)
+            .layoutWeight(1)
         }
       }
       .width('100%')

@@ -165,7 +165,7 @@ export struct WelcomeView {
           .translate({ y: this.heroVisible || this.session.reduceMotion ? 0 : 10 })
 
           Column({ space: 10 }) {
-            Text('你好，我是糯糯。')
+            Text('你好，我是糯糯')
               .fontFamily(NuonuoFont.SERIF)
               .fontSize(this.theme.fs(28))
               .fontWeight(FontWeight.Medium)
@@ -215,10 +215,12 @@ export struct WelcomeView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.onBrand)
             }
+            .alignItems(VerticalAlign.Center)
+            .padding({ left: 16, right: 20, top: 12, bottom: 12 })
           }
           .type(ButtonType.Capsule)
           .width('100%')
-          .height(50)
+          .constraintSize({ minHeight: 50 })
           .backgroundColor(this.theme.brand)
           .enabled(!this.scanning && !this.session.connecting)
           .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
@@ -229,7 +231,8 @@ export struct WelcomeView {
           Button('手动连接')
             .type(ButtonType.Capsule)
             .width('100%')
-            .height(50)
+            .constraintSize({ minHeight: 50 })
+            .padding({ left: 20, right: 20, top: 12, bottom: 12 })
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(14.5))
             .fontWeight(FontWeight.Medium)
@@ -247,7 +250,10 @@ export struct WelcomeView {
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textTertiary)
-            .padding({ top: 10, bottom: 8, left: 16, right: 16 })
+            .textAlign(TextAlign.Center)
+            .align(Alignment.Center)
+            .constraintSize({ minWidth: 48, minHeight: 48 })
+            .padding({ top: 10, bottom: 10, left: 16, right: 16 })
             .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.session.setLocalPreviewMode(true);

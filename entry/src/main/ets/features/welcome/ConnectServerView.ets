@@ -52,6 +52,8 @@ export struct ConnectServerContent {
   @Local private switchingServerId: string = '';
   @Local private probeInfo: AuthMethodsResponse | null = null;
   @Local private errorText: string = '';
+  @Local private lastSubmitFailed: boolean = false;
+  @Local private showDeviceNameField: boolean = false;
 
   private readonly authModeItems: SegmentButtonV2Items = new SegmentButtonV2Items([
     { text: '配对码' },
@@ -59,6 +61,9 @@ export struct ConnectServerContent {
   ]);
 
   aboutToAppear(): void {
+    if (this.deviceName.trim().length > 0) {
+      this.showDeviceNameField = true;
+    }
     const pendingUri: string = this.session.consumePendingPairUri();
     if (pendingUri.length > 0) {
       const parsed: ParsedPairUri | null = PairUriParser.parse(pendingUri);
@@ -84,6 +89,7 @@ export struct ConnectServerContent {
 
   private async runScan(): Promise<void> {
     this.errorText = '';
+    this.lastSubmitFailed = false;
     const options: scanBarcode.ScanOptions = {
       scanTypes: [scanCore.ScanType.QR_CODE],
       enableMultiMode: false,
@@ -145,9 +151,11 @@ export struct ConnectServerContent {
       } else {
         await StoreHub.get().loginWithPassword(this.serverUrl, this.password, this.deviceName);
       }
+      this.lastSubmitFailed = false;
       this.session.showSnack('已成功连接到糯糯服务端', 'success');
       this.onConnected();
     } catch (err) {
+      this.lastSubmitFailed = true;
       this.errorText = err instanceof Error ? err.message : '连接失败，请核对地址与凭证';
     } finally {
       this.submitting = false;
@@ -156,6 +164,7 @@ export struct ConnectServerContent {
 
   private async selectSavedServer(srv: ServerProfile): Promise<void> {
     this.errorText = '';
+    this.lastSubmitFailed = false;
     this.serverUrl = srv.baseUrl;
     if (srv.id === this.session.activeServerId && this.session.authenticated && this.session.online) {
       this.session.showSnack('当前已连接此服务端', 'neutral');
@@ -202,9 +211,19 @@ export struct ConnectServerContent {
     return srv.id === this.session.activeServerId && this.session.authenticated && this.session.online;
   }
 
-  private resolveServerDotColor(srv: ServerProfile): string {
+  private resolveServerStatusIcon(srv: ServerProfile): string {
     if (this.isServerConnected(srv)) {
-      return this.theme.onlineDot;
+      return 'circle_check';
+    }
+    if (this.isServerActive(srv) && !this.session.online) {
+      return 'shield_alert';
+    }
+    return 'server';
+  }
+
+  private resolveServerStatusColor(srv: ServerProfile): string {
+    if (this.isServerConnected(srv)) {
+      return this.theme.success;
     }
     if (this.isServerActive(srv) && !this.session.online) {
       return this.theme.warning;
@@ -288,21 +307,23 @@ export struct ConnectServerContent {
             Column({ space: 6 }) {
               ForEach(this.session.servers, (srv: ServerProfile) => {
                 Row({ space: 10 }) {
-                  Circle()
-                    .width(7)
-                    .height(7)
-                    .fill(this.resolveServerDotColor(srv))
-                    .opacity(this.isServerActive(srv) ? 1 : 0.45)
+                  LucideIcon({
+                    name: this.resolveServerStatusIcon(srv),
+                    iconSize: 15,
+                    tintColor: this.resolveServerStatusColor(srv)
+                  })
 
                   Column({ space: 2 }) {
                     Row({ space: 6 }) {
                       Text((srv.name || srv.hostLabel || '糯糯服务').trim())
                         .fontFamily(NuonuoFont.SANS)
                         .fontSize(this.theme.fs(14))
-                        .fontWeight(this.isServerActive(srv) ? FontWeight.Medium : FontWeight.Normal)
+                        .fontWeight(FontWeight.Medium)
                         .fontColor(this.theme.textPrimary)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .constraintSize({ minWidth: 0 })
+                        .flexShrink(1)
                       if (this.isServerActive(srv)) {
                         Text(this.resolveServerBadgeLabel(srv))
                           .fontFamily(NuonuoFont.SANS)
@@ -312,8 +333,10 @@ export struct ConnectServerContent {
                           .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                           .backgroundColor(this.resolveServerBadgeBg(srv))
                           .borderRadius(NuonuoRadius.PILL)
+                          .flexShrink(0)
                       }
                     }
+                    .width('100%')
                     .alignItems(VerticalAlign.Center)
 
                     Text(srv.baseUrl)
@@ -332,17 +355,19 @@ export struct ConnectServerContent {
                       .width(16)
                       .height(16)
                       .color(this.theme.textSecondary)
+                      .flexShrink(0)
                   } else {
                     LucideIcon({ name: 'chevron_right', iconSize: 15, tintColor: this.theme.textTertiary })
                   }
                 }
                 .id(`nuonuo_server_history_${srv.id}`)
                 .width('100%')
+                .constraintSize({ minHeight: 48 })
                 .padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .backgroundColor(this.isServerActive(srv) ? this.theme.activeNeutralBg : this.theme.subtle)
                 .borderRadius(NuonuoRadius.MD)
                 .border({
-                  width: this.isServerActive(srv) ? 1.0 : 0.85,
+                  width: 0.85,
                   color: this.isServerActive(srv) ? this.theme.activeNeutralBorder : this.theme.hairline
                 })
                 .alignItems(VerticalAlign.Center)
@@ -379,15 +404,20 @@ export struct ConnectServerContent {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.textPrimary)
             }
-            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .alignItems(VerticalAlign.Center)
+            .padding({ left: 9, right: 12, top: 6, bottom: 6 })
             .backgroundColor(this.theme.subtle)
             .borderRadius(NuonuoRadius.PILL)
             .border({ width: 0.85, color: this.theme.hairline })
+            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+            .accessibilityText('扫码填充服务端地址与配对码')
+            .responseRegion({ x: -4, y: -10, width: '108%', height: 48 })
             .onClick(() => {
               this.runScan();
             })
           }
           .width('100%')
+          .alignItems(VerticalAlign.Center)
 
           Row({ space: NuonuoSpace.SM }) {
             TextInput({
@@ -395,7 +425,7 @@ export struct ConnectServerContent {
               placeholder: 'http://192.168.1.10:7420 或 https://...'
             })
               .layoutWeight(1)
-              .height(48)
+              .constraintSize({ minHeight: 48 })
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textPrimary)
               .placeholderColor(this.theme.textTertiary)
@@ -404,24 +434,42 @@ export struct ConnectServerContent {
               .border({ width: 0.85, color: this.theme.hairline })
               .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
               .onChange((val: string) => {
-                this.serverUrl = val;
+                if (val !== this.serverUrl) {
+                  this.serverUrl = val;
+                  this.lastSubmitFailed = false;
+                }
               })
 
-            Button(this.probing ? '探测中' : '探测')
-              .type(ButtonType.Capsule)
-              .height(48)
-              .padding({ left: 16, right: 16 })
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.theme.textPrimary)
-              .backgroundColor(this.theme.subtle)
-              .border({ width: 0.85, color: this.theme.borderStrong })
-              .enabled(!this.probing && this.serverUrl.trim().length > 0)
-              .onClick(() => {
-                this.probeServer();
-              })
+            Button() {
+              Stack({ alignContent: Alignment.Center }) {
+                Text('探测中')
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.theme.textPrimary)
+                  .visibility(this.probing ? Visibility.Visible : Visibility.Hidden)
+                Text('探测')
+                  .fontFamily(NuonuoFont.SANS)
+                  .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.theme.textPrimary)
+                  .visibility(this.probing ? Visibility.Hidden : Visibility.Visible)
+              }
+              .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+            }
+            .type(ButtonType.Capsule)
+            .constraintSize({ minHeight: 48 })
+            .flexShrink(0)
+            .backgroundColor(this.theme.subtle)
+            .border({ width: 0.85, color: this.theme.borderStrong })
+            .enabled(!this.probing && this.serverUrl.trim().length > 0)
+            .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
+            .onClick(() => {
+              this.probeServer();
+            })
           }
           .width('100%')
+          .alignItems(VerticalAlign.Center)
 
           if (this.probeInfo !== null) {
             Row({ space: 8 }) {
@@ -453,6 +501,7 @@ export struct ConnectServerContent {
             $selectedIndex: (idx: number) => {
               this.authTabIndex = idx;
               this.errorText = '';
+              this.lastSubmitFailed = false;
             },
             itemFontColor: safeColorMetrics(this.theme.textSecondary),
             itemSelectedFontColor: safeColorMetrics(this.theme.textPrimary),
@@ -477,7 +526,7 @@ export struct ConnectServerContent {
                 text: this.pairCode,
                 placeholder: 'XXXX-XXXX'
               })
-                .height(48)
+                .constraintSize({ minHeight: 48 })
                 .fontSize(this.theme.fs(16))
                 .fontColor(this.theme.textPrimary)
                 .placeholderColor(this.theme.textTertiary)
@@ -486,7 +535,11 @@ export struct ConnectServerContent {
                 .border({ width: 0.85, color: this.theme.hairline })
                 .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .onChange((val: string) => {
-                  this.pairCode = PairUriParser.formatPairingCode(val);
+                  const formatted: string = PairUriParser.formatPairingCode(val);
+                  if (formatted !== this.pairCode) {
+                    this.pairCode = formatted;
+                    this.lastSubmitFailed = false;
+                  }
                 })
             }
             .width('100%')
@@ -502,7 +555,7 @@ export struct ConnectServerContent {
                 placeholder: '输入服务端密码'
               })
                 .type(InputType.Password)
-                .height(48)
+                .constraintSize({ minHeight: 48 })
                 .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                 .fontColor(this.theme.textPrimary)
                 .placeholderColor(this.theme.textTertiary)
@@ -511,7 +564,10 @@ export struct ConnectServerContent {
                 .border({ width: 0.85, color: this.theme.hairline })
                 .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
                 .onChange((val: string) => {
-                  this.password = val;
+                  if (val !== this.password) {
+                    this.password = val;
+                    this.lastSubmitFailed = false;
+                  }
                 })
             }
             .width('100%')
@@ -519,25 +575,57 @@ export struct ConnectServerContent {
           }
 
           Column({ space: 6 }) {
-            Text('设备名称（可选）')
-              .fontFamily(NuonuoFont.SANS)
-              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-              .fontColor(this.theme.textSecondary)
-            TextInput({
-              text: this.deviceName,
-              placeholder: '默认使用本机型号'
-            })
-              .height(46)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.textPrimary)
-              .placeholderColor(this.theme.textTertiary)
-              .backgroundColor(this.theme.subtle)
-              .borderRadius(NuonuoRadius.SM)
-              .border({ width: 0.85, color: this.theme.hairline })
-              .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
-              .onChange((val: string) => {
-                this.deviceName = val;
+            Row({ space: 8 }) {
+              LucideIcon({ name: 'smartphone', iconSize: 15, tintColor: this.theme.textSecondary })
+              Text('自定义设备名称（可选）')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textSecondary)
+                .layoutWeight(1)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              LucideIcon({
+                name: this.showDeviceNameField ? 'chevron_up' : 'chevron_down',
+                iconSize: 14,
+                tintColor: this.theme.textTertiary
               })
+            }
+            .width('100%')
+            .constraintSize({ minHeight: 44 })
+            .padding({ left: 2, right: 2, top: 8, bottom: 8 })
+            .alignItems(VerticalAlign.Center)
+            .responseRegion({ x: 0, y: -2, width: '100%', height: 48 })
+            .accessibilityText(this.showDeviceNameField ? '收起自定义设备名称' : '展开自定义设备名称')
+            .clickEffect(NuonuoMotion.clickCard(this.session.reduceMotion))
+            .onClick(() => {
+              NuonuoMotion.animateV2(
+                this.getUIContext(),
+                NuonuoMotion.snappySpring(this.session.reduceMotion),
+                () => {
+                  this.showDeviceNameField = !this.showDeviceNameField;
+                }
+              );
+            })
+
+            if (this.showDeviceNameField) {
+              TextInput({
+                text: this.deviceName,
+                placeholder: '默认使用本机型号'
+              })
+                .constraintSize({ minHeight: 46 })
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textTertiary)
+                .backgroundColor(this.theme.subtle)
+                .borderRadius(NuonuoRadius.SM)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .keyboardAppearance(this.theme.isDark ? KeyboardAppearance.DARK_IMMERSIVE : KeyboardAppearance.LIGHT_IMMERSIVE)
+                .transition(NuonuoMotion.drawerRevealTransition(this.session.reduceMotion))
+                .onChange((val: string) => {
+                  this.deviceName = val;
+                })
+            }
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
@@ -558,18 +646,38 @@ export struct ConnectServerContent {
             .border({ width: 0.85, color: this.theme.dangerBorder })
           }
 
-          Button(this.submitting ? '连接中…' : '连接')
-            .type(ButtonType.Capsule)
-            .width('100%')
-            .height(50)
-            .fontSize(this.theme.fs(15))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.theme.onBrand)
-            .backgroundColor(this.theme.brand)
-            .enabled(!this.submitting && this.serverUrl.trim().length > 0)
-            .onClick(() => {
-              this.submit();
-            })
+          Button() {
+            Stack({ alignContent: Alignment.Center }) {
+              Text('连接中…')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(15))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.onBrand)
+                .visibility(this.submitting ? Visibility.Visible : Visibility.Hidden)
+              Text('重试连接')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(15))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.onBrand)
+                .visibility(!this.submitting && this.lastSubmitFailed ? Visibility.Visible : Visibility.Hidden)
+              Text('连接')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(15))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.onBrand)
+                .visibility(!this.submitting && !this.lastSubmitFailed ? Visibility.Visible : Visibility.Hidden)
+            }
+            .padding({ left: 20, right: 20, top: 12, bottom: 12 })
+          }
+          .type(ButtonType.Capsule)
+          .width('100%')
+          .constraintSize({ minHeight: 50 })
+          .backgroundColor(this.theme.brand)
+          .enabled(!this.submitting && this.serverUrl.trim().length > 0)
+          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
+          .onClick(() => {
+            this.submit();
+          })
         }
         .width('100%')
         .padding(NuonuoSpace.BASE)

@@ -326,10 +326,15 @@ export struct ProgressPage {
                 .layoutWeight(1)
               Button('采纳')
                 .type(ButtonType.Capsule)
-                .height(30)
+                .constraintSize({ minHeight: 32 })
+                .padding({ left: 14, right: 14, top: 6, bottom: 6 })
                 .fontSize(this.theme.fs(12))
+                .fontWeight(FontWeight.Medium)
                 .fontColor(this.theme.onBrand)
                 .backgroundColor(this.theme.brand)
+                .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
+                .flexShrink(0)
+                .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                 .onClick(() => {
                   this.adoptSuggestedStep(step);
                 })
@@ -435,59 +440,93 @@ export struct ProgressPage {
       // Inline collapsible goal composer when user taps bottom quick-capture pill
       if (this.showAddGoal) {
         Column({ space: 10 }) {
-          TextInput({ text: this.newGoalTitle, placeholder: '例如：每周跑步 3 次 / 读完《设计心理学》' })
-            .height(44)
-            .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-            .fontColor(this.theme.textPrimary)
-            .placeholderColor(this.theme.textTertiary)
-            .backgroundColor(this.theme.canvas)
-            .keyboardAppearance(this.theme.isDark
-              ? KeyboardAppearance.DARK_IMMERSIVE
-              : KeyboardAppearance.LIGHT_IMMERSIVE)
-            .borderRadius(12)
-            .border({ width: 0.85, color: this.theme.hairline })
-            .onChange((v: string) => {
-              this.newGoalTitle = v;
-            })
+          Column({ space: 4 }) {
+            Text('目标名称')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textSecondary)
+
+            TextInput({ text: this.newGoalTitle, placeholder: '例如：每周跑步 3 次 / 读完《设计心理学》' })
+              .width('100%')
+              .constraintSize({ minHeight: 44 })
+              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+              .fontColor(this.theme.textPrimary)
+              .placeholderColor(this.theme.textTertiary)
+              .backgroundColor(this.theme.canvas)
+              .keyboardAppearance(this.theme.isDark
+                ? KeyboardAppearance.DARK_IMMERSIVE
+                : KeyboardAppearance.LIGHT_IMMERSIVE)
+              .borderRadius(12)
+              .border({ width: 0.85, color: this.theme.hairline })
+              .onChange((v: string) => {
+                this.newGoalTitle = v;
+              })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
 
           Row({ space: 8 }) {
-            TextInput({ text: this.newGoalTarget, placeholder: '目标值' })
-              .type(InputType.Number)
-              .height(42)
-              .layoutWeight(1)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.textPrimary)
-              .placeholderColor(this.theme.textTertiary)
-              .backgroundColor(this.theme.canvas)
-              .keyboardAppearance(this.theme.isDark
-                ? KeyboardAppearance.DARK_IMMERSIVE
-                : KeyboardAppearance.LIGHT_IMMERSIVE)
-              .borderRadius(12)
-              .border({ width: 0.85, color: this.theme.hairline })
-              .onChange((v: string) => {
-                this.newGoalTarget = v;
-              })
+            Column({ space: 4 }) {
+              Text('目标数值')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textSecondary)
 
-            TextInput({ text: this.newGoalUnit, placeholder: '单位（次/天/页）' })
-              .height(42)
-              .layoutWeight(1)
-              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
-              .fontColor(this.theme.textPrimary)
-              .placeholderColor(this.theme.textTertiary)
-              .backgroundColor(this.theme.canvas)
-              .keyboardAppearance(this.theme.isDark
-                ? KeyboardAppearance.DARK_IMMERSIVE
-                : KeyboardAppearance.LIGHT_IMMERSIVE)
-              .borderRadius(12)
-              .border({ width: 0.85, color: this.theme.hairline })
-              .onChange((v: string) => {
-                this.newGoalUnit = v;
-              })
+              TextInput({ text: this.newGoalTarget, placeholder: '例如：10' })
+                .type(InputType.Number)
+                .width('100%')
+                .constraintSize({ minHeight: 42 })
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textTertiary)
+                .backgroundColor(this.theme.canvas)
+                .keyboardAppearance(this.theme.isDark
+                  ? KeyboardAppearance.DARK_IMMERSIVE
+                  : KeyboardAppearance.LIGHT_IMMERSIVE)
+                .borderRadius(12)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .onChange((v: string) => {
+                  this.newGoalTarget = v;
+                })
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
+
+            Column({ space: 4 }) {
+              Text('计量单位')
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.theme.textSecondary)
+
+              TextInput({ text: this.newGoalUnit, placeholder: '次 / 天 / 页' })
+                .width('100%')
+                .constraintSize({ minHeight: 42 })
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontColor(this.theme.textPrimary)
+                .placeholderColor(this.theme.textTertiary)
+                .backgroundColor(this.theme.canvas)
+                .keyboardAppearance(this.theme.isDark
+                  ? KeyboardAppearance.DARK_IMMERSIVE
+                  : KeyboardAppearance.LIGHT_IMMERSIVE)
+                .borderRadius(12)
+                .border({ width: 0.85, color: this.theme.hairline })
+                .onChange((v: string) => {
+                  this.newGoalUnit = v;
+                })
+            }
+            .layoutWeight(1)
+            .alignItems(HorizontalAlign.Start)
 
             Button('保存')
               .type(ButtonType.Capsule)
-              .height(42)
-              .padding({ left: 18, right: 18 })
+              .constraintSize({ minHeight: 42 })
+              .padding({ left: 18, right: 18, top: 9, bottom: 9 })
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.canSaveGoal() ? this.theme.onBrand : this.theme.textTertiary)
@@ -496,17 +535,20 @@ export struct ProgressPage {
                 width: this.canSaveGoal() ? 0 : 0.85,
                 color: this.theme.hairline
               })
+              .responseRegion({ x: 0, y: -3, width: '100%', height: 48 })
               .opacity(1)
               .stateStyles({
                 normal: { .opacity(1) },
                 disabled: { .opacity(1) }
               })
               .enabled(this.canSaveGoal())
+              .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
               .onClick(() => {
                 this.createGoal();
               })
           }
           .width('100%')
+          .alignItems(VerticalAlign.Bottom)
         }
         .width('100%')
         .constraintSize({ maxWidth: 680 })
@@ -515,6 +557,7 @@ export struct ProgressPage {
         .borderRadius(20)
         .border({ width: 0.85, color: this.theme.hairline })
         .shadow(this.theme.cardShadow())
+        .transition(NuonuoMotion.drawerRevealTransition(this.session.reduceMotion))
       }
 
       // Clean soft full-width capture pill
@@ -531,15 +574,23 @@ export struct ProgressPage {
           .fontColor(this.theme.isDark ? this.theme.textPrimary : this.theme.textSecondary)
       }
       .width('100%')
-      .constraintSize({ maxWidth: 680 })
-      .height(46)
+      .constraintSize({ maxWidth: 680, minHeight: 46 })
+      .padding({ left: 16, right: 19, top: 11, bottom: 11 })
       .justifyContent(FlexAlign.Center)
       .alignItems(VerticalAlign.Center)
       .backgroundColor(this.theme.subtle)
       .borderRadius(23)
       .border({ width: 0.85, color: this.theme.isDark ? this.theme.borderStrong : this.theme.hairline })
+      .responseRegion({ x: 0, y: -1, width: '100%', height: 48 })
+      .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
       .onClick(() => {
-        this.showAddGoal = !this.showAddGoal;
+        NuonuoMotion.animateV2(
+          this.getUIContext(),
+          NuonuoMotion.snappySpring(this.session.reduceMotion),
+          () => {
+            this.showAddGoal = !this.showAddGoal;
+          }
+        );
       })
 
       if (this.companion.goalLogs.length > 0) {
@@ -605,50 +656,73 @@ export struct ProgressPage {
           .fontColor(this.theme.textTertiary)
 
         ForEach(['daily', 'weekly', 'off'], (cadence: string) => {
-          Text(cadence === 'daily' ? '每天' : (cadence === 'weekly' ? '每周' : '关闭'))
-            .fontSize(this.theme.fs(12))
-            .fontWeight(this.resolveCurrentIdeaCadence() === cadence ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.resolveCurrentIdeaCadence() === cadence
-              ? this.theme.textPrimary
-              : this.theme.textSecondary)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .backgroundColor(this.resolveCurrentIdeaCadence() === cadence
-              ? this.theme.activeNeutralBg
-              : this.theme.subtle)
-            .borderRadius(NuonuoRadius.PILL)
-            .border({
-              width: this.resolveCurrentIdeaCadence() === cadence ? 1.2 : 0.85,
-              color: this.resolveCurrentIdeaCadence() === cadence ? this.theme.borderStrong : this.theme.hairline
-            })
-            .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
-            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-            .onClick(() => {
-              this.companion.updateIdeaCadence(cadence).catch(() => {});
-            })
+          Stack({ alignContent: Alignment.Center }) {
+            Text(cadence === 'daily' ? '每天' : (cadence === 'weekly' ? '每周' : '关闭'))
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(12))
+              .fontWeight(FontWeight.Medium)
+              .visibility(Visibility.Hidden)
+            Text(cadence === 'daily' ? '每天' : (cadence === 'weekly' ? '每周' : '关闭'))
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(12))
+              .fontWeight(this.resolveCurrentIdeaCadence() === cadence ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.resolveCurrentIdeaCadence() === cadence
+                ? this.theme.textPrimary
+                : this.theme.textSecondary)
+          }
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .backgroundColor(this.resolveCurrentIdeaCadence() === cadence
+            ? this.theme.activeNeutralBg
+            : this.theme.subtle)
+          .borderRadius(NuonuoRadius.PILL)
+          .border({
+            width: 0.85,
+            color: this.resolveCurrentIdeaCadence() === cadence ? this.theme.borderStrong : this.theme.hairline
+          })
+          .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+          .responseRegion({ x: 0, y: -10, width: '100%', height: 48 })
+          .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+          .onClick(() => {
+            this.companion.updateIdeaCadence(cadence).catch(() => {});
+          })
         }, (cadence: string) => cadence)
 
         Blank()
 
-        Button(this.companion.loadingSection === 'ideas' ? '生成中…' : '换一批')
-          .type(ButtonType.Capsule)
-          .height(32)
-          .fontSize(this.theme.fs(12))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.companion.loadingSection === 'ideas'
-            ? this.theme.textTertiary
-            : this.theme.textPrimary)
-          .backgroundColor(this.theme.subtle)
-          .border({ width: 0.85, color: this.theme.hairline })
-          .opacity(1)
-          .stateStyles({
-            normal: { .opacity(1) },
-            disabled: { .opacity(1) }
-          })
-          .enabled(this.companion.loadingSection !== 'ideas')
-          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
-          .onClick(() => {
-            this.companion.triggerRefreshIdeas().catch(() => {});
-          })
+        Button() {
+          Stack({ alignContent: Alignment.Center }) {
+            Text('生成中…')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(12))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textTertiary)
+              .maxLines(1)
+              .visibility(this.companion.loadingSection === 'ideas' ? Visibility.Visible : Visibility.Hidden)
+            Text('换一批')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(12))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textPrimary)
+              .maxLines(1)
+              .visibility(this.companion.loadingSection === 'ideas' ? Visibility.Hidden : Visibility.Visible)
+          }
+        }
+        .type(ButtonType.Capsule)
+        .constraintSize({ minHeight: 34 })
+        .padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        .backgroundColor(this.theme.subtle)
+        .border({ width: 0.85, color: this.theme.hairline })
+        .responseRegion({ x: 0, y: -7, width: '100%', height: 48 })
+        .opacity(1)
+        .stateStyles({
+          normal: { .opacity(1) },
+          disabled: { .opacity(1) }
+        })
+        .enabled(this.companion.loadingSection !== 'ideas')
+        .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
+        .onClick(() => {
+          this.companion.triggerRefreshIdeas().catch(() => {});
+        })
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
@@ -689,12 +763,13 @@ export struct ProgressPage {
               Row({ space: 10 }) {
                 Button(idea.action || '开侧聊推进')
                   .type(ButtonType.Capsule)
-                  .height(36)
-                  .padding({ left: 16, right: 16 })
+                  .constraintSize({ minHeight: 36 })
+                  .padding({ left: 16, right: 16, top: 8, bottom: 8 })
                   .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.theme.onBrand)
                   .backgroundColor(this.theme.brand)
+                  .responseRegion({ x: 0, y: -6, width: '100%', height: 48 })
                   .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                   .onClick(() => {
                     this.openIdeaInSideChat(idea);
@@ -704,11 +779,13 @@ export struct ProgressPage {
 
                 Button('暂不考虑')
                   .type(ButtonType.Capsule)
-                  .height(34)
+                  .constraintSize({ minHeight: 34 })
+                  .padding({ left: 14, right: 14, top: 7, bottom: 7 })
                   .fontSize(this.theme.fs(12))
                   .fontColor(this.theme.textSecondary)
                   .backgroundColor(this.theme.card)
                   .border({ width: 0.85, color: this.theme.hairline })
+                  .responseRegion({ x: 0, y: -7, width: '100%', height: 48 })
                   .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
                   .onClick(() => {
                     this.companion.dismissIdea(idea.id).catch(() => {});

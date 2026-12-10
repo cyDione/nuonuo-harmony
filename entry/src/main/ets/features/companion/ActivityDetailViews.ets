@@ -999,7 +999,7 @@ export struct ActivityDetailPage {
           }
 
           if (!this.showPreparingRow && this.uiSteps.length === 0 && !this.uiIsRunning) {
-            Text('本次活动没有额外的执行轨迹。')
+            Text('本次活动没有额外的执行轨迹')
               .fontFamily(NuonuoFont.SANS)
               .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
               .fontColor(this.theme.textSecondary)
@@ -1424,7 +1424,7 @@ export struct ActivityStepPage {
                       reduceMotion: this.session.reduceMotion
                     })
                   }
-                  Text(this.step.status === 'running' ? '正在执行中，等待返回结果…' : '该步骤未返回文本输出。')
+                  Text(this.step.status === 'running' ? '正在执行中，等待返回结果…' : '该步骤未返回文本输出')
                     .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
                     .fontColor(this.theme.textSecondary)
                 }

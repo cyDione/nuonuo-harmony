@@ -781,7 +781,7 @@ export struct BrowserPaneView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textPrimary)
 
-          Text('使用管理员配对码（nuonuo pair --admin）重新连接后，即可激活和接管服务端浏览器。')
+          Text('使用管理员配对码（nuonuo pair --admin）重新连接后，即可激活和接管服务端浏览器')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textSecondary)
@@ -868,7 +868,7 @@ export struct BrowserPaneView {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.theme.textPrimary)
 
-          Text('服务端开启内置浏览器或接入云电脑后，即可在这里查看实时画面并接管操作。')
+          Text('服务端开启内置浏览器或接入云电脑后，即可在这里查看实时画面并接管操作')
             .fontFamily(NuonuoFont.SANS)
             .fontSize(this.theme.fs(12.5))
             .fontColor(this.theme.textSecondary)

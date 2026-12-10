@@ -730,14 +730,16 @@ struct ChatAudioAttachmentCard {
             iconSize: 16,
             tintColor: this.boxStyle.accentOnBrand
           })
+            .translate({ x: this.isThisPlaying() ? 0 : 1.5 })
         }
       }
       .width(38)
       .height(38)
       .borderRadius(19)
       .backgroundColor(this.boxStyle.accentIconColor)
+      .responseRegion({ x: -5, y: -5, width: 48, height: 48 })
       .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-      .accessibilityText(this.isThisPlaying() ? '暂停播放' : `播放 ${this.item.name}`)
+      .accessibilityText(this.isThisPlaying() ? `暂停音频 ${this.item.name}` : `播放音频 ${this.item.name}`)
       .onClick(() => {
         this.handleTogglePlay().catch(() => {});
       })
@@ -857,7 +859,7 @@ struct ChatFilePreviewCard {
       .backgroundColor(this.boxStyle.accentBadgeBg)
 
       Column({ space: 2 }) {
-        Text(this.item.name)
+        Text(FormatUtil.middleTruncate(this.item.name, 26))
           .fontFamily(NuonuoFont.SANS)
           .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
           .fontWeight(FontWeight.Medium)

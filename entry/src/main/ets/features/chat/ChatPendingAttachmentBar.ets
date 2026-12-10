@@ -20,6 +20,7 @@ import {
   NuonuoTheme,
   NuonuoTypeScale
 } from '../../shared/theme/NuonuoTheme';
+import { FormatUtil } from '../../shared/utils/FormatUtil';
 
 /**
  * Shared horizontally scrollable pending-attachment strip for Main Chat (ChatPage) and Side Chat (ChatComposerBar).
@@ -69,7 +70,7 @@ export struct ChatPendingAttachmentBar {
               .borderRadius(11)
               .backgroundColor(this.boxStyle.accentBadgeBg)
 
-              Text(att.name)
+              Text(FormatUtil.middleTruncate(att.name, 20))
                 .fontFamily(NuonuoFont.SANS)
                 .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
                 .fontWeight(FontWeight.Medium)
@@ -100,6 +101,7 @@ export struct ChatPendingAttachmentBar {
             })
             .shadow(this.boxStyle.boxShadow)
             .alignItems(VerticalAlign.Center)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: 48 })
             .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
             .accessibilityText(`移除待发附件 ${att.name}`)
             .onClick(() => {

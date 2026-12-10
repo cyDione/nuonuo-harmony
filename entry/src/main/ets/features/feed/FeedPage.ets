@@ -163,6 +163,24 @@ export struct FeedPage {
     return when.length > 0 ? `${label} · ${when}` : label;
   }
 
+  private resolveArtifactDisplayTitle(art: ArtifactItem): string {
+    const trimmedTitle: string = (art.title ?? '').trim();
+    if (trimmedTitle.length === 0) {
+      return FormatUtil.middleTruncate(art.name, 26);
+    }
+    if (trimmedTitle === art.name.trim()) {
+      return FormatUtil.middleTruncate(trimmedTitle, 26);
+    }
+    const dotIdx: number = trimmedTitle.lastIndexOf('.');
+    if (dotIdx > 0 && dotIdx < trimmedTitle.length - 1) {
+      const ext: string = trimmedTitle.substring(dotIdx + 1);
+      if (ext.length >= 1 && ext.length <= 8 && /^[A-Za-z0-9]+$/.test(ext) && !/^\d+$/.test(ext)) {
+        return FormatUtil.middleTruncate(trimmedTitle, 26);
+      }
+    }
+    return trimmedTitle;
+  }
+
   private runFeedAction(sayText: string): void {
     if (!this.session.authenticated || sayText.trim().length === 0) {
       return;
@@ -320,7 +338,7 @@ export struct FeedPage {
         tintColor: this.resolveArtifactTint(art)
       })
 
-      Text(art.title || art.name)
+      Text(this.resolveArtifactDisplayTitle(art))
         .fontFamily(NuonuoFont.SANS)
         .fontSize(this.theme.fs(14))
         .fontWeight(FontWeight.Medium)
@@ -370,6 +388,7 @@ export struct FeedPage {
             .backgroundColor(this.theme.card)
             .borderRadius(NuonuoRadius.PILL)
             .border({ width: 0.75, color: this.theme.hairline })
+            .responseRegion({ x: 0, y: -11, width: '100%', height: 48 })
             .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
             .onClick(() => {
               this.companion.markFeedSeen().catch(() => {});
@@ -508,6 +527,8 @@ export struct FeedPage {
                   .fontFamily(NuonuoFont.SANS)
                   .fontSize(this.theme.fs(12))
                   .fontColor(this.theme.textSecondary)
+                  .responseRegion({ x: 0, y: -15, width: '100%', height: 48 })
+                  .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
                   .onClick(() => {
                     this.subTab = 1;
                   })
@@ -545,25 +566,33 @@ export struct FeedPage {
     Scroll() {
       Row({ space: 8 }) {
         ForEach(ARTIFACT_CATEGORIES, (cat: string) => {
-          Text(cat)
-            .fontFamily(NuonuoFont.SANS)
-            .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
-            .fontWeight(this.selectedCategory === cat ? FontWeight.Medium : FontWeight.Normal)
-            .fontColor(this.selectedCategory === cat ? this.theme.textPrimary : this.theme.textSecondary)
-            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-            .backgroundColor(this.selectedCategory === cat
-              ? this.theme.activeNeutralBg
-              : this.theme.subtle)
-            .borderRadius(NuonuoRadius.PILL)
-            .border({
-              width: this.selectedCategory === cat ? 1.2 : 0.85,
-              color: this.selectedCategory === cat ? this.theme.borderStrong : this.theme.hairline
-            })
-            .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
-            .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
-            .onClick(() => {
-              this.selectedCategory = cat;
-            })
+          Stack({ alignContent: Alignment.Center }) {
+            Text(cat)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontWeight(FontWeight.Medium)
+              .visibility(Visibility.Hidden)
+            Text(cat)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontWeight(this.selectedCategory === cat ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(this.selectedCategory === cat ? this.theme.textPrimary : this.theme.textSecondary)
+          }
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .backgroundColor(this.selectedCategory === cat
+            ? this.theme.activeNeutralBg
+            : this.theme.subtle)
+          .borderRadius(NuonuoRadius.PILL)
+          .border({
+            width: 0.85,
+            color: this.selectedCategory === cat ? this.theme.borderStrong : this.theme.hairline
+          })
+          .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+          .responseRegion({ x: 0, y: -8, width: '100%', height: 48 })
+          .clickEffect(NuonuoMotion.clickIcon(this.session.reduceMotion))
+          .onClick(() => {
+            this.selectedCategory = cat;
+          })
         }, (cat: string) => cat)
       }
     }
@@ -575,12 +604,40 @@ export struct FeedPage {
 
   @Builder
   private renderArtifactsEmpty() {
-    Column({ space: 10 }) {
-      LucideIcon({ name: 'file_text', iconSize: 28, tintColor: this.theme.textTertiary })
-      Text('暂无归档')
-        .fontFamily(NuonuoFont.SERIF)
-        .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
-        .fontColor(this.theme.textPrimary)
+    Column({ space: 12 }) {
+      LucideIcon({
+        name: this.companion.artifacts.length > 0 && this.selectedCategory !== '全部' ? 'search' : 'file_text',
+        iconSize: 28,
+        tintColor: this.theme.textTertiary
+      })
+      if (this.companion.artifacts.length > 0 && this.selectedCategory !== '全部') {
+        Text(`「${this.selectedCategory}」分类暂无成果`)
+          .fontFamily(NuonuoFont.SERIF)
+          .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+          .fontColor(this.theme.textPrimary)
+          .textAlign(TextAlign.Center)
+
+        Button('查看全部')
+          .type(ButtonType.Capsule)
+          .constraintSize({ minHeight: 40 })
+          .padding({ left: 18, right: 18, top: 8, bottom: 8 })
+          .fontFamily(NuonuoFont.SANS)
+          .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.theme.textPrimary)
+          .backgroundColor(this.theme.card)
+          .border({ width: 0.85, color: this.theme.hairline })
+          .responseRegion({ x: 0, y: -4, width: '100%', height: 48 })
+          .clickEffect(NuonuoMotion.clickButton(this.session.reduceMotion))
+          .onClick(() => {
+            this.selectedCategory = '全部';
+          })
+      } else {
+        Text('暂无归档')
+          .fontFamily(NuonuoFont.SERIF)
+          .fontSize(this.theme.fs(NuonuoTypeScale.CARD_SERIF))
+          .fontColor(this.theme.textPrimary)
+      }
     }
     .width('100%')
     .padding({ top: 88, bottom: 48 })
