@@ -1,6 +1,7 @@
 # Nuonuo Harmony v2 — Design System Master（SSOT）
 
 > **单一视觉真相（Single Source of Truth）** · 适用于 `nuonuo-harmony`（HarmonyOS NEXT **API 26.0.0** · ArkUI V2 · **HDS-First**）  
+> **配套可检查 UI 工程规范**：基础底线、去 AI 味、HDS 控件选型与细节打磨验收项见 [`UI-SPEC.md`](./UI-SPEC.md)  
 > **Figma 参考源**：本地文件 `super-assistant 界面重设计`（`tjm9ZFHME0euKNX2GLnF3Z`）  
 > - Variable Collections：`Nuonuo v27 · Porcelain Daylight`（`533:2437`）、`Nuonuo v27 · Grok OLED`（`533:2459`）  
 > - 展板 Sections：`v27_01`（`533:2481` · 冷启动 / 主聊 / OLED 录音 `miniBar` / 伴随半模态）与 `v27_02`（`533:2715` · 动态归档 / 计划 / 两层分级设置 / 折叠屏 `HdsSideBar` 展开态）

@@ -107,3 +107,14 @@
 - **高频零 stagger 铁律**：聊天历史消息、切会话、动态/归档/计划/活动/设置列表首屏绝不加逐条 stagger；实时新气泡动效仅对 `local_` / `stream_` / 会话揭幕后新到达单条消息生效。
 - **原生持续呼吸与打字脉动**：`MochiMascot` 与 `TypingPulseBubble` 统一采用 `animateTo({ iterations: -1, playMode: PlayMode.Alternate })` + `@ComponentActive` / `@ComponentInactive` 自动挂起，严禁使用 JS `setInterval` 轮询驱动缩放动画；退出活跃态或开启 `reduceMotion` 时须显式 `iterations: 1` 复位。
 - **克制触觉预算**：`NuonuoMotion.haptic()`（`@kit.SensorServiceKit` `vibrator` + `isSupportEffectSync` + `usage: 'touch'` + `try/catch`）仅限语音启停/取消、高危审批确认/拒绝、发送消息、扫码成功等高价值确认动作，严禁普通浏览点击震动。
+
+### 6.5 零横跳状态锁宽、`48vp` 热区扩展与码点安全文件名截断（2026-12 UI Notes 沉淀）
+
+- **状态按钮与胶囊零横跳（`Stack` 同格锁宽）**：
+  - 动态换字按钮（如 `探测 / 探测中`、`连接 / 连接中… / 重试连接`、`换一批 / 生成中…`、`记一条 / 收起`）必须采用 `Button() { Stack({ alignContent: Alignment.Center }) { ... } }` 同格叠放全部状态 `Text`，非当前态使用 `.visibility(Visibility.Hidden)`（严禁条件卸载或手写脆弱像素 `minWidth`），确保大字号缩放与点击切换瞬间相邻输入框/按钮 `0vp` 横跳。
+  - 筛选/分类胶囊选中与未选态统一固定 `.border({ width: 0.85 })`（严禁 `1.2 ↔ 0.85` 边框宽跳变），并在同格叠放隐藏 `FontWeight.Medium` 基准 `Text`，消除字重切换推挤邻项。
+- **紧凑控件 `48×48vp` 热区与大字号防裁切**：
+  - 视觉高度 `32–38vp` 的紧凑按钮/圆钮使用 `.responseRegion({ x, y, width, height })` 将触控命中盒扩展至 `>= 48×48vp`（相邻控件保留 `space >= 8vp` 防止热区重叠），纯图标控件必声明 `.accessibilityText(...)`。
+  - 含文本按钮与单行输入框统一使用 `.constraintSize({ minHeight })` + `padding` 替代硬编码 `.height(...)`，保障 `fontScale = 1.28` 下自动撑高零切字。
+- **Unicode 码点安全中部截断（`FormatUtil.middleTruncate`）**：
+  - 附件芯片、文件卡与成果回退文件名统一调用 `FormatUtil.middleTruncate(raw, maxChars)`（内部基于 `Array.from(raw)` 按码点切分，零孤立代理对，同时保留首段主体与末尾 `.ext` / 版本号）。

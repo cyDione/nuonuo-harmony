@@ -12,9 +12,10 @@
 2. [ArkTS 严格类型规范](./arkts-type-safety.md) — 零 `any`/`unknown`、零 V1 装饰器、显式接口防 `arkts-no-untyped-obj-literals`
 3. [API 26 HDS-First 布局与主题规范](./layout-and-theme.md) — `HdsNavigation`/`HdsTabs(miniBar)`/`HdsSideBar`/`HdsListItemCard` 强制映射、清透瓷白 `#FFFFFF → #F6F7FA` & Grok OLED `#000000`、Lucide SVG `supportSvg2(false)` 着色规则、官方糯糯矢量与 `hdsEffect`
 4. [生成式卡片与高危审批隔离规范](./surface-and-safety.md) — `SurfaceCard` 14 组件（适配 `ContainerReader`）、`SurfaceEvaluator` 无 `eval` 防原型污染、`PaymentTicketCard` 物理隔离与 2/3 档一键直点
-5. [质量、构建与测试规范](./quality-and-testing.md) — API 26 `hvigorw assembleHap`、`@ohos/hypium` 单测、纯真数据与可选预览开关边界、HDS-First 与 `ui-ux-pro-max` 交付终检
-6. 共享指南：[跨层思维指南](../guides/cross-layer-thinking-guide.md)、[代码复用指南](../guides/code-reuse-thinking-guide.md)
-7. **API 签名核验**：调用任何 `@kit.UIDesignKit` / `@kit.ArkUI` / `@kit.AudioKit` API 26 接口前，必先查询本地 `harmonyos` 官方文档确认精确签名，禁止凭记忆猜测。
+5. [可检查 UI 工程与交互规范（UI Notes 落地版）](../../../design-system/nuonuo-harmony/UI-SPEC.md) — 基础规范与去 AI 味底线、17 类 HDS 组件选型矩阵、12 条 API 26 细节打磨与 `ui-review` 三轮验收清单
+6. [质量、构建与测试规范](./quality-and-testing.md) — API 26 `hvigorw assembleHap`、`@ohos/hypium` 单测、纯真数据与可选预览开关边界、HDS-First 与 `ui-ux-pro-max` 交付终检
+7. 共享指南：[跨层思维指南](../guides/cross-layer-thinking-guide.md)、[代码复用指南](../guides/code-reuse-thinking-guide.md)
+8. **API 签名核验**：调用任何 `@kit.UIDesignKit` / `@kit.ArkUI` / `@kit.AudioKit` API 26 接口前，必先查询本地 `harmonyos` 官方文档确认精确签名，禁止凭记忆猜测。
 
 ---
 
