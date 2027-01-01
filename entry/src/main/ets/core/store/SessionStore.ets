@@ -10,6 +10,7 @@ import {
   ServerProfile
 } from '../api/Models';
 import { NuonuoClient } from '../api/NuonuoClient';
+import { CredentialProtocol } from '../api/CredentialProtocol';
 import { ServerRegistry } from '../auth/ServerRegistry';
 import { NuonuoPalette, NuonuoTheme } from '../../shared/theme/NuonuoTheme';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
@@ -236,6 +237,14 @@ export class SessionStore {
       return false;
     }
     return this.hello.features.indexOf(featureName) >= 0;
+  }
+
+  /** Capability negotiation for secure credential input cards; older servers without `credentials.v1` degrade gracefully. */
+  public hasCredentialsV1(): boolean {
+    if (this.hello === null) {
+      return false;
+    }
+    return CredentialProtocol.hasCredentialFeature(this.hello.features);
   }
 
   public hasScope(scope: string): boolean {

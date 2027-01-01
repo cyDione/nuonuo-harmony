@@ -30,5 +30,6 @@
 
 ## 4. `hilog` 脱敏与签名资产红线
 
+- **安全凭据输入卡（`credentials.v1`）**：`CredentialProtocol` / `CredentialStore` / `CredentialRequestCard` 只消费脱敏元数据；`secret` 仅作为提交方法的瞬时参数进入 `POST /v1/credential-requests/:id/submit` 请求体，**绝不存入 Store 字段、Preferences、文件或 `hilog`**，错误文本需用 `scrubSecretFromText` 去除可能回显的 secret。仅当 `hello.features` 含 `credentials.v1` 且设备具备 `admin` scope 时才允许提交；旧服务端缺少字段或未知状态时按非 pending 只读降级。卡片必须为硬编码独立组件，禁止进入 `SurfaceCard` / Markdown。
 - 全仓 `@kit.PerformanceAnalysisKit` 日志统一使用 `DOMAIN = 0x0000` + 模块 `TAG`，**严禁打印 `accessToken`、`refreshToken`、密码、配对码、请求/响应体或用户消息正文**（只允许打印错误码、计数、布尔值、非敏感 `hostLabel` 与窗口几何）。
 - `build-profile.json5` 保持 `"signingConfigs": []`；`.gitignore` 屏蔽 `*.p12`/`*.cer`/`*.p7b`/`*.csr`/`*.jks`/`*.keystore`/`signing/`/`local.properties`/`.env*`，提交前必须核验。

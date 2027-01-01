@@ -242,7 +242,7 @@ export class ActivityTimeline {
   }
 
   public static resolveCardSubtitle(ticket: TicketItem, serverTimelineSupported: boolean = true): string {
-    if (ticket.cardSummary !== undefined) {
+    if (ticket.cardSummary !== undefined && ticket.cardSummary !== null && ticket.cardSummary.trim().length > 0) {
       return ticket.cardSummary.trim();
     }
     if (serverTimelineSupported) {
@@ -287,11 +287,14 @@ export class ActivityTimeline {
     const statusKind: string = ActivityTimeline.resolveStatusKind(ticket);
     const statusLabel: string = ActivityTimeline.resolveStatusLabel(ticket);
 
-    if (detail.steps !== undefined && (serverTimelineSupported || detail.steps.length > 0)) {
+    if (detail.steps !== undefined && detail.steps !== null && (serverTimelineSupported || detail.steps.length > 0)) {
       const fullSummary: string = ActivityTimeline.resolveFullSummary(detail);
-      const headline: string = detail.summaryHeadline !== undefined
+      const headline: string = detail.summaryHeadline !== undefined && detail.summaryHeadline !== null &&
+        detail.summaryHeadline.trim().length > 0
         ? detail.summaryHeadline.trim()
-        : (ticket.cardSummary !== undefined ? ticket.cardSummary.trim() : ActivityTimeline.firstCleanLine(fullSummary, 44));
+        : (ticket.cardSummary !== undefined && ticket.cardSummary !== null && ticket.cardSummary.trim().length > 0
+          ? ticket.cardSummary.trim()
+          : ActivityTimeline.firstCleanLine(fullSummary, 44));
 
       const activeJobIds: Set<string> = ActivityTimeline.collectActiveJobIds(detail);
       const steps: Array<TimelineStepItem> = [];
@@ -304,10 +307,11 @@ export class ActivityTimeline {
       }
 
       const thoughts: Array<string> = [];
-      if (detail.thoughts !== undefined) {
+      if (detail.thoughts !== undefined && detail.thoughts !== null) {
         for (let i: number = 0; i < detail.thoughts.length; i++) {
           const item: TicketTimelineThought = detail.thoughts[i];
-          const text: string = item.text.trim();
+          // Unknown future thought kinds are still accepted; only empty text is skipped.
+          const text: string = item !== undefined && item !== null ? (item.text ?? '').trim() : '';
           if (text.length > 0) {
             thoughts.push(text);
           }
@@ -502,17 +506,19 @@ export class ActivityTimeline {
   }
 
   private static resolveFullSummary(detail: TicketDetail): string {
-    if (detail.fullSummary !== undefined && detail.fullSummary.trim().length > 0) {
+    if (detail.fullSummary !== undefined && detail.fullSummary !== null && detail.fullSummary.trim().length > 0) {
       return detail.fullSummary.trim();
     }
     const ticket: TicketItem = detail.ticket;
     if (ticket.latestReport !== undefined && ticket.latestReport !== null &&
+      ticket.latestReport.summary !== undefined && ticket.latestReport.summary !== null &&
       ticket.latestReport.summary.trim().length > 0) {
       return ticket.latestReport.summary.trim();
     }
     if (detail.reports && detail.reports.length > 0) {
       for (let i: number = 0; i < detail.reports.length; i++) {
-        const summary: string = detail.reports[i].summary.trim();
+        const raw: string = detail.reports[i].summary ?? '';
+        const summary: string = raw.trim();
         if (summary.length > 0) {
           return summary;
         }

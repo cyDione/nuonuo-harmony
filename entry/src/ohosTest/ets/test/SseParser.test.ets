@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { util } from '@kit.ArkTS';
-import { SseFrame } from '../../../../main/ets/core/api/Models';
-import { SseParser } from '../../../../main/ets/core/api/SseParser';
+import { SseFrame } from '../../../main/ets/core/api/Models';
+import { SseParser } from '../../../main/ets/core/api/SseParser';
 
 function utf8Bytes(text: string): Uint8Array {
   const encoder: util.TextEncoder = new util.TextEncoder();
@@ -59,6 +59,36 @@ export default function sseParserTest(): void {
       expect(frames[0].data).assertEqual('{"op":"requested"}');
       expect(frames[1].eventType).assertEqual('future_v3_event');
       expect(frames[1].data).assertEqual('{"x":1}');
+    });
+
+    it('NNA-STATE-03 parses SSE id cursor across chunks, CRLF boundaries and unknown events', 0, () => {
+      const parser: SseParser = new SseParser();
+      const frames: Array<SseFrame> = [];
+      const raw: string = 'id: b1b2c3d4:10\r\nevent: ready\r\ndata: {"cursor":"b1b2c3d4:10","replayed":false}\r\n\r\n' +
+        'id: b1b2c3d4:11\r\nevent: message\r\ndata: {"type":"future.event"}\r\n\r\n' +
+        'event: ping\r\ndata: {}\r\n\r\n';
+      const bytes: Uint8Array = utf8Bytes(raw);
+
+      // Split inside `id:` value and inside CRLF frame delimiter
+      const splitAt: number = raw.indexOf('b1b2c3d4:10') + 5;
+      parser.feed(sliceToBuffer(bytes, 0, splitAt), (frame: SseFrame) => {
+        frames.push(frame);
+      });
+      parser.feed(sliceToBuffer(bytes, splitAt, bytes.byteLength), (frame: SseFrame) => {
+        frames.push(frame);
+      });
+      parser.flush((frame: SseFrame) => {
+        frames.push(frame);
+      });
+
+      expect(frames.length).assertEqual(3);
+      expect(frames[0].eventType).assertEqual('ready');
+      expect(frames[0].id).assertEqual('b1b2c3d4:10');
+      expect(frames[1].eventType).assertEqual('message');
+      expect(frames[1].id).assertEqual('b1b2c3d4:11');
+      expect(frames[1].data).assertEqual('{"type":"future.event"}');
+      expect(frames[2].eventType).assertEqual('ping');
+      expect(frames[2].id).assertEqual('');
     });
 
     it('ignores_comment_heartbeats_without_data', 0, () => {

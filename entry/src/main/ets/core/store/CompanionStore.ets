@@ -9,6 +9,7 @@ import {
   ActivityEnvelope,
   ActivityEvent,
   ArtifactItem,
+  AttentionOverview,
   AuthStatusSummary,
   BrowserHandoffResult,
   BrowserInputAction,
@@ -19,10 +20,18 @@ import {
   CloudDesktopStreamResult,
   ComputerView,
   CreateGoalStepRequest,
+  CredentialRequestView,
   DeviceSummary,
+  DigestEnvelope,
+  DigestMatter,
   ExecutionSettings,
   FeedEnvelope,
   FeedItem,
+  FollowupActionResponse,
+  FollowupDueInput,
+  FollowupDueRequest,
+  FollowupSettingsPatch,
+  FollowupSettingsResponse,
   GoalItem,
   GoalLogEntry,
   GoalsEnvelope,
@@ -37,6 +46,10 @@ import {
   NuonuoSurface,
   OpenPageItem,
   PatchGoalRequest,
+  PauseImpact,
+  PausePreviewRequest,
+  PauseResumeResponse,
+  PauseScope,
   PersonaInfo,
   ProactiveEnvelope,
   ProactiveSettings,
@@ -51,13 +64,20 @@ import {
   SourceInfo,
   TicketBrowserStateResponse,
   TicketDetail,
+  TicketFollowupSummary,
   TicketItem,
-  UsageRow
+  UsageRow,
+  V1StateTicketSummary
 } from '../api/Models';
+import {
+  ActionNotice,
+  FollowupAttentionHelper
+} from '../api/FollowupAttentionHelper';
 import {
   CreateSkillPayload,
   MoodUpdatePayload,
   NotifyPatchPayload,
+  NuonuoApiError,
   NuonuoClient,
   PatchSkillPayload
 } from '../api/NuonuoClient';
@@ -103,6 +123,26 @@ export class CompanionStore {
   @Trace public browsers: BrowsersOverview | null = null;
   @Trace public computers: Array<ComputerView> = [];
 
+  // Attention / background pause / digest (`attention` capability)
+  @Trace public attentionOverview: AttentionOverview | null = null;
+  @Trace public attentionPreview: PauseImpact | null = null;
+  @Trace public attentionBusy: boolean = false;
+  @Trace public attentionNotice: string = '';
+  @Trace public attentionNoticeTone: string = 'neutral';
+  @Trace public digestMatters: Array<DigestMatter> = [];
+  @Trace public digestCount: number = 0;
+  @Trace public digestBusy: boolean = false;
+  @Trace public digestNotice: string = '';
+  @Trace public digestNoticeTone: string = 'neutral';
+
+  // Gmail follow-up (`ticket.followup` capability)
+  @Trace public followupSettingsResponse: FollowupSettingsResponse | null = null;
+  @Trace public followupSettingsBusy: boolean = false;
+  @Trace public followupBusyTicketId: string = '';
+  @Trace public followupNoticeTicketId: string = '';
+  @Trace public followupNotice: string = '';
+  @Trace public followupNoticeTone: string = 'neutral';
+
   // Companion Identity (它是谁)
   @Trace public persona: PersonaInfo | null = null;
   @Trace public mood: MoodView | null = null;
@@ -135,6 +175,7 @@ export class CompanionStore {
   private onActiveWorkersChangeCb: ((count: number) => void) | null = null;
   private onPersonaUpdatedCb: ((persona: PersonaInfo) => void) | null = null;
   private onTicketOutcomeCb: ((kind: 'success' | 'error') => void) | null = null;
+  private onTicketCredentialRequestsCb: ((ticket: TicketItem) => void) | null = null;
   private serverTimelineSupported: boolean = true;
   private readonly workerStateMap: Map<string, string> = new Map<string, string>();
   private readonly workerTextMap: Map<string, string> = new Map<string, string>();
@@ -169,6 +210,10 @@ export class CompanionStore {
 
   public setOnTicketOutcome(cb: (kind: 'success' | 'error') => void): void {
     this.onTicketOutcomeCb = cb;
+  }
+
+  public setOnTicketCredentialRequests(cb: (ticket: TicketItem) => void): void {
+    this.onTicketCredentialRequestsCb = cb;
   }
 
   public setServerTimelineSupported(supported: boolean): void {
@@ -214,6 +259,22 @@ export class CompanionStore {
     this.proactiveModeLabel = 'off';
     this.browsers = null;
     this.computers = [];
+    this.attentionOverview = null;
+    this.attentionPreview = null;
+    this.attentionBusy = false;
+    this.attentionNotice = '';
+    this.attentionNoticeTone = 'neutral';
+    this.digestMatters = [];
+    this.digestCount = 0;
+    this.digestBusy = false;
+    this.digestNotice = '';
+    this.digestNoticeTone = 'neutral';
+    this.followupSettingsResponse = null;
+    this.followupSettingsBusy = false;
+    this.followupBusyTicketId = '';
+    this.followupNoticeTicketId = '';
+    this.followupNotice = '';
+    this.followupNoticeTone = 'neutral';
     this.persona = null;
     this.mood = null;
     this.instructions = null;
@@ -576,6 +637,78 @@ export class CompanionStore {
     return '准备执行工具…';
   }
 
+  /**
+   * Atomically reconciles live worker state/text from a `GET /v1/state` snapshot.
+   * Wipes zombie running entries and their streaming text, while preserving streaming
+   * text for tickets that are still genuinely running on the server.
+   */
+  public applyStateSnapshot(activeTickets: Array<V1StateTicketSummary>): void {
+    const runningIds: Set<string> = new Set<string>();
+    for (let i: number = 0; i < activeTickets.length; i++) {
+      const item: V1StateTicketSummary = activeTickets[i];
+      if (item.sessionState === 'running') {
+        runningIds.add(item.id);
+      }
+    }
+
+    let stateChanged: boolean = false;
+    let textChanged: boolean = false;
+
+    const staleStateIds: Array<string> = [];
+    this.workerStateMap.forEach((_value: string, key: string) => {
+      if (!runningIds.has(key)) {
+        staleStateIds.push(key);
+      }
+    });
+    for (let i: number = 0; i < staleStateIds.length; i++) {
+      this.workerStateMap.delete(staleStateIds[i]);
+      stateChanged = true;
+    }
+    runningIds.forEach((ticketId: string) => {
+      if (this.workerStateMap.get(ticketId) !== 'running') {
+        this.workerStateMap.set(ticketId, 'running');
+        stateChanged = true;
+      }
+    });
+
+    const staleToolIds: Array<string> = [];
+    this.workerPendingToolMap.forEach((_value: string, key: string) => {
+      if (!runningIds.has(key)) {
+        staleToolIds.push(key);
+      }
+    });
+    for (let i: number = 0; i < staleToolIds.length; i++) {
+      this.workerPendingToolMap.delete(staleToolIds[i]);
+      stateChanged = true;
+    }
+
+    const staleTextIds: Array<string> = [];
+    this.workerTextMap.forEach((_value: string, key: string) => {
+      if (!runningIds.has(key)) {
+        staleTextIds.push(key);
+      }
+    });
+    for (let i: number = 0; i < staleTextIds.length; i++) {
+      this.workerTextMap.delete(staleTextIds[i]);
+      textChanged = true;
+    }
+
+    if (stateChanged) {
+      this.workerStateSeq += 1;
+    }
+    if (textChanged) {
+      this.flushWorkerTextImmediately();
+    }
+
+    const nextCount: number = activeTickets.length;
+    if (this.activeTicketCount !== nextCount) {
+      this.activeTicketCount = nextCount;
+      if (this.onActiveWorkersChangeCb !== null) {
+        this.onActiveWorkersChangeCb(nextCount);
+      }
+    }
+  }
+
   public handleWorkerSessionState(ticketId: string, state: string): void {
     if (ticketId.length === 0) {
       return;
@@ -689,6 +822,14 @@ export class CompanionStore {
         return;
       }
       this.tickets = list;
+      if (this.onTicketCredentialRequestsCb !== null) {
+        for (let i: number = 0; i < list.length; i++) {
+          const requests: Array<CredentialRequestView> | undefined = list[i].credentialRequests;
+          if (requests !== undefined && requests.length > 0) {
+            this.onTicketCredentialRequestsCb(list[i]);
+          }
+        }
+      }
       let active: number = 0;
       let stateCleaned: boolean = false;
       let textCleaned: boolean = false;
@@ -843,6 +984,11 @@ export class CompanionStore {
   private applyActiveTicketDetail(detail: TicketDetail): void {
     this.activeTicketDetail = detail;
     this.syncParsedActiveTicket(detail);
+    if (this.onTicketCredentialRequestsCb !== null &&
+      detail.ticket.credentialRequests !== undefined &&
+      detail.ticket.credentialRequests.length > 0) {
+      this.onTicketCredentialRequestsCb(detail.ticket);
+    }
     const tid: string = detail.ticket.id;
     const ended: boolean = (detail.ticket.ended !== null && detail.ticket.ended !== undefined) ||
       detail.ticket.stage === 'ended';
@@ -885,6 +1031,265 @@ export class CompanionStore {
   public async retryTicket(ticketId: string): Promise<void> {
     await this.client.retryTicket(ticketId);
     await this.refreshTickets();
+  }
+
+  // ── Gmail follow-up (`ticket.followup` capability) ─────────────────────────
+
+  public async refreshFollowupSettings(): Promise<void> {
+    this.followupSettingsResponse = await this.client.fetchFollowupSettings();
+  }
+
+  public async updateFollowupSettings(patch: FollowupSettingsPatch): Promise<ActionNotice> {
+    this.followupSettingsBusy = true;
+    try {
+      this.followupSettingsResponse = await this.client.updateFollowupSettings(patch);
+      await this.refreshTickets().catch(() => {});
+      return { ok: true, conflict: false, message: '已更新跟进设置' };
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      return FollowupAttentionHelper.resolveActionFailure(status, raw);
+    } finally {
+      this.followupSettingsBusy = false;
+    }
+  }
+
+  public async rescheduleFollowup(ticketId: string, version: number, input: FollowupDueInput): Promise<ActionNotice> {
+    const payload: FollowupDueRequest = {
+      version: version,
+      dueAt: input.dueAt,
+      dueLocal: input.dueLocal,
+      timezone: input.timezone
+    };
+    return await this.runFollowupAction(ticketId, () => this.client.rescheduleFollowup(ticketId, payload));
+  }
+
+  public async cancelFollowup(ticketId: string, version: number): Promise<ActionNotice> {
+    return await this.runFollowupAction(ticketId, () => this.client.cancelFollowup(ticketId, version));
+  }
+
+  public async handleFollowup(ticketId: string, version: number): Promise<ActionNotice> {
+    return await this.runFollowupAction(ticketId, () => this.client.handleFollowup(ticketId, version));
+  }
+
+  public async redraftFollowup(ticketId: string, version: number): Promise<ActionNotice> {
+    return await this.runFollowupAction(ticketId, () => this.client.redraftFollowup(ticketId, version));
+  }
+
+  public async restartFollowup(ticketId: string, version: number, input: FollowupDueInput): Promise<ActionNotice> {
+    const payload: FollowupDueRequest = {
+      version: version,
+      dueAt: input.dueAt,
+      dueLocal: input.dueLocal,
+      timezone: input.timezone
+    };
+    return await this.runFollowupAction(ticketId, () => this.client.restartFollowup(ticketId, payload));
+  }
+
+  private async runFollowupAction(ticketId: string, run: () => Promise<FollowupActionResponse>): Promise<ActionNotice> {
+    this.followupBusyTicketId = ticketId;
+    this.followupNoticeTicketId = '';
+    this.followupNotice = '';
+    this.followupNoticeTone = 'neutral';
+    try {
+      const res: FollowupActionResponse = await run();
+      this.applyFollowupResponse(ticketId, res);
+      const notice: ActionNotice = { ok: true, conflict: false, message: '跟进已更新' };
+      this.followupNoticeTicketId = ticketId;
+      this.followupNotice = notice.message;
+      this.followupNoticeTone = 'success';
+      return notice;
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      const notice: ActionNotice = FollowupAttentionHelper.resolveActionFailure(status, raw);
+      this.followupNoticeTicketId = ticketId;
+      this.followupNotice = notice.message;
+      this.followupNoticeTone = notice.conflict ? 'warning' : 'danger';
+      if (notice.conflict) {
+        // 409 version conflict: pull the latest follow-up/ticket snapshot so the next tap uses the new version.
+        await this.refreshTickets().catch(() => {});
+        if (this.activeTicketDetailId === ticketId) {
+          await this.refreshActiveTicketDetail().catch(() => {});
+        }
+      }
+      return notice;
+    } finally {
+      this.followupBusyTicketId = '';
+    }
+  }
+
+  private applyFollowupResponse(ticketId: string, res: FollowupActionResponse): void {
+    const nextTickets: Array<TicketItem> = [];
+    let ticketChanged: boolean = false;
+    for (let i: number = 0; i < this.tickets.length; i++) {
+      const item: TicketItem = this.tickets[i];
+      if (item.id !== ticketId) {
+        nextTickets.push(item);
+        continue;
+      }
+      ticketChanged = true;
+      if (res.ticket !== undefined && res.ticket !== null) {
+        nextTickets.push(res.ticket);
+      } else {
+        item.followup = res.followup;
+        nextTickets.push(item);
+      }
+    }
+    if (ticketChanged) {
+      this.tickets = nextTickets;
+    }
+    const detail: TicketDetail | null = this.activeTicketDetail;
+    if (detail !== null && detail.ticket.id === ticketId) {
+      if (res.ticket !== undefined && res.ticket !== null) {
+        detail.ticket = res.ticket;
+      } else {
+        detail.ticket.followup = res.followup;
+      }
+      this.activeTicketDetail = detail;
+      this.syncParsedActiveTicket(detail);
+    }
+  }
+
+  public clearFollowupNotice(): void {
+    this.followupNoticeTicketId = '';
+    this.followupNotice = '';
+    this.followupNoticeTone = 'neutral';
+  }
+
+  // ── Attention / background pause / digest (`attention` capability) ─────────
+
+  public async refreshAttention(): Promise<void> {
+    const overview: AttentionOverview = await this.client.fetchAttention();
+    this.attentionOverview = overview;
+    this.attentionPreview = null;
+  }
+
+  public async previewPause(scopes: Array<PauseScope>): Promise<PauseImpact | null> {
+    if (this.attentionBusy) {
+      return null;
+    }
+    this.attentionBusy = true;
+    this.attentionNotice = '';
+    this.attentionNoticeTone = 'neutral';
+    try {
+      const payload: PausePreviewRequest = { scopes: scopes };
+      const res = await this.client.previewAttention(payload);
+      this.attentionPreview = res.pause;
+      return res.pause;
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      const notice: ActionNotice = FollowupAttentionHelper.resolvePauseActionNotice(status, raw);
+      this.attentionNotice = notice.message;
+      this.attentionNoticeTone = notice.conflict ? 'warning' : 'danger';
+      if (notice.conflict) {
+        await this.refreshAttention().catch(() => {});
+      }
+      return null;
+    } finally {
+      this.attentionBusy = false;
+    }
+  }
+
+  public async pauseScopes(scopes: Array<PauseScope>): Promise<ActionNotice> {
+    if (this.attentionBusy) {
+      return { ok: false, conflict: false, message: '正在处理，请稍候' };
+    }
+    this.attentionBusy = true;
+    this.attentionNotice = '';
+    this.attentionNoticeTone = 'neutral';
+    try {
+      const res = await this.client.pauseBackground(scopes);
+      this.attentionOverview = res.overview;
+      this.attentionPreview = null;
+      const notice: ActionNotice = { ok: true, conflict: false, message: '已暂停所选范围的后台检查。' };
+      this.attentionNotice = notice.message;
+      this.attentionNoticeTone = 'success';
+      return notice;
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      const notice: ActionNotice = FollowupAttentionHelper.resolvePauseActionNotice(status, raw);
+      this.attentionNotice = notice.message;
+      this.attentionNoticeTone = notice.conflict ? 'warning' : 'danger';
+      await this.refreshAttention().catch(() => {});
+      return notice;
+    } finally {
+      this.attentionBusy = false;
+    }
+  }
+
+  public async resumeScopes(scopes?: Array<PauseScope>): Promise<ActionNotice> {
+    if (this.attentionBusy) {
+      return { ok: false, conflict: false, message: '正在处理，请稍候' };
+    }
+    this.attentionBusy = true;
+    this.attentionNotice = '';
+    this.attentionNoticeTone = 'neutral';
+    try {
+      const res: PauseResumeResponse = await this.client.resumeBackground(scopes);
+      this.attentionOverview = res.overview;
+      this.attentionPreview = null;
+      const message: string = FollowupAttentionHelper.resolveResumeNotice(res.results ?? []);
+      const hasWarning: boolean = message.indexOf('无法核实') >= 0 || message.indexOf('仍在暂停') >= 0 ||
+        message.indexOf('状态未知') >= 0;
+      const notice: ActionNotice = { ok: true, conflict: false, message: message };
+      this.attentionNotice = notice.message;
+      this.attentionNoticeTone = hasWarning ? 'warning' : 'success';
+      return notice;
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      const notice: ActionNotice = FollowupAttentionHelper.resolvePauseActionNotice(status, raw);
+      this.attentionNotice = notice.message;
+      this.attentionNoticeTone = notice.conflict ? 'warning' : 'danger';
+      await this.refreshAttention().catch(() => {});
+      return notice;
+    } finally {
+      this.attentionBusy = false;
+    }
+  }
+
+  public clearAttentionPreview(): void {
+    this.attentionPreview = null;
+  }
+
+  public async refreshDigest(): Promise<void> {
+    const env: DigestEnvelope = await this.client.fetchDigest();
+    this.digestMatters = env.matters ?? [];
+    this.digestCount = env.count !== undefined ? env.count : this.digestMatters.length;
+  }
+
+  public async consumeDigestNow(): Promise<ActionNotice> {
+    if (this.digestBusy) {
+      return { ok: false, conflict: false, message: '正在汇总，请稍候' };
+    }
+    this.digestBusy = true;
+    this.digestNotice = '';
+    this.digestNoticeTone = 'neutral';
+    try {
+      const res = await this.client.consumeDigest();
+      const deliveredCount: number = res.delivered !== undefined && res.delivered !== null ? res.delivered.length : 0;
+      const message: string = FollowupAttentionHelper.resolveDigestConsumeNotice(deliveredCount, res.bannerSuppressed === true);
+      const notice: ActionNotice = { ok: true, conflict: false, message: message };
+      this.digestNotice = notice.message;
+      this.digestNoticeTone = 'success';
+      await this.refreshDigest().catch(() => {});
+      return notice;
+    } catch (err) {
+      const status: number = err instanceof NuonuoApiError ? err.status : 0;
+      const raw: string = err instanceof Error ? err.message : '操作失败';
+      const notice: ActionNotice = FollowupAttentionHelper.resolveActionFailure(status, raw);
+      this.digestNotice = notice.message;
+      this.digestNoticeTone = notice.conflict ? 'warning' : 'danger';
+      if (notice.conflict) {
+        await this.refreshDigest().catch(() => {});
+      }
+      return notice;
+    } finally {
+      this.digestBusy = false;
+    }
   }
 
   public async refreshActivityEvents(): Promise<void> {

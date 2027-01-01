@@ -238,6 +238,18 @@ export interface HealthResponse {
 export interface SseFrame {
   eventType: string;
   data: string;
+  /** SSE `id:` field carrying the `<bootId>:<seq>` event cursor; empty when absent. */
+  id: string;
+}
+
+export interface SseControlPayload {
+  bootId?: string;
+  cursor?: string;
+  reason?: string;
+  replayed?: boolean;
+  protocol?: string;
+  device?: string;
+  sessionId?: string;
 }
 
 // ── Conversations & Messages ─────────────────────────────────────────────────
@@ -300,6 +312,28 @@ export interface MessageDeliveryResult {
   files?: Array<MessageResultFileRef>;
 }
 
+export interface FollowupResultMeta {
+  id: string;
+  version: number;
+  kind: string; // 'draft' | 'draft_failed' | 'needs_decision' | 'unverifiable' | future values
+  status: string;
+  targetEmail: string;
+  targetLabel: string;
+  subject: string;
+  threadUrl?: string | null;
+  dueAt: number;
+  timezone: string;
+  lastVerifiedAt: number;
+  outcomeReason?: string | null;
+  detail?: string | null;
+  draftFailed?: boolean;
+  expired?: boolean;
+  resentAnchorMessageId?: string;
+  resentAnchorSentAt?: number;
+  recommendedDueAt?: number;
+  recommendedReason?: string;
+}
+
 export interface MessageMeta {
   bubbles?: Array<string>;
   attachments?: Array<AttachmentItem>;
@@ -309,6 +343,8 @@ export interface MessageMeta {
   summary?: string;
   recalled?: boolean;
   card?: MessageLegacyCardMeta;
+  credentialRequestId?: string;
+  followup?: FollowupResultMeta;
 }
 
 export interface SurfaceTimelineItem {
@@ -419,6 +455,131 @@ export interface SurfaceActionResponse {
   ticketId?: string;
 }
 
+// ── Credentials & Secure Credential Input Cards (credentials.v1) ─────────────
+
+export interface CredentialAuthConfig {
+  scheme: string; // 'bearer' | 'header' | 'basic' | future values
+  headerName?: string;
+}
+
+/** Non-secret metadata of a saved credential; secret values never leave the server's encrypted store. */
+export interface CredentialView {
+  id: string;
+  name?: string;
+  service?: string;
+  kind?: string; // 'api_key' | 'login' | future values
+  account?: string | null;
+  hosts?: Array<string>;
+  authConfig?: CredentialAuthConfig;
+  policy?: string; // 'ask' | 'always' | future values
+  secretHint?: string;
+  hasSecret?: boolean;
+  lastUsedAt?: number | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+/** Deterministic target of a secure credential input card (`crq_*`). Unknown target types stay forward-compatible. */
+export interface CredentialTarget {
+  type?: string; // 'vault' | 'source' | 'plugin' | 'mcp' | future values
+  kind?: string;
+  name?: string;
+  service?: string;
+  hosts?: Array<string>;
+  authConfig?: CredentialAuthConfig;
+  credentialId?: string;
+  sourceId?: string;
+  sourceTitle?: string;
+  pluginId?: string;
+  pluginName?: string;
+  fieldKey?: string;
+  fieldLabel?: string;
+  serverName?: string;
+  slot?: string; // 'env' | 'header'
+  key?: string;
+}
+
+/** Redacted credential request metadata. Optional fields tolerate older servers and unknown future fields. */
+export interface CredentialRequestView {
+  id: string;
+  conversationId?: string;
+  ticketId?: string | null;
+  sessionId?: string | null;
+  title?: string;
+  reason?: string;
+  target?: CredentialTarget;
+  accountPreset?: string | null;
+  status?: string; // 'pending' | 'submitted' | 'cancelled' | 'expired' | future values
+  grantScope?: string | null; // 'once' | 'always' | null
+  credentialId?: string | null;
+  resolvedSummary?: string | null;
+  decidedBy?: string | null;
+  createdAt?: number;
+  resolvedAt?: number | null;
+  /** True only for an admin device when the request is still pending. */
+  canSubmit?: boolean;
+}
+
+export interface AuthorizedSourceBrief {
+  id: string;
+  title?: string;
+  account?: string;
+}
+
+export interface CredentialsConnections {
+  providersCount?: number;
+  authorizedSources?: Array<AuthorizedSourceBrief>;
+  mcpCount?: number;
+}
+
+export interface CredentialsResponse {
+  credentials?: Array<CredentialView>;
+  connections?: CredentialsConnections;
+}
+
+export interface CredentialSubmitPayload {
+  account?: string;
+  secret: string;
+  grant?: string; // 'once' | 'always'
+}
+
+export interface CredentialRequestSubmitResponse {
+  request: CredentialRequestView;
+  credential?: CredentialView;
+}
+
+export interface CredentialCancelPayload {
+  reason?: string;
+}
+
+export interface CredentialRequestCancelResponse {
+  request: CredentialRequestView;
+}
+
+export interface StateRouterStatus {
+  state?: string;
+}
+
+export interface StateTicketSummary {
+  id: string;
+  conversationId?: string | null;
+  title?: string;
+  stage?: string;
+  sessionState?: string;
+  updatedAt?: number;
+}
+
+/** Lightweight `/v1/state` snapshot; credential fields are optional for older servers. */
+export interface StateSnapshot {
+  cursor?: string;
+  bootId?: string;
+  serverTime?: number;
+  router?: StateRouterStatus;
+  activeTickets?: Array<StateTicketSummary>;
+  pendingApprovals?: Array<ApprovalItem>;
+  pendingCredentialRequests?: Array<CredentialRequestView>;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -435,6 +596,7 @@ export interface ChatMessage {
   recalled?: boolean;
   meta?: MessageMeta;
   surface?: NuonuoSurface | null;
+  credentialRequest?: CredentialRequestView | null;
   // Client-only transient fields
   streaming?: boolean;
   clientId?: string;
@@ -492,12 +654,43 @@ export interface ApprovalItem {
   createdAt: number;
   card?: ApprovalCard | null;
   standing?: boolean;
+  /** True when this approval asks to use a saved credential (仅本次 / 永久允许). */
+  credentialUse?: boolean;
+  credentialWrite?: boolean;
+  credentialException?: boolean;
+  adminOnly?: boolean;
 }
 
 export interface ApprovalDecisionRequest {
   approve: boolean;
   note?: string;
   scope?: string; // 'once' | 'task' | 'always'
+}
+
+// ── GET /v1/state Reconnect Snapshot ─────────────────────────────────────────
+
+export interface V1StateRouter {
+  state: string; // 'running' | 'idle'
+}
+
+export interface V1StateTicketSummary {
+  id: string;
+  conversationId: string | null;
+  title: string;
+  stage: string;
+  sessionState: string; // 'running' | 'idle'
+  updatedAt: number;
+}
+
+export interface V1StateSnapshot {
+  cursor: string;
+  bootId: string;
+  serverTime: number;
+  router: V1StateRouter;
+  activeTickets: Array<V1StateTicketSummary>;
+  pendingApprovals: Array<ApprovalItem>;
+  /** Optional for older servers; only populated when `credentials.v1` is advertised. */
+  pendingCredentialRequests?: Array<CredentialRequestView>;
 }
 
 export interface GrantItem {
@@ -554,6 +747,28 @@ export interface TicketEnded {
   reason?: string;
 }
 
+/** Optional summary attached to a task (`ticket.followup` capability) for an active Gmail follow-up; never carries mail or draft bodies. */
+export interface TicketFollowupSummary {
+  id: string;
+  version: number;
+  status: string; // FollowupStatus; unknown future values are rendered generically
+  targetEmail: string;
+  targetLabel: string;
+  dueAt: number;
+  timezone: string;
+  lastVerifiedAt?: number | null;
+  detail?: string | null;
+  outcomeReason?: string | null;
+  canReschedule: boolean;
+  canCancel: boolean;
+  canRedraft: boolean;
+  canRestartFromFollowupSent: boolean;
+  recommendedDueAt?: number;
+  recommendedReason?: string;
+  paused?: boolean;
+  threadUrl?: string;
+}
+
 export interface TicketItem {
   id: string;
   title: string;
@@ -566,6 +781,7 @@ export interface TicketItem {
   directory?: string;
   latestReport?: TicketReport | null;
   attention?: TicketHumanAction | null;
+  attentionDeferredAt?: number | null;
   approvals?: Array<ApprovalItem>;
   ended?: TicketEnded | null;
   createdAt: number;
@@ -578,6 +794,231 @@ export interface TicketItem {
   iconKind?: string;
   runningJobs?: number;
   cardSummary?: string;
+  /** Secure credential input cards attached to this task (optional for older servers). */
+  credentialRequests?: Array<CredentialRequestView>;
+  followup?: TicketFollowupSummary;
+  followupTask?: boolean;
+}
+
+export interface FollowupVersionRequest {
+  version: number;
+}
+
+export interface FollowupDueInput {
+  dueAt?: number;
+  dueLocal?: string;
+  timezone?: string;
+}
+
+export interface FollowupDueRequest extends FollowupDueInput {
+  version: number;
+}
+
+export interface FollowupActionResponse {
+  followup: TicketFollowupSummary;
+  ticket?: TicketItem;
+}
+
+export interface FollowupSettings {
+  enabled: boolean;
+  halted: boolean;
+  updatedAt: number;
+}
+
+export interface FollowupStats {
+  events: Record<string, number>;
+  failures: Record<string, number>;
+  updatedAt: number;
+}
+
+export interface FollowupSettingsResponse {
+  settings: FollowupSettings;
+  stats?: FollowupStats;
+}
+
+export interface FollowupSettingsPatch {
+  enabled?: boolean;
+  halted?: boolean;
+}
+
+// ── Attention / Background Pause / Digest (attention capability) ─────────────
+
+export interface PauseScope {
+  kind: string; // 'source' | 'followup' | 'routine' | 'proactive' | 'task' | future values
+  targetId?: string;
+  reason?: string;
+}
+
+export interface ResolvedPauseScope {
+  kind: string;
+  targetId: string;
+  scopeKey: string;
+}
+
+export interface BackgroundPause {
+  id: string;
+  kind: string;
+  targetId: string;
+  scopeKey: string;
+  reason?: string | null;
+  pausedAt: number;
+  pausedBy: string;
+  resumedAt?: number | null;
+  active: boolean;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PauseAgreementView {
+  id: string;
+  ticketId: string;
+  source: string;
+  status: string;
+  version: number;
+  targetLabel: string;
+  targetEmail: string;
+  dueAt: number;
+  timezone: string;
+  paused: boolean;
+  threadUrl?: string;
+}
+
+export interface PauseRoutineView {
+  id: string;
+  name: string;
+  schedule: string;
+  enabled: boolean;
+  next?: number | null;
+}
+
+export interface PauseSourceView {
+  id: string;
+  title: string;
+  enabled: boolean;
+  authorized?: boolean;
+}
+
+export interface PauseTaskView {
+  id: string;
+  title: string;
+  source: string;
+  stage: string;
+}
+
+export interface PauseUnaffected {
+  otherSources: Array<PauseSourceView>;
+  manualWork: boolean;
+  approvals: boolean;
+}
+
+export interface PauseImpact {
+  scopes: Array<ResolvedPauseScope>;
+  sources: Array<PauseSourceView>;
+  followups: Array<PauseAgreementView>;
+  routines: Array<PauseRoutineView>;
+  tasks: Array<PauseTaskView>;
+  proactive: boolean;
+  unaffected: PauseUnaffected;
+}
+
+export interface PauseAgreements {
+  followups: Array<PauseAgreementView>;
+  routines: Array<PauseRoutineView>;
+  sources: Array<PauseSourceView>;
+  tasks: Array<PauseTaskView>;
+}
+
+export interface MuteImpact {
+  muted: boolean;
+  ordinaryReminders: boolean;
+  checksContinue: boolean;
+  siteResultsContinue: boolean;
+  approvalsUnaffected: boolean;
+  agreements: PauseAgreements;
+}
+
+export interface PauseWithImpact extends BackgroundPause {
+  impact: PauseImpact;
+}
+
+export interface AttentionOverview {
+  epoch: number;
+  muted: boolean;
+  pauses: Array<PauseWithImpact>;
+  muteImpact: MuteImpact;
+  agreements: PauseAgreements;
+}
+
+export interface PauseResumeResult {
+  scopeKey?: string;
+  id?: string;
+  status: string; // 'resumed' | 'unverifiable' | 'cancelled' | 'still_paused' | 'disabled' | 'rescheduled' | 'preserved' | future values
+  detail?: string;
+}
+
+export interface PausePreviewRequest {
+  scopes?: Array<PauseScope>;
+  mute?: boolean;
+}
+
+export interface PausePreviewResponse {
+  pause: PauseImpact;
+  mute?: MuteImpact;
+}
+
+export interface PauseCreateRequest {
+  scopes: Array<PauseScope>;
+}
+
+export interface PauseCreateResponse {
+  pauses: Array<BackgroundPause>;
+  impact: PauseImpact;
+  overview: AttentionOverview;
+}
+
+export interface PauseResumeRequest {
+  scopes?: Array<PauseScope>;
+}
+
+export interface PauseResumeResponse {
+  resumed: Array<BackgroundPause>;
+  results: Array<PauseResumeResult>;
+  impact: PauseImpact;
+  overview: AttentionOverview;
+}
+
+export interface DigestCard {
+  label?: string;
+  value: number;
+  was?: number;
+  unit?: string;
+  note?: string;
+  series?: Array<number>;
+}
+
+export interface DigestMatter {
+  id: string;
+  matterKey?: string;
+  source?: string;
+  title: string;
+  text: string;
+  card?: DigestCard | null;
+  kind: string; // 'price' | 'feed' | future values
+  checkedAt: number;
+  version: number;
+  status?: string;
+}
+
+export interface DigestEnvelope {
+  matters: Array<DigestMatter>;
+  count: number;
+}
+
+export interface DigestConsumeResponse {
+  delivered: Array<DigestMatter>;
+  bannerSuppressed?: boolean;
+  reason?: string;
 }
 
 export interface TranscriptItem {

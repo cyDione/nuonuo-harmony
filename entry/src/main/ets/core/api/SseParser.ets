@@ -73,6 +73,7 @@ export class SseParser {
     }
     const lines: Array<string> = block.split('\n');
     let eventType: string = 'message';
+    let frameId: string = '';
     const dataParts: Array<string> = [];
 
     for (let i: number = 0; i < lines.length; i++) {
@@ -82,6 +83,9 @@ export class SseParser {
       }
       if (line.startsWith('event:')) {
         eventType = line.substring(6).trim();
+      } else if (line.startsWith('id:')) {
+        const rawId: string = line.substring(3);
+        frameId = (rawId.startsWith(' ') ? rawId.substring(1) : rawId).trim();
       } else if (line.startsWith('data:')) {
         const payload: string = line.substring(5);
         dataParts.push(payload.startsWith(' ') ? payload.substring(1) : payload);
@@ -93,7 +97,8 @@ export class SseParser {
     }
     const frame: SseFrame = {
       eventType: eventType,
-      data: dataParts.join('\n')
+      data: dataParts.join('\n'),
+      id: frameId
     };
     return frame;
   }

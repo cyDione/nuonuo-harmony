@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ActivityTimeline } from '../api/ActivityTimeline';
+import { FollowupAttentionHelper } from '../api/FollowupAttentionHelper';
 import {
   ApprovalItem,
   AuthMethodsResponse,
@@ -12,11 +13,13 @@ import {
   PersonaInfo,
   ServerProfile,
   SseFrame,
-  StopConversationResult,
   SurfaceActionResponse,
-  TicketItem
+  TicketItem,
+  V1StateSnapshot,
+  V1StateTicketSummary
 } from '../api/Models';
-import { NuonuoApiError, NuonuoClient, SseEventCallbacks } from '../api/NuonuoClient';
+import { NuonuoApiError, NuonuoClient, SseEventCallbacks, SseReadyInfo } from '../api/NuonuoClient';
+import { StateCursor, StateResyncTracker } from '../api/StateCursor';
 import { AssetVault, VaultReadOutcome } from '../auth/AssetVault';
 import { PairUriParser, ParsedPairUri } from '../auth/PairUriParser';
 import { ServerRegistry } from '../auth/ServerRegistry';
@@ -25,7 +28,9 @@ import { TtsPlayer } from '../audio/TtsPlayer';
 import { VoiceRecorder, VoiceRecordingResult } from '../audio/VoiceRecorder';
 import { ApprovalStore } from './ApprovalStore';
 import { ChatStore } from './ChatStore';
+import { ChatStopFeature, ConversationStopCoordinator, ConversationStopOutcome } from './ChatStopPolicy';
 import { CompanionStore, WorkerStreamPart } from './CompanionStore';
+import { CredentialStore } from './CredentialStore';
 import { SessionStore } from './SessionStore';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
 
@@ -71,18 +76,35 @@ export class StoreHub {
   public readonly chat: ChatStore;
   public readonly approvals: ApprovalStore;
   public readonly companion: CompanionStore;
+  public readonly credentials: CredentialStore;
 
   private bootstrapped: boolean = false;
   private bootstrapPromise: Promise<void> | null = null;
   private inForeground: boolean = true;
   private sseHasConnectedOnce: boolean = false;
-  private stoppingConversation: boolean = false;
+  private readonly resync: StateResyncTracker = new StateResyncTracker();
+  private readonly stopCoordinator: ConversationStopCoordinator;
 
   private constructor() {
     this.session = new SessionStore(this.registry, this.client);
     this.chat = new ChatStore(this.client);
     this.approvals = new ApprovalStore(this.client);
     this.companion = new CompanionStore(this.client);
+    this.credentials = new CredentialStore(this.client);
+    this.stopCoordinator = new ConversationStopCoordinator({
+      hasChatStopFeature: () => this.session.hasFeature(ChatStopFeature.NAME),
+      stopConversation: (conversationId: string) => this.client.stopConversation(conversationId),
+      stopTicket: (ticketId: string) => this.client.stopTicket(ticketId),
+      listRunningTicketIds: (conversationId: string) => {
+        const mainId: string = this.session.getMainConversationId();
+        const running: Array<TicketItem> = this.companion.getRunningTicketsForConversation(conversationId, mainId);
+        const ids: Array<string> = [];
+        for (let i: number = 0; i < running.length; i++) {
+          ids.push(running[i].id);
+        }
+        return ids;
+      }
+    });
 
     this.client.setOnAuthLost(() => {
       this.handleAuthLost('当前登录会话已失效，请重新配对或登录');
@@ -114,6 +136,15 @@ export class StoreHub {
     });
     this.companion.setOnPersonaUpdated((p: PersonaInfo) => {
       this.session.syncAssistantName(p.name, p.color);
+    });
+    this.chat.setOnCredentialRequestSeen((request) => {
+      this.credentials.handleMessageRequest(request);
+    });
+    this.credentials.setOnRequestChanged((request) => {
+      this.chat.applyCredentialRequestUpdate(request);
+    });
+    this.companion.setOnTicketCredentialRequests((ticket) => {
+      this.credentials.ingestTicketRequests(ticket);
     });
   }
 
@@ -203,6 +234,7 @@ export class StoreHub {
 
   public async switchServer(serverId: string): Promise<boolean> {
     this.sseHasConnectedOnce = false;
+    this.resync.reset();
     this.client.stopEventsStream();
     this.client.clearInMemoryToken();
     this.resetDomainStores();
@@ -225,6 +257,7 @@ export class StoreHub {
   public async disconnectCurrentServer(removeProfile: boolean = false): Promise<void> {
     const currentId: string = this.session.activeServerId;
     this.sseHasConnectedOnce = false;
+    this.resync.reset();
     await this.stopTts();
     await AudioAttachmentPlayer.get().stop();
     await this.cancelVoiceRecording();
@@ -280,18 +313,23 @@ export class StoreHub {
       return;
     }
     this.startSse();
-    const activeConvId: string = this.chat.activeConversationId.length > 0
-      ? this.chat.activeConversationId
-      : this.session.getMainConversationId();
-    this.chat.catchUpConversation(activeConvId).catch(() => {});
-    if (this.chat.sideConversationId.length > 0) {
-      this.chat.catchUpConversation(this.chat.sideConversationId).catch(() => {});
+    // Protocol 2.0 reconnect snapshot + after-cursor message catch-up (legacy servers fall back gracefully).
+    this.reconcileStateDirect('foreground', true).catch(() => {});
+  }
+
+  private refreshAttentionCapabilities(): void {
+    if (!this.session.hasScope('tasks:read')) {
+      return;
     }
-    if (this.session.hasScope('approvals')) {
-      this.approvals.refreshApprovals().catch(() => {});
+    if (this.session.hasFeature(FollowupAttentionHelper.FEATURE_ATTENTION)) {
+      this.companion.refreshAttention().catch(() => {});
+      this.companion.refreshDigest().catch(() => {});
     }
-    if (this.session.hasScope('tasks:read')) {
-      this.companion.refreshTickets().catch(() => {});
+  }
+
+  private refreshCredentialCapabilities(): void {
+    if (this.session.hasCredentialsV1() && this.session.hasScope('chat')) {
+      this.credentials.refreshPending().catch(() => {});
     }
   }
 
@@ -420,24 +458,19 @@ export class StoreHub {
   }
 
   public async stopConversation(conversationId: string): Promise<void> {
-    if (this.stoppingConversation) {
-      return;
-    }
-    this.stoppingConversation = true;
     const mainId: string = this.session.getMainConversationId();
     const targetId: string = conversationId.length > 0 ? conversationId : mainId;
+    if (this.stopCoordinator.isStopping()) {
+      return;
+    }
     this.chat.clearTypingState(targetId);
     try {
-      if (this.session.hasFeature('chat.stop')) {
-        const res: StopConversationResult = await this.client.stopConversation(targetId);
-        if (!res.ok) {
-          hilog.warn(DOMAIN, TAG, 'stopConversation returned ok=false');
-        }
-      } else {
-        const running: Array<TicketItem> = this.companion.getRunningTicketsForConversation(targetId, mainId);
-        for (let i: number = 0; i < running.length; i++) {
-          await this.client.stopTicket(running[i].id);
-        }
+      const outcome: ConversationStopOutcome | null = await this.stopCoordinator.stop(targetId);
+      if (outcome === null) {
+        return;
+      }
+      if (outcome.usedConversationStop && !outcome.ok) {
+        hilog.warn(DOMAIN, TAG, 'stopConversation returned ok=false');
       }
       this.companion.scheduleTicketsRefresh(60);
       if (this.companion.activeTicketDetailId.length > 0) {
@@ -448,8 +481,6 @@ export class StoreHub {
       const msg: string = err instanceof Error ? err.message : '停止失败';
       this.session.showSnack(msg, 'warning');
       this.companion.scheduleTicketsRefresh(100);
-    } finally {
-      this.stoppingConversation = false;
     }
   }
 
@@ -519,9 +550,12 @@ export class StoreHub {
   private async hydrateInitialData(hello: HelloResponse): Promise<void> {
     const mainId: string = hello.mainConversationId.length > 0 ? hello.mainConversationId : 'main';
     const tasks: Array<Promise<void>> = [
-      this.session.syncServerClientPrefs()
+      this.session.syncServerClientPrefs(),
+      this.reconcileStateDirect('login', false)
     ];
 
+    const credentialFeature: boolean = this.session.hasCredentialsV1();
+    this.credentials.setFeatureEnabled(credentialFeature);
     if (this.session.hasScope('chat')) {
       tasks.push(this.chat.refreshConversations().catch(() => {}));
       tasks.push(this.chat.loadConversation(mainId, false).catch(() => {}));
@@ -536,19 +570,30 @@ export class StoreHub {
       tasks.push(this.companion.refreshTickets().catch(() => {}));
       tasks.push(this.companion.refreshFeed().catch(() => {}));
       tasks.push(this.companion.refreshIdentity().catch(() => {}));
+      if (this.session.hasFeature(FollowupAttentionHelper.FEATURE_ATTENTION)) {
+        tasks.push(this.companion.refreshAttention().catch(() => {}));
+        tasks.push(this.companion.refreshDigest().catch(() => {}));
+      }
+    }
+    if (this.session.hasFeature(FollowupAttentionHelper.FEATURE_FOLLOWUP) && this.session.isAdmin()) {
+      tasks.push(this.companion.refreshFollowupSettings().catch(() => {}));
     }
     await Promise.all(tasks);
   }
 
   private startSse(): void {
     const callbacks: SseEventCallbacks = {
-      onReady: () => {
+      onReady: (info: SseReadyInfo) => {
         const isReconnect: boolean = this.sseHasConnectedOnce;
         this.sseHasConnectedOnce = true;
         this.session.online = true;
         this.session.recomputeMochiState();
-        if (isReconnect && this.session.authenticated) {
-          this.reconcileLiveStoresAfterReconnect();
+        const needsReconcile: boolean = this.resync.shouldReconcileOnReady(info.cursor, info.replayed);
+        if (needsReconcile) {
+          this.reconcileStateFromServer('ready').catch(() => {});
+        } else if (isReconnect && !this.resync.isReconciling() && this.session.authenticated) {
+          // Clean short-drop replay (`replayed:true`) caught up via cursor; only pull missed messages after last id.
+          this.catchUpConversationsViaAfterCursor();
         }
       },
       onFrame: (frame: SseFrame) => {
@@ -565,30 +610,130 @@ export class StoreHub {
     this.client.startEventsStream(callbacks);
   }
 
-  private reconcileLiveStoresAfterReconnect(): void {
+  private catchUpConversationsViaAfterCursor(): void {
+    if (!this.session.hasScope('chat')) {
+      return;
+    }
     const activeConvId: string = this.chat.activeConversationId.length > 0
       ? this.chat.activeConversationId
       : this.session.getMainConversationId();
-    if (this.session.hasScope('chat')) {
-      this.companion.refreshPersona().catch(() => {});
-      this.chat.catchUpConversation(activeConvId).catch(() => {});
-      if (this.chat.sideConversationId.length > 0) {
-        this.chat.catchUpConversation(this.chat.sideConversationId).catch(() => {});
+    this.chat.catchUpConversation(activeConvId).catch(() => {});
+    if (this.chat.sideConversationId.length > 0) {
+      this.chat.catchUpConversation(this.chat.sideConversationId).catch(() => {});
+    }
+  }
+
+  /**
+   * Login / foreground snapshot fetch (`GET /v1/state`). Gracefully degrades on legacy servers.
+   */
+  private async reconcileStateDirect(reason: string, triggerFollowUp: boolean): Promise<void> {
+    if (!this.session.authenticated) {
+      return;
+    }
+    const token: number = this.resync.startReconcile(this.resync.lastCursor);
+    try {
+      const snap: V1StateSnapshot = await this.client.fetchState();
+      const snapCursor: string = typeof snap.cursor === 'string' ? snap.cursor : '';
+      if (!this.resync.finishReconcile(token, snapCursor)) {
+        return;
+      }
+      this.resync.markDirectSnapshot(snapCursor);
+      this.client.applyStateCursor(snapCursor);
+      this.applyStateSnapshot(snap);
+      if (triggerFollowUp) {
+        this.afterStateReconciled(true);
+      }
+    } catch (err) {
+      this.resync.cancelReconcile(token);
+      // Legacy servers without GET /v1/state keep the existing hydration / foreground catch-up path.
+      hilog.warn(DOMAIN, TAG, 'state snapshot unavailable reason=%{public}s', reason);
+      if (triggerFollowUp) {
+        this.runLegacyForegroundCatchUp();
       }
     }
-    if (this.session.hasScope('approvals')) {
-      this.approvals.refreshApprovals().catch(() => {});
+  }
+
+  /**
+   * SSE reset/ready triggered snapshot reconciliation with generation-token race protection.
+   */
+  private async reconcileStateFromServer(reason: string): Promise<void> {
+    if (!this.session.authenticated) {
+      return;
     }
+    const token: number = this.resync.startReconcile(this.resync.lastCursor);
+    try {
+      const snap: V1StateSnapshot = await this.client.fetchState();
+      const snapCursor: string = typeof snap.cursor === 'string' ? snap.cursor : '';
+      if (!this.resync.finishReconcile(token, snapCursor)) {
+        return;
+      }
+      this.client.applyStateCursor(snapCursor);
+      this.applyStateSnapshot(snap);
+      this.afterStateReconciled(false);
+    } catch (err) {
+      this.resync.cancelReconcile(token);
+      hilog.warn(DOMAIN, TAG, 'state reconcile failed reason=%{public}s', reason);
+    }
+  }
+
+  private applyStateSnapshot(snap: V1StateSnapshot): void {
+    const routerState: string = snap.router !== undefined && snap.router !== null &&
+      typeof snap.router.state === 'string' && snap.router.state.length > 0
+      ? snap.router.state
+      : 'idle';
+    this.chat.applyRouterSnapshotState(routerState);
+    const tickets: Array<V1StateTicketSummary> = Array.isArray(snap.activeTickets) ? snap.activeTickets : [];
+    this.companion.applyStateSnapshot(tickets);
+    if (this.session.hasScope('approvals') && Array.isArray(snap.pendingApprovals)) {
+      this.approvals.applyPendingSnapshot(snap.pendingApprovals);
+    }
+    if (this.credentials.featureEnabled) {
+      this.credentials.applySnapshotRequests(snap.pendingCredentialRequests);
+    }
+    this.syncMochiSignals();
+  }
+
+  private afterStateReconciled(fullTicketsRefresh: boolean): void {
+    this.catchUpConversationsViaAfterCursor();
+    this.refreshAttentionCapabilities();
     if (this.session.hasScope('tasks:read')) {
-      this.companion.scheduleTicketsRefresh(60);
+      if (fullTicketsRefresh) {
+        this.companion.refreshTickets().catch(() => {});
+      } else {
+        this.companion.scheduleTicketsRefresh(60);
+      }
       if (this.companion.activeTicketDetailId.length > 0) {
         this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 60);
       }
     }
   }
 
+  private runLegacyForegroundCatchUp(): void {
+    this.catchUpConversationsViaAfterCursor();
+    this.refreshAttentionCapabilities();
+    this.refreshCredentialCapabilities();
+    if (this.session.hasScope('approvals')) {
+      this.approvals.refreshApprovals().catch(() => {});
+    }
+    if (this.session.hasScope('tasks:read')) {
+      this.companion.refreshTickets().catch(() => {});
+    }
+  }
+
   private dispatchSseFrame(frame: SseFrame): void {
     const evt: string = frame.eventType;
+    if (frame.id.length > 0) {
+      this.resync.noteEventId(frame.id);
+    }
+    if (evt === 'reset') {
+      let cursor: string = frame.id;
+      if (cursor.length === 0) {
+        cursor = StateCursor.extractControlCursor(frame.data);
+      }
+      this.resync.beginReset(cursor);
+      this.reconcileStateFromServer('reset').catch(() => {});
+      return;
+    }
     if (evt === 'ready' || evt === 'ping') {
       return;
     }
@@ -623,6 +768,9 @@ export class StoreHub {
       case 'message.updated':
         if (typeof payload.conversationId === 'string' && typeof payload.messageId === 'string') {
           this.chat.handleSseMessage(payload.conversationId, payload.messageId, payload.message);
+        }
+        if (payload.message !== undefined && payload.message !== null) {
+          this.credentials.handleMessageRequest(payload.message.credentialRequest);
         }
         break;
       case 'reply.delta':
@@ -693,6 +841,10 @@ export class StoreHub {
           this.handleSettingsUpdatedKeys(payload.keys);
         }
         break;
+      case 'pause.updated':
+        // Forward-compatible: refresh attention overview + pending digest when the server advertises `attention`.
+        this.refreshAttentionCapabilities();
+        break;
       case 'notice':
         if (payload.silent !== true) {
           const text: string = (payload.title && payload.title.length > 0)
@@ -724,6 +876,27 @@ export class StoreHub {
     }
     if (keys.indexOf('notify') >= 0) {
       this.companion.refreshNotifySettings().catch(() => {});
+      this.refreshAttentionCapabilities();
+    }
+    if (keys.indexOf('attention') >= 0) {
+      this.refreshAttentionCapabilities();
+    }
+    if (keys.indexOf('followups') >= 0) {
+      if (this.session.hasFeature(FollowupAttentionHelper.FEATURE_FOLLOWUP) && this.session.isAdmin()) {
+        this.companion.refreshFollowupSettings().catch(() => {});
+      }
+      if (this.session.hasScope('tasks:read')) {
+        this.companion.scheduleTicketsRefresh(60);
+        if (this.companion.activeTicketDetailId.length > 0) {
+          this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 60);
+        }
+      }
+    }
+    if (keys.indexOf('tickets') >= 0 && this.session.hasScope('tasks:read')) {
+      this.companion.scheduleTicketsRefresh(80);
+      if (this.companion.activeTicketDetailId.length > 0) {
+        this.companion.scheduleTicketDetailRefresh(this.companion.activeTicketDetailId, 80);
+      }
     }
     if (keys.indexOf('proactive') >= 0) {
       this.companion.refreshProactiveSettings().catch(() => {});
@@ -737,11 +910,16 @@ export class StoreHub {
     if (keys.indexOf('roles') >= 0) {
       this.companion.refreshModelsAndUsage().catch(() => {});
     }
+    if (keys.indexOf('credentials') >= 0 && this.session.hasCredentialsV1() && this.session.hasScope('chat')) {
+      this.credentials.refreshPending().catch(() => {});
+    }
   }
 
   private handleAuthLost(message: string): void {
     this.sseHasConnectedOnce = false;
+    this.resync.reset();
     this.client.stopEventsStream();
+    this.client.resetSseCursor();
     this.resetDomainStores();
     this.session.markAuthLost(message);
   }
@@ -750,6 +928,7 @@ export class StoreHub {
     this.chat.clear();
     this.approvals.clear();
     this.companion.clear();
+    this.credentials.clear();
   }
 
   private syncMochiSignals(): void {

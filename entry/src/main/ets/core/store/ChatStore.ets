@@ -2,11 +2,13 @@ import {
   AttachmentItem,
   ChatMessage,
   ConversationItem,
+  CredentialRequestView,
   MessageMeta,
   MessageTaskRef,
   NuonuoSurface,
   TranscribeResponse
 } from '../api/Models';
+import { CredentialProtocol } from '../api/CredentialProtocol';
 import { NuonuoClient } from '../api/NuonuoClient';
 
 const DELTA_FLUSH_MS: number = 24;
@@ -33,6 +35,7 @@ export class ObservableMessage {
   @Trace public recalled: boolean;
   @Trace public meta: MessageMeta | null;
   @Trace public surface: NuonuoSurface | null;
+  @Trace public credentialRequest: CredentialRequestView | null;
   @Trace public streaming: boolean;
   @Trace public sendFailed: boolean;
   @Trace public errorText: string;
@@ -55,6 +58,7 @@ export class ObservableMessage {
     this.recalled = msg.recalled === true || (msg.meta !== undefined && msg.meta.recalled === true);
     this.meta = msg.meta !== undefined ? msg.meta : null;
     this.surface = msg.surface !== undefined ? msg.surface : null;
+    this.credentialRequest = CredentialProtocol.normalizeCredentialRequest(msg.credentialRequest);
     this.streaming = msg.streaming === true;
     this.sendFailed = msg.sendFailed === true;
     this.errorText = msg.errorText ?? '';
@@ -69,6 +73,7 @@ export class ObservableMessage {
     this.recalled = msg.recalled === true || (msg.meta !== undefined && msg.meta.recalled === true);
     this.meta = msg.meta !== undefined ? msg.meta : null;
     this.surface = msg.surface !== undefined ? msg.surface : null;
+    this.credentialRequest = CredentialProtocol.normalizeCredentialRequest(msg.credentialRequest);
     this.streaming = false;
     this.sendFailed = false;
     this.errorText = '';
@@ -168,6 +173,7 @@ export class ChatStore {
   private deltaTimerId: number = -1;
   private onTypingChangeCb: ((typing: boolean) => void) | null = null;
   private onReplyOutcomeCb: ((kind: 'success' | 'error') => void) | null = null;
+  private onCredentialRequestSeenCb: ((request: CredentialRequestView) => void) | null = null;
 
   constructor(client: NuonuoClient) {
     this.client = client;
@@ -179,6 +185,10 @@ export class ChatStore {
 
   public setOnReplyOutcome(cb: (kind: 'success' | 'error') => void): void {
     this.onReplyOutcomeCb = cb;
+  }
+
+  public setOnCredentialRequestSeen(cb: (request: CredentialRequestView) => void): void {
+    this.onCredentialRequestSeenCb = cb;
   }
 
   public clear(): void {
@@ -261,6 +271,7 @@ export class ChatStore {
       const fetched: Array<ChatMessage> = await this.client.fetchMessages(conversationId, '', 80);
       const wrapped: Array<ObservableMessage> = [];
       for (let i: number = 0; i < fetched.length; i++) {
+        this.notifyCredentialRequestFromMessage(fetched[i]);
         wrapped.push(new ObservableMessage(fetched[i]));
       }
       this.messageCache.set(conversationId, wrapped);
@@ -603,6 +614,23 @@ export class ChatStore {
     }
   }
 
+  /**
+   * Applies the authoritative router state from a `GET /v1/state` snapshot.
+   * Idle snapshots also drop stale streaming drafts left over from missed SSE events.
+   */
+  public applyRouterSnapshotState(state: string): void {
+    this.handleSseSessionState('router', state);
+    const busy: boolean = state === 'running' || state === 'thinking' || state === 'streaming';
+    if (!busy) {
+      this.clearDeltaTimer();
+      this.pendingDeltas.clear();
+      this.removeStreamingDrafts(this.activeConversationId);
+      if (this.sideConversationId.length > 0) {
+        this.removeStreamingDrafts(this.sideConversationId);
+      }
+    }
+  }
+
   public handleSseSessionState(role: string, state: string): void {
     if (role !== 'router') {
       return;
@@ -623,6 +651,22 @@ export class ChatStore {
         const current: NuonuoSurface | null = list[i].surface;
         if (current !== null && current.surfaceId === surfaceId) {
           list[i].surface = updatedSurface;
+        }
+      }
+    });
+  }
+
+  /** Propagates a resolved/updated credential request to every message bubble carrying that request. */
+  public applyCredentialRequestUpdate(request: CredentialRequestView): void {
+    const normalized: CredentialRequestView | null = CredentialProtocol.normalizeCredentialRequest(request);
+    if (normalized === null) {
+      return;
+    }
+    this.messageCache.forEach((list: Array<ObservableMessage>) => {
+      for (let i: number = 0; i < list.length; i++) {
+        const current: CredentialRequestView | null = list[i].credentialRequest;
+        if (current !== null && current.id === normalized.id) {
+          list[i].credentialRequest = normalized;
         }
       }
     });
@@ -693,6 +737,7 @@ export class ChatStore {
 
   private upsertMessage(msg: ChatMessage): void {
     const list: Array<ObservableMessage> = this.ensureList(msg.conversationId);
+    this.notifyCredentialRequestFromMessage(msg);
     for (let i: number = list.length - 1; i >= 0; i--) {
       if (list[i].id === msg.id) {
         list[i].applyServerUpdate(msg);
@@ -706,6 +751,16 @@ export class ChatStore {
     }
     list.push(new ObservableMessage(msg));
     this.syncExposedList(msg.conversationId);
+  }
+
+  private notifyCredentialRequestFromMessage(msg: ChatMessage): void {
+    if (this.onCredentialRequestSeenCb === null) {
+      return;
+    }
+    const normalized: CredentialRequestView | null = CredentialProtocol.normalizeCredentialRequest(msg.credentialRequest);
+    if (normalized !== null) {
+      this.onCredentialRequestSeenCb(normalized);
+    }
   }
 
   private appendMessageNode(conversationId: string, node: ObservableMessage): void {

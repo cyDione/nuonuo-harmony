@@ -24,6 +24,7 @@ import { LiveIndeterminateBar, LivePulseDot } from '../../shared/components/Live
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { BrowserTakeoverLaunchSpec } from './BrowserPaneView';
 import { BrowserWatchCard } from './BrowserWatchCard';
+import { FollowupCardView } from './FollowupAttentionViews';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
@@ -752,6 +753,39 @@ export struct ActivityDetailPage {
     return '';
   }
 
+  private resolveSummaryHeadline(): string {
+    const parsed: ParsedActivityDetail | null = this.parsedDetail;
+    if (parsed === null) {
+      return '';
+    }
+    const headline: string = (parsed.headline ?? '').trim();
+    if (headline.length > 0) {
+      return headline;
+    }
+    return (parsed.fullSummary ?? '').trim();
+  }
+
+  private resolveSummaryBody(): string {
+    const parsed: ParsedActivityDetail | null = this.parsedDetail;
+    if (parsed === null) {
+      return '';
+    }
+    const full: string = (parsed.fullSummary ?? '').trim();
+    const headline: string = (parsed.headline ?? '').trim();
+    if (full.length === 0 || full === headline) {
+      return '';
+    }
+    return full;
+  }
+
+  private resolveThoughts(): Array<string> {
+    const parsed: ParsedActivityDetail | null = this.parsedDetail;
+    if (parsed === null) {
+      return [];
+    }
+    return parsed.thoughts ?? [];
+  }
+
   @Builder
   private renderDetailBody() {
     if (this.currentDetail !== null && this.parsedDetail !== null) {
@@ -907,6 +941,80 @@ export struct ActivityDetailPage {
           color: this.uiIsRunning ? this.theme.brandBorder : this.theme.hairline
         })
         .animation(NuonuoMotion.colorAnimation(this.session.reduceMotion))
+
+        // Gmail follow-up summary + version-fenced owner actions (`ticket.followup` capability)
+        FollowupCardView({
+          ticketId: this.ticketId
+        })
+          .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+
+        // Server-structured result summary (`tickets.timeline`: summaryHeadline / fullSummary)
+        if (this.resolveSummaryHeadline().length > 0) {
+          Column({ space: 8 }) {
+            Text('结果摘要')
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textTertiary)
+              .width('100%')
+
+            Text(this.resolveSummaryHeadline())
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.LABEL + 0.5))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textPrimary)
+              .lineHeight(this.theme.fs(22))
+              .width('100%')
+
+            if (this.resolveSummaryBody().length > 0) {
+              Text(this.resolveSummaryBody())
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontColor(this.theme.textSecondary)
+                .lineHeight(this.theme.fs(21))
+                .width('100%')
+                .copyOption(CopyOptions.LocalDevice)
+            }
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding(NuonuoSpace.BASE)
+          .backgroundColor(this.theme.card)
+          .borderRadius(NuonuoRadius.LG)
+          .border({ width: 0.65, color: this.theme.hairline })
+        }
+
+        // Server-extracted reasoning / text thoughts (`tickets.timeline`: thoughts[])
+        if (this.resolveThoughts().length > 0) {
+          Column({ space: NuonuoSpace.MD }) {
+            Text(`思考过程 (${this.resolveThoughts().length})`)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(NuonuoTypeScale.CAPTION))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.theme.textTertiary)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
+              .width('100%')
+
+            ForEach(this.resolveThoughts(), (thought: string, idx: number) => {
+              Text(thought)
+                .fontFamily(NuonuoFont.SANS)
+                .fontSize(this.theme.fs(NuonuoTypeScale.LABEL))
+                .fontColor(this.theme.textSecondary)
+                .lineHeight(this.theme.fs(21))
+                .width('100%')
+                .copyOption(CopyOptions.LocalDevice)
+                .padding({ left: 10, top: 8, right: 10, bottom: 8 })
+                .backgroundColor(this.theme.subtle)
+                .borderRadius(10)
+            }, (thought: string, idx: number) => `${idx}_${thought.length}`)
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
+          .padding(NuonuoSpace.BASE)
+          .backgroundColor(this.theme.card)
+          .borderRadius(NuonuoRadius.LG)
+          .border({ width: 0.65, color: this.theme.hairline })
+        }
 
         // Task-initiated Browser Handoff Banner ("需要你在浏览器里操作一下")
         if (this.currentDetail.ticket.attention !== undefined &&

@@ -45,6 +45,15 @@ export class ApprovalStore {
     }
   }
 
+  /**
+   * Replaces the pending approval queue from a `GET /v1/state` snapshot.
+   * High-risk tickets remain rendered exclusively by hardcoded PaymentTicketCard.
+   */
+  public applyPendingSnapshot(pending: Array<ApprovalItem>): void {
+    this.approvals = pending.slice();
+    this.syncCount();
+  }
+
   public async refreshGrants(): Promise<void> {
     this.grants = await this.client.fetchGrants();
   }

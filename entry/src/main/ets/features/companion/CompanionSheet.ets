@@ -15,6 +15,7 @@ import {
   SuffixTextAndArrow
 } from '@kit.UIDesignKit';
 import { ActivityTimeline, TimelineStepItem } from '../../core/api/ActivityTimeline';
+import { FollowupAttentionHelper } from '../../core/api/FollowupAttentionHelper';
 import {
   ApprovalItem,
   CompanionSheetTab,
@@ -51,6 +52,7 @@ import {
 import { FormatUtil } from '../../shared/utils/FormatUtil';
 import { ArtifactPreviewPage } from '../feed/ArtifactPreviewPage';
 import { ActivityDetailPage, ActivityStepPage } from './ActivityDetailViews';
+import { AttentionControlsCard, DigestPanelCard } from './FollowupAttentionViews';
 import { BrowserPaneView, BrowserTakeoverLaunchSpec } from './BrowserPaneView';
 import { BrowserTakeoverPage } from './BrowserTakeoverPage';
 import {
@@ -116,6 +118,31 @@ struct ActivityTicketCard {
   @Computed
   get liveIconName(): string {
     return this.companion.resolveTicketLiveIconName(this.ticketId, this.ticket);
+  }
+
+  @Computed
+  get followupSummaryLine(): string {
+    const t: TicketItem | null = this.ticket;
+    if (t === null || t.followup === undefined || t.followup === null) {
+      return '';
+    }
+    if (!this.session.hasFeature(FollowupAttentionHelper.FEATURE_FOLLOWUP)) {
+      return '';
+    }
+    const f = t.followup;
+    const target: string = FollowupAttentionHelper.followupTargetLabel(f);
+    const phase: string = FollowupAttentionHelper.followupPhase(f);
+    const pausedSuffix: string = f.paused === true ? ' · 已暂停后台检查' : '';
+    if (phase === 'waiting') {
+      const due: string = FollowupAttentionHelper.formatFollowupTime(f.dueAt, f.timezone);
+      return due.length > 0
+        ? `等 ${target} 回复 · ${due} 检查${pausedSuffix}`
+        : `等 ${target} 回复${pausedSuffix}`;
+    }
+    if (phase === 'delivered') {
+      return `给 ${target} 的草稿已备好${pausedSuffix}`;
+    }
+    return `${FollowupAttentionHelper.followupStatusLabel(f.status)} · ${target}${pausedSuffix}`;
   }
 
   aboutToAppear(): void {
@@ -371,6 +398,24 @@ struct ActivityTicketCard {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .padding({ left: 44 })
             .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
+        }
+
+        if (this.followupSummaryLine.length > 0) {
+          Row({ space: 6 }) {
+            LucideIcon({ name: 'refresh_cw', iconSize: 12, tintColor: this.theme.textTertiary })
+            Text(this.followupSummaryLine)
+              .fontFamily(NuonuoFont.SANS)
+              .fontSize(this.theme.fs(11.5))
+              .fontColor(this.theme.textSecondary)
+              .fontFeature(NuonuoFont.TABULAR_NUMS)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .padding({ left: 44 })
+          .alignItems(VerticalAlign.Center)
+          .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
         }
 
         Row({ space: 8 }) {
@@ -861,6 +906,13 @@ export struct CompanionSheet {
           .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
         }, (handoffTicket: TicketItem) => `handoff_${handoffTicket.id}`)
       }
+
+      // Background pause controls + pending digest summary (`attention` capability)
+      AttentionControlsCard()
+        .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
+
+      DigestPanelCard()
+        .transition(NuonuoMotion.calmFadeTransition(this.session.reduceMotion))
 
       if (this.companion.tickets.length === 0) {
         Column({ space: 8 }) {

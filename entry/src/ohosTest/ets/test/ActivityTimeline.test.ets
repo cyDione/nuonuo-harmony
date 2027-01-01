@@ -2,6 +2,10 @@ import { describe, expect, it } from '@ohos/hypium';
 import { ActivityTimeline, ParsedActivityDetail } from '../../../main/ets/core/api/ActivityTimeline';
 import { TicketDetail, TicketItem } from '../../../main/ets/core/api/Models';
 
+interface TranscriptCommandInput {
+  command: string;
+}
+
 export default function activityTimelineTest(): void {
   describe('ActivityTimeline', () => {
     it('maps common tools to simple generic Chinese labels without over-specific heuristics', 0, () => {
@@ -213,6 +217,7 @@ export default function activityTimelineTest(): void {
     });
 
     it('gracefully degrades to lightweight transcript pairing on legacy daemons without steps', 0, () => {
+      const legacyShellInput: TranscriptCommandInput = { command: 'ls -la' };
       const legacyDetail: TicketDetail = {
         ticket: {
           id: 'tkt_legacy',
@@ -237,7 +242,7 @@ export default function activityTimelineTest(): void {
             kind: 'tool-call',
             callId: 'c1',
             tool: 'shell',
-            input: { command: 'ls -la' } as Object,
+            input: legacyShellInput,
             at: 1200
           },
           {
@@ -265,6 +270,154 @@ export default function activityTimelineTest(): void {
       expect(parsed.steps[0].durationLabel).assertEqual('300 ms');
       expect(parsed.thoughts.length).assertEqual(1);
       expect(parsed.thoughts[0]).assertEqual('先看收件箱');
+    });
+
+    it('NNA-TIMELINE-01 consumes server cardSummary and summaryHeadline/fullSummary directly', 0, () => {
+      const ticket: TicketItem = {
+        id: 'tkt_summary',
+        title: '检查服务健康',
+        stage: 'ended',
+        stageLabel: '已完成',
+        conversationId: 'main',
+        createdAt: 1000,
+        updatedAt: 3000,
+        ended: { at: 3000, by: 'worker', outcome: 'completed' },
+        cardSummary: '健康巡检结果'
+      };
+      expect(ActivityTimeline.resolveCardSubtitle(ticket, true)).assertEqual('健康巡检结果');
+
+      const detail: TicketDetail = {
+        ticket: ticket,
+        reports: [],
+        transcript: [],
+        running: false,
+        jobs: [],
+        browser: false,
+        project: null,
+        usage: { tokens: 100, costUsd: null },
+        summaryHeadline: '健康巡检结果',
+        fullSummary: '磁盘与本地网关均正常。\n\n无异常项。',
+        steps: [],
+        thoughts: []
+      };
+      const parsed: ParsedActivityDetail = ActivityTimeline.parseTicketDetail(detail, true);
+      expect(parsed.headline).assertEqual('健康巡检结果');
+      expect(parsed.fullSummary).assertEqual('磁盘与本地网关均正常。\n\n无异常项。');
+      expect(parsed.statusKind).assertEqual('done');
+    });
+
+    it('NNA-TIMELINE-02 consumes ordered steps and thoughts and stays forward-compatible with unknown kinds', 0, () => {
+      const detail: TicketDetail = {
+        ticket: {
+          id: 'tkt_steps',
+          title: '检索与汇总',
+          stage: 'working',
+          stageLabel: '进行中',
+          conversationId: 'main',
+          createdAt: 1000,
+          updatedAt: 2000,
+          ended: null
+        },
+        reports: [],
+        transcript: [],
+        running: true,
+        jobs: [],
+        browser: false,
+        project: null,
+        usage: { tokens: 10, costUsd: null },
+        summaryHeadline: '正在汇总结果',
+        fullSummary: '正在汇总结果',
+        steps: [
+          {
+            id: '1.0',
+            callId: 'c1',
+            tool: 'web_search',
+            iconKind: 'web',
+            title: '搜索资料',
+            brief: '已找到 3 条',
+            status: 'done',
+            commandOrInput: 'nuonuo protocol',
+            outputText: '...',
+            durationMs: 80,
+            startedAt: 1000,
+            finishedAt: 1080
+          },
+          {
+            id: '2.0',
+            callId: 'c2',
+            tool: 'future_tool',
+            iconKind: 'future',
+            title: '未来工具',
+            brief: '',
+            status: 'future_status',
+            commandOrInput: 'x',
+            outputText: '',
+            durationMs: 0,
+            startedAt: 1100,
+            finishedAt: 0
+          }
+        ],
+        thoughts: [
+          { id: 'th1', kind: 'reasoning', text: '先查公开协议', at: 900 },
+          { id: 'th2', kind: 'future_kind', text: '未知类型的思考也保留', at: 950 },
+          { id: 'th3', kind: 'text', text: '   ', at: 960 }
+        ]
+      };
+      const parsed: ParsedActivityDetail = ActivityTimeline.parseTicketDetail(detail, true);
+      expect(parsed.steps.length).assertEqual(2);
+      expect(parsed.steps[0].title).assertEqual('搜索');
+      expect(parsed.steps[1].status).assertEqual('future_status');
+      expect(parsed.steps[1].title).assertEqual('调用 future_tool');
+      expect(parsed.thoughts.length).assertEqual(2);
+      expect(parsed.thoughts[0]).assertEqual('先查公开协议');
+      expect(parsed.thoughts[1]).assertEqual('未知类型的思考也保留');
+    });
+
+    it('NNA-TIMELINE-03 degrades gracefully when timeline feature or fields are absent', 0, () => {
+      const noSummaryTicket: TicketItem = {
+        id: 'tkt_no_summary',
+        title: '旧服务端任务',
+        stage: 'ended',
+        stageLabel: '已完成',
+        conversationId: 'main',
+        createdAt: 1000,
+        updatedAt: 2000,
+        ended: { at: 2000, by: 'worker', outcome: 'completed' },
+        latestReport: { status: 'ready', summary: '旧版报告摘要。', at: 2000 },
+        cardSummary: '   '
+      };
+      expect(ActivityTimeline.resolveCardSubtitle(noSummaryTicket, false)).assertEqual('旧版报告摘要。');
+
+      const echoInput: TranscriptCommandInput = { command: 'echo hi' };
+      const legacy: TicketDetail = {
+        ticket: noSummaryTicket,
+        reports: [],
+        transcript: [
+          { id: '1', kind: 'tool-call', callId: 'c1', tool: 'shell', input: echoInput, at: 1100 },
+          { id: '2', kind: 'tool-result', callId: 'c1', tool: 'shell', output: 'hi', at: 1150 }
+        ],
+        running: false,
+        jobs: [],
+        browser: false,
+        project: null,
+        usage: { tokens: 1, costUsd: null }
+      };
+      const parsed: ParsedActivityDetail = ActivityTimeline.parseTicketDetail(legacy, false);
+      expect(parsed.headline).assertEqual('旧版报告摘要。');
+      expect(parsed.steps.length).assertEqual(1);
+      expect(parsed.steps[0].title).assertEqual('执行命令');
+      expect(parsed.thoughts.length).assertEqual(0);
+
+      expect(ActivityTimeline.resolveStatusLabel({
+        id: 'tkt_attention',
+        title: '待确认',
+        stage: 'waiting',
+        stageLabel: '待确认',
+        conversationId: 'main',
+        createdAt: 1,
+        updatedAt: 1,
+        attention: { question: '要继续吗？', at: 1 }
+      })).assertEqual('待确认');
     });
   });
 }

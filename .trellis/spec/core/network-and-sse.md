@@ -21,18 +21,27 @@
   - 用递增 `sseGen` 屏蔽过期回调；`dataEnd` 只 flush 解析器，连接终止统一以 `requestInStream()` Promise 结算为准，避免吞掉真实的 `401`/`403` HTTP 状态码。
   - `401` 触发 `refreshSingleFlight()` 重连；`403` 或刷新失败停止流并回调 `onDisconnected(true)`。
   - 网络抖动重连退避：初始 `1000ms`，每次 `× 1.8`，上限 `20000ms`（收到 `ready` 或 `2xx` 重置为 `1000ms`）；UI 断线横幅防抖 `2500ms`。
+- **SSE 游标与 `Last-Event-ID`（`SseParser.ets` + `StateCursor.ets` + `NuonuoClient.ets`）**：
+  - 解析每帧 `id:` 字段（`<bootId>:<seq>`）；`ready`/`reset` 缺少 `id:` 时回退读取 JSON `data.cursor`。
+  - 重连请求头携带 `Last-Event-ID`（仅游标，绝不携带 Token）；`StateCursor.merge` 保证同一 epoch 游标不回退、新 `bootId` 可切换；`configure()` / `clearInMemoryToken()` / `resetSseCursor()` 清零游标。
+  - `StateResyncTracker` 保证：初始 `ready(replayed:false)` 与 `reset` 触发 `GET /v1/state`；`reset + ready(replayed:false)` 只拉取一次；`ready(replayed:true)` 跳过快照；失败 reconcile 清理去重窗口。
+- **快照原子重同步（`StoreHub.ets`）**：
+  - 登录 / 回前台 / SSE 触发时调用 `GET /v1/state`（`V1StateSnapshot` 强类型）；`router.state` 覆盖 Router 状态并清理空闲流式草稿；`activeTickets` 清理僵尸 Worker 状态/文本并保留真实运行工单文本；`pendingApprovals` 覆盖待审批队列；快照 `cursor` 回写 `Last-Event-ID`。
+  - 旧版无 `/v1/state` 的服务端优雅降级到既有 `hydrateInitialData` / 回前台补齐路径。
 - **静默忽略未知事件（`StoreHub.ets`）**：
-  - 消费 `ready`、`approval`、`notice` 及 `message` 下的各类子事件；遇到格式异常 JSON 或服务端新增的未知事件类型时**必须静默忽略**，严禁抛错导致 SSE 断流。
+  - 消费 `ready`、`reset`、`approval`、`notice` 及 `message` 下的各类子事件；遇到格式异常 JSON 或服务端新增的未知事件类型时**必须静默忽略**，严禁抛错导致 SSE 断流。
 
 ## 3. 前后台生命周期与消息幂等
 
 - **后台挂起与回前台补齐（`EntryAbility.ets` → `SessionStore.ets` → `StoreHub.ets`）**：
-  - `onBackground()`：停止传感器服务、清理断线定时器并主动关闭 SSE（`stopEventsStream()`）。
-  - `onForeground()`：若 `hasSessionToken()` 仍有效则立即重连 SSE 并执行 `StoreHub.catchUpOnForeground()`：
-    1. `chat.catchUpActiveConversation()` → 对活跃会话拉取 `?after=<lastServerMessageId>&limit=80`（遇 404 回退全量加载）并刷新会话列表；
-    2. `companion.loadTickets().then(() => approval.refreshFromServer(...))`；
-    3. `companion.loadFeed()`。
-  - 若后台期间令牌已过期，走 `trySilentRestore()` 单飞刷新并全量拉齐；SSE 断线重连成功（`wasReconnect`）同样自动触发 `catchUpOnForeground()`。
+  - `onBackground()`：停止传感器服务、清理断线定时器并主动关闭 SSE（`stopEventsStream()`），内存保留 `Last-Event-ID` 游标不落盘。
+  - `onForeground()`：若 `hasSessionToken()` 仍有效则立即重连 SSE（带 `Last-Event-ID`）并调用 `StoreHub.reconcileStateDirect('foreground', true)`：
+    1. `GET /v1/state` 原子合并 Router / 活跃工单 / 待审批快照并回写游标；
+    2. 对活跃/侧聊会话拉取 `?after=<lastServerMessageId>&limit=80` 增量补齐并按 `id` 去重合并（遇 404 回退全量加载）；
+    3. 刷新工单列表；旧版服务端无 `/v1/state` 时降级为原有审批/工单/消息补齐。
+  - 若后台期间令牌已过期，走 `trySilentRestore()` 单飞刷新并全量拉齐；SSE 断线重连 `ready(replayed:true)` 只做 `after` 增量补齐，不重复拉取快照；`reset` 触发一次原子快照重同步。
+- **会话级停止协商（`ChatStopPolicy.ets` + `StoreHub.stopConversation`）**：
+  - 仅在 `hello.features` 包含 `chat.stop` 时调用 `POST /v1/conversations/:id/stop`；旧服务端或返回 `404/405/501` 时回退逐工单 `POST /v1/tickets/:id/stop`；并发停止加单飞保护。
 - **发送幂等与 24ms 流式节流（`ChatStore.ets`）**：
   - `sendMessage()` 通过 `NuonuoClient.createClientId()`（`util.generateRandomUUID(true)`）生成稳定 `clientId`，插入乐观节点 `local_${clientId}`；弱网重试复用原 `retryClientId`，收到服务端 DTO 后经 `replaceOptimisticNode()` 原地对账替换。
   - `appendReplyDelta()` 按 `conversationId::callId` 缓冲，每 `24ms` 合并写入对应 `ObservableMessage.text`。

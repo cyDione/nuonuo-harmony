@@ -26,6 +26,7 @@ import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
+import { FollowupSettingsCard } from '../companion/FollowupAttentionViews';
 import { WindowUtil } from '../../shared/layout/WindowUtil';
 import { buildHdsTitleBarStyle } from '../../shared/theme/HdsThemeHelper';
 import { NuonuoMotion } from '../../shared/theme/NuonuoMotion';
@@ -419,6 +420,9 @@ export struct NotificationsSettingsPage {
         .backgroundColor(this.theme.card)
         .borderRadius(NuonuoRadius.LG)
         .border({ width: 0.65, color: this.theme.hairline })
+
+        // Gmail follow-up trial / kill switch (owner-admin + `ticket.followup` capability only)
+        FollowupSettingsCard()
 
         // Local Night Quiet Guard
         Row({ space: NuonuoSpace.MD }) {

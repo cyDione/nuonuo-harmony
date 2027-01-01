@@ -1,13 +1,15 @@
 import { ColorMetrics, ContainerReader, LazyColumnLayout, LazyColumnLayoutAttribute, LengthMetrics, Size } from '@kit.ArkUI';
 import { ActionBarButton, ActionBarStyle, BlurStrategy, HdsActionBar, HdsSideBar } from '@kit.UIDesignKit';
-import { ApprovalItem, ConversationItem, TicketItem } from '../../core/api/Models';
+import { ApprovalItem, ConversationItem, CredentialRequestView, TicketItem } from '../../core/api/Models';
 import { AppRouter } from '../../core/router/AppRouter';
 import { ApprovalStore } from '../../core/store/ApprovalStore';
 import { ChatStore, ObservableMessage } from '../../core/store/ChatStore';
 import { CompanionStore } from '../../core/store/CompanionStore';
+import { CredentialStore } from '../../core/store/CredentialStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
 import { BrowserHandoffCard } from '../../shared/components/BrowserHandoffCard';
+import { CredentialRequestCard } from '../../shared/components/CredentialRequestCard';
 import { resolveLucideResource } from '../../shared/components/LucideIcon';
 import { PaymentTicketCard } from '../../shared/components/PaymentTicketCard';
 import { TypingPulseBubble } from '../../shared/components/TypingPulseBubble';
@@ -55,6 +57,7 @@ export struct ChatPage {
   @Local private chat: ChatStore = StoreHub.get().chat;
   @Local private approvals: ApprovalStore = StoreHub.get().approvals;
   @Local private companion: CompanionStore = StoreHub.get().companion;
+  @Local private credentials: CredentialStore = StoreHub.get().credentials;
   @Local private session: SessionStore = StoreHub.get().session;
   @Local private winUtil: WindowUtil = WindowUtil.get();
   @Local private showSideBar: boolean = true;
@@ -360,6 +363,24 @@ export struct ChatPage {
     }
   }
 
+  private visiblePendingCredentialRequests(): Array<CredentialRequestView> {
+    if (!this.session.hasCredentialsV1()) {
+      return [];
+    }
+    const hidden: Set<string> = new Set<string>();
+    for (let i: number = 0; i < this.chat.activeMessages.length; i++) {
+      const cr: CredentialRequestView | null = this.chat.activeMessages[i].credentialRequest;
+      if (cr !== null) {
+        hidden.add(cr.id);
+      }
+    }
+    return this.credentials.getPendingForConversation(
+      this.chat.activeConversationId,
+      this.session.getMainConversationId(),
+      hidden
+    );
+  }
+
   private handleApprovalDecision(item: ApprovalItem, approve: boolean, scope?: string): void {
     this.approvals.submitDecision(item.id, approve, scope, this.session.isAdmin()).then(() => {
       this.session.showSnack(approve ? '已确认执行' : '已拒绝该操作', approve ? 'success' : 'neutral');
@@ -468,6 +489,20 @@ export struct ChatPage {
                 .width('100%')
                 .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
               }, (item: ApprovalItem) => item.id)
+            }
+
+            // Pending secure credential input cards from `/v1/state` (hardcoded card, never SurfaceCard)
+            if (this.visiblePendingCredentialRequests().length > 0) {
+              ForEach(this.visiblePendingCredentialRequests(), (request: CredentialRequestView) => {
+                Column() {
+                  CredentialRequestCard({
+                    request: request,
+                    reduceMotion: this.session.reduceMotion
+                  })
+                }
+                .width('100%')
+                .transition(NuonuoMotion.cardPresenceTransition(this.session.reduceMotion))
+              }, (request: CredentialRequestView) => `chat_cred_${request.id}`)
             }
 
             // Task-initiated Browser Handoff cards for this conversation

@@ -16,6 +16,7 @@ import {
   ArtifactItem,
   ArtifactsEnvelope,
   AttachmentItem,
+  AttentionOverview,
   AuditEntry,
   AuditEnvelope,
   AuthMethodsResponse,
@@ -39,14 +40,28 @@ import {
   ConversationsEnvelope,
   CreateConversationRequest,
   CreateGoalStepRequest,
+  CredentialCancelPayload,
+  CredentialRequestCancelResponse,
+  CredentialRequestSubmitResponse,
+  CredentialRequestView,
+  CredentialsResponse,
+  CredentialSubmitPayload,
+  CredentialView,
   DeviceRegistrationPayload,
   DeviceSummary,
   DevicesEnvelope,
+  DigestConsumeResponse,
+  DigestEnvelope,
   ExecutionEnvelope,
   ExecutionSettings,
   FeedEnvelope,
   FeedItem,
   FeedItemEnvelope,
+  FollowupActionResponse,
+  FollowupDueRequest,
+  FollowupSettingsPatch,
+  FollowupSettingsResponse,
+  FollowupVersionRequest,
   GoalEnvelope,
   GoalItem,
   GoalSuggestEnvelope,
@@ -78,6 +93,13 @@ import {
   PasswordLoginRequest,
   PatchConversationRequest,
   PatchGoalRequest,
+  PauseCreateRequest,
+  PauseCreateResponse,
+  PausePreviewRequest,
+  PausePreviewResponse,
+  PauseResumeRequest,
+  PauseResumeResponse,
+  PauseScope,
   PersonaEnvelope,
   PersonaInfo,
   ProactiveEnvelope,
@@ -102,7 +124,9 @@ import {
   SourceInfo,
   SourcesEnvelope,
   SpeechRequest,
+  SseControlPayload,
   SseFrame,
+  StateSnapshot,
   StopConversationResult,
   SurfaceActionRequest,
   SurfaceActionResponse,
@@ -114,9 +138,12 @@ import {
   TranscribeResponse,
   UploadEnvelope,
   UsageEnvelope,
-  UsageRow
+  UsageRow,
+  V1StateSnapshot
 } from './Models';
 import { SseParser } from './SseParser';
+import { CredentialProtocol } from './CredentialProtocol';
+import { StateCursor } from './StateCursor';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'NuonuoClient';
@@ -148,12 +175,15 @@ function buildJsonHeaders(token: string): Record<string, string> {
   return headers;
 }
 
-function buildSseHeaders(token: string): Record<string, string> {
+export function buildSseHeaders(token: string, lastEventId: string = ''): Record<string, string> {
   const headers: Record<string, string> = {
     'Accept': 'text/event-stream',
     'Cache-Control': 'no-cache',
     'Authorization': `Bearer ${token}`
   };
+  if (lastEventId.length > 0) {
+    headers['Last-Event-ID'] = lastEventId;
+  }
   return headers;
 }
 
@@ -242,8 +272,14 @@ function decodeUtf8Preview(buf: ArrayBuffer, maxBytes: number = 1024): string {
   }
 }
 
+export interface SseReadyInfo {
+  bootId: string;
+  cursor: string;
+  replayed: boolean;
+}
+
 export interface SseEventCallbacks {
-  onReady: () => void;
+  onReady: (info: SseReadyInfo) => void;
   onFrame: (frame: SseFrame) => void;
   onDisconnected: (fatalAuth: boolean) => void;
 }
@@ -371,11 +407,30 @@ export class NuonuoClient {
   private sseTimerId: number = -1;
   private sseHeartbeatTimerId: number = -1;
   private sseLastActivityAt: number = 0;
+  private sseLastEventId: string = '';
   private onAuthLostCb: (() => void) | null = null;
 
   public configure(serverId: string, rawBaseUrl: string): void {
     this.serverId = serverId;
     this.baseUrl = PairUriParser.normalizeBaseUrl(rawBaseUrl);
+    this.sseLastEventId = '';
+  }
+
+  public getLastEventId(): string {
+    return this.sseLastEventId;
+  }
+
+  public resetSseCursor(): void {
+    this.sseLastEventId = '';
+  }
+
+  /**
+   * Advances the resume cursor from a GET /v1/state snapshot without regressing within a boot epoch.
+   */
+  public applyStateCursor(cursor: string): void {
+    if (StateCursor.isValid(cursor)) {
+      this.sseLastEventId = StateCursor.merge(this.sseLastEventId, cursor);
+    }
   }
 
   public getBaseUrl(): string {
@@ -394,6 +449,7 @@ export class NuonuoClient {
     this.clearProactiveRefresh();
     this.accessToken = '';
     this.accessExpiresAt = 0;
+    this.sseLastEventId = '';
   }
 
   private clearProactiveRefresh(): void {
@@ -626,9 +682,27 @@ export class NuonuoClient {
     return JSON.parse(text) as HelloResponse;
   }
 
+  /** Lightweight reconnect state snapshot; `pendingCredentialRequests` is optional on older servers. */
+  public async fetchStateSnapshot(): Promise<StateSnapshot> {
+    const text: string = await this.authorizedJson('/v1/state', http.RequestMethod.GET, '');
+    return JSON.parse(text) as StateSnapshot;
+  }
+
   public async fetchHealth(): Promise<HealthResponse> {
     const text: string = await this.authorizedJson('/v1/health', http.RequestMethod.GET, '');
     return JSON.parse(text) as HealthResponse;
+  }
+
+  /**
+   * Lightweight reconnect snapshot: cursor, bootId, router state, active tickets and pending approvals.
+   */
+  public async fetchState(): Promise<V1StateSnapshot> {
+    const text: string = await this.authorizedJson('/v1/state', http.RequestMethod.GET, '');
+    const parsed: V1StateSnapshot = JSON.parse(text) as V1StateSnapshot;
+    if (!parsed) {
+      throw new NuonuoApiError(502, 'invalid_state', '服务端返回的状态快照格式不完整');
+    }
+    return parsed;
   }
 
   /**
@@ -894,6 +968,81 @@ export class NuonuoClient {
     return env.entries ?? [];
   }
 
+  // ── Credentials (credentials.v1, admin-only routes) ────────────────────────
+
+  /** Saved credentials (non-secret metadata) and connection counts. */
+  public async fetchCredentials(): Promise<CredentialsResponse> {
+    const text: string = await this.authorizedJson('/v1/credentials', http.RequestMethod.GET, '');
+    const raw: CredentialsResponse = JSON.parse(text) as CredentialsResponse;
+    return CredentialProtocol.normalizeCredentialsResponse(raw);
+  }
+
+  /**
+   * Submits a secure credential input card. The secret travels only in this request body; it is never logged,
+   * stored on disk, or echoed into thrown error messages.
+   */
+  public async submitCredentialRequest(
+    requestId: string,
+    input: CredentialSubmitPayload
+  ): Promise<CredentialRequestSubmitResponse> {
+    try {
+      const text: string = await this.authorizedJson(
+        `/v1/credential-requests/${encodeURIComponent(requestId)}/submit`,
+        http.RequestMethod.POST,
+        JSON.stringify(input)
+      );
+      const raw: CredentialRequestSubmitResponse = JSON.parse(text) as CredentialRequestSubmitResponse;
+      const normalizedRequest: CredentialRequestView | null = CredentialProtocol.normalizeCredentialRequest(raw.request);
+      if (normalizedRequest === null) {
+        throw new NuonuoApiError(500, 'invalid_response', '服务端返回了无效的凭据请求');
+      }
+      const response: CredentialRequestSubmitResponse = { request: normalizedRequest };
+      if (raw.credential !== undefined && raw.credential !== null) {
+        const credential: CredentialView | null = CredentialProtocol.normalizeCredentialView(raw.credential);
+        if (credential !== null) {
+          response.credential = credential;
+        }
+      }
+      return response;
+    } catch (err) {
+      if (err instanceof NuonuoApiError) {
+        const safeMessage: string = CredentialProtocol.scrubSecretFromText(err.message, input.secret);
+        if (safeMessage !== err.message) {
+          throw new NuonuoApiError(err.status, err.code, safeMessage);
+        }
+        throw err;
+      }
+      if (err instanceof Error) {
+        const safeMessage: string = CredentialProtocol.scrubSecretFromText(err.message, input.secret);
+        if (safeMessage !== err.message) {
+          throw new Error(safeMessage);
+        }
+        throw err;
+      }
+      throw new Error('提交失败，请重试');
+    }
+  }
+
+  /** Cancels a pending secure credential input card. */
+  public async cancelCredentialRequest(requestId: string, reason?: string): Promise<CredentialRequestView> {
+    let body: string = '{}';
+    if (reason !== undefined && reason.length > 0) {
+      const payload: CredentialCancelPayload = { reason: reason };
+      body = JSON.stringify(payload);
+    }
+    const text: string = await this.authorizedJson(
+      `/v1/credential-requests/${encodeURIComponent(requestId)}/cancel`,
+      http.RequestMethod.POST,
+      body
+    );
+    const raw: CredentialRequestCancelResponse = JSON.parse(text) as CredentialRequestCancelResponse;
+    const normalized: CredentialRequestView | null = CredentialProtocol.normalizeCredentialRequest(raw.request);
+    if (normalized === null) {
+      throw new NuonuoApiError(500, 'invalid_response', '服务端返回了无效的凭据请求');
+    }
+    return normalized;
+  }
+
   // ── Tickets (活动) ──────────────────────────────────────────────────────────
 
   public async fetchTickets(): Promise<Array<TicketItem>> {
@@ -917,6 +1066,105 @@ export class NuonuoClient {
 
   public async retryTicket(ticketId: string): Promise<void> {
     await this.authorizedJson(`/v1/tickets/${encodeURIComponent(ticketId)}/retry`, http.RequestMethod.POST, '{}');
+  }
+
+  // ── Gmail follow-up (`ticket.followup` capability) ─────────────────────────
+  // Every owner action is version-fenced: stale `version` answers 409 conflict and must be refreshed before retry.
+
+  public async fetchFollowupSettings(): Promise<FollowupSettingsResponse> {
+    const text: string = await this.authorizedJson('/v1/followups/settings', http.RequestMethod.GET, '');
+    return JSON.parse(text) as FollowupSettingsResponse;
+  }
+
+  public async updateFollowupSettings(patch: FollowupSettingsPatch): Promise<FollowupSettingsResponse> {
+    const text: string = await this.authorizedJson('/v1/followups/settings', http.RequestMethod.PUT, JSON.stringify(patch));
+    return JSON.parse(text) as FollowupSettingsResponse;
+  }
+
+  public async rescheduleFollowup(ticketId: string, input: FollowupDueRequest): Promise<FollowupActionResponse> {
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}/followup/reschedule`,
+      http.RequestMethod.POST,
+      JSON.stringify(input)
+    );
+    return JSON.parse(text) as FollowupActionResponse;
+  }
+
+  public async cancelFollowup(ticketId: string, version: number): Promise<FollowupActionResponse> {
+    const payload: FollowupVersionRequest = { version: version };
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}/followup/cancel`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    return JSON.parse(text) as FollowupActionResponse;
+  }
+
+  public async handleFollowup(ticketId: string, version: number): Promise<FollowupActionResponse> {
+    const payload: FollowupVersionRequest = { version: version };
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}/followup/handled`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    return JSON.parse(text) as FollowupActionResponse;
+  }
+
+  public async redraftFollowup(ticketId: string, version: number): Promise<FollowupActionResponse> {
+    const payload: FollowupVersionRequest = { version: version };
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}/followup/redraft`,
+      http.RequestMethod.POST,
+      JSON.stringify(payload)
+    );
+    return JSON.parse(text) as FollowupActionResponse;
+  }
+
+  public async restartFollowup(ticketId: string, input: FollowupDueRequest): Promise<FollowupActionResponse> {
+    const text: string = await this.authorizedJson(
+      `/v1/tickets/${encodeURIComponent(ticketId)}/followup/restart`,
+      http.RequestMethod.POST,
+      JSON.stringify(input)
+    );
+    return JSON.parse(text) as FollowupActionResponse;
+  }
+
+  // ── Attention / background pause / digest (`attention` capability) ─────────
+
+  public async fetchAttention(): Promise<AttentionOverview> {
+    const text: string = await this.authorizedJson('/v1/attention', http.RequestMethod.GET, '');
+    return JSON.parse(text) as AttentionOverview;
+  }
+
+  public async previewAttention(input: PausePreviewRequest): Promise<PausePreviewResponse> {
+    const text: string = await this.authorizedJson(
+      '/v1/attention/preview',
+      http.RequestMethod.POST,
+      JSON.stringify(input)
+    );
+    return JSON.parse(text) as PausePreviewResponse;
+  }
+
+  public async pauseBackground(scopes: Array<PauseScope>): Promise<PauseCreateResponse> {
+    const payload: PauseCreateRequest = { scopes: scopes };
+    const text: string = await this.authorizedJson('/v1/pauses', http.RequestMethod.POST, JSON.stringify(payload));
+    return JSON.parse(text) as PauseCreateResponse;
+  }
+
+  public async resumeBackground(scopes?: Array<PauseScope>): Promise<PauseResumeResponse> {
+    const payload: PauseResumeRequest = scopes !== undefined && scopes.length > 0 ? { scopes: scopes } : {};
+    const text: string = await this.authorizedJson('/v1/pauses/resume', http.RequestMethod.POST, JSON.stringify(payload));
+    return JSON.parse(text) as PauseResumeResponse;
+  }
+
+  public async fetchDigest(): Promise<DigestEnvelope> {
+    const text: string = await this.authorizedJson('/v1/digest', http.RequestMethod.GET, '');
+    return JSON.parse(text) as DigestEnvelope;
+  }
+
+  public async consumeDigest(): Promise<DigestConsumeResponse> {
+    const text: string = await this.authorizedJson('/v1/digest/consume', http.RequestMethod.POST, '{}');
+    return JSON.parse(text) as DigestConsumeResponse;
   }
 
   // ── Artifacts (成果归档库) & Unified Attachment Fetch ──────────────────────
@@ -1667,17 +1915,25 @@ export class NuonuoClient {
       this.scheduleSseReconnect(callbacks, myGen);
     };
 
+    const handleFrame = (frame: SseFrame): void => {
+      if (myGen !== this.sseGen) {
+        return;
+      }
+      this.consumeSseFrameCursor(frame);
+      if (frame.eventType === 'ready') {
+        this.sseBackoffMs = 1000;
+        callbacks.onReady(NuonuoClient.parseReadyInfo(frame.data));
+      }
+      callbacks.onFrame(frame);
+    };
+
     req.on('dataReceive', (chunk: ArrayBuffer) => {
       if (myGen !== this.sseGen) {
         return;
       }
       this.sseLastActivityAt = Date.now();
       parser.feed(chunk, (frame: SseFrame) => {
-        if (frame.eventType === 'ready') {
-          this.sseBackoffMs = 1000;
-          callbacks.onReady();
-        }
-        callbacks.onFrame(frame);
+        handleFrame(frame);
       });
     });
 
@@ -1686,7 +1942,7 @@ export class NuonuoClient {
         return;
       }
       parser.flush((frame: SseFrame) => {
-        callbacks.onFrame(frame);
+        handleFrame(frame);
       });
       // Do NOT call handleTerminalClose(0) here: requestInStream's Promise always resolves with the real HTTP statusCode
       // (including 401 on expired access tokens), avoiding the 20ms timer race that previously swallowed 401 refreshes.
@@ -1699,7 +1955,7 @@ export class NuonuoClient {
       }
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.GET,
-        header: buildSseHeaders(token),
+        header: buildSseHeaders(token, this.sseLastEventId),
         readTimeout: 0,
         connectTimeout: 15000,
         usingCache: false
@@ -1738,6 +1994,33 @@ export class NuonuoClient {
     } else {
       launchStream(this.accessToken);
     }
+  }
+
+  private consumeSseFrameCursor(frame: SseFrame): void {
+    if (frame.id.length > 0 && StateCursor.isValid(frame.id)) {
+      this.sseLastEventId = StateCursor.merge(this.sseLastEventId, frame.id);
+      return;
+    }
+    if (frame.eventType === 'ready' || frame.eventType === 'reset') {
+      const cursor: string = StateCursor.extractControlCursor(frame.data);
+      if (cursor.length > 0) {
+        this.sseLastEventId = StateCursor.merge(this.sseLastEventId, cursor);
+      }
+    }
+  }
+
+  private static parseReadyInfo(data: string): SseReadyInfo {
+    const payload: SseControlPayload | null = StateCursor.parseControlPayload(data);
+    if (payload === null) {
+      const empty: SseReadyInfo = { bootId: '', cursor: '', replayed: false };
+      return empty;
+    }
+    const info: SseReadyInfo = {
+      bootId: typeof payload.bootId === 'string' ? payload.bootId : '',
+      cursor: typeof payload.cursor === 'string' ? payload.cursor : '',
+      replayed: payload.replayed === true
+    };
+    return info;
   }
 
   private cleanupSseRequest(req: http.HttpRequest): void {

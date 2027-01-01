@@ -1,8 +1,9 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { NuonuoSurface } from '../../core/api/Models';
+import { CredentialRequestView, NuonuoSurface } from '../../core/api/Models';
 import { ObservableMessage } from '../../core/store/ChatStore';
 import { SessionStore } from '../../core/store/SessionStore';
 import { StoreHub } from '../../core/store/StoreHub';
+import { CredentialRequestCard } from '../../shared/components/CredentialRequestCard';
 import { LucideIcon } from '../../shared/components/LucideIcon';
 import { MarkdownTextView } from '../../shared/components/MarkdownTextView';
 import { SurfaceCard } from '../../shared/components/SurfaceCard';
@@ -339,6 +340,14 @@ export struct ChatBubbleRow {
           if (this.message.attachments.length > 0) {
             ChatAttachmentList({ items: this.message.attachments, alignEnd: false })
           }
+        }
+
+        // Hardcoded secure credential input card (physically separate from SurfaceCard; never Markdown/Surface)
+        if (this.message.credentialRequest !== null && !this.message.recalled) {
+          CredentialRequestCard({
+            request: this.message.credentialRequest as CredentialRequestView,
+            reduceMotion: this.session.reduceMotion
+          })
         }
 
         // Nuonuo Surface v1 generative card renders flat/unbubbled
